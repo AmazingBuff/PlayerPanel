@@ -48,7 +48,9 @@
 
 <a id="bow-equip-track-mapping"></a>
 
-- [ ] **弓 Equip 轨道回退与手部姿势**
+- [x] **弓 Equip 轨道回退与手部姿势——2026-11-28 v135 关闭**
+  - **结果**。v135（`995d05c`，resolver 内部夹取）后面板接受 Gunslicer `Bowow_equip.hkx`（`ANIMATION PANEL … status=replacement`、`asset ready mapping=identity-clamped-overflow tracks=116`），目视与游戏世界一致（用户确认）。世界侧证据：用户在世界拔弓后 1 秒内开包，`ANIMATION WORLD` 快照 3 行 `oar-path='…Gunslicer Animations OAR\Bowow_equip.hkx'` ——世界 equip 资产即 Gunslicer，与面板同一资产。v130 报告的错位根因（写 per-component scale）由 d15cb3d 关闭，v132/v134 的回退/裁剪路线撤销，最终形态 = [audit25](../../behavior-graph-construction-audit.md#audit25) 恒等夹取。
+  - **判据原文保留**（历史不改写）：
   - 保留 v130 使用的 Gunslicer 和 Smooth 配置。开启 `DetailedAnimationTrace=true`，保持 `DisplayPose=false`，在背包里切换为弓。
   - 同一装备请求应记录 `SCOPY PUPPET resolve … reason=scale-track-section`（`hkx-tracks=242`、`skeleton-bones=116`、`transform-tracks=97 skipped=145`），`ANIMATION PANEL` 接受 Gunslicer `Bow\bow_equip.hkx` 且 `status=replacement`（v131 及以前为回退 base；v132 起走 transform 前缀）。若出现 `reason=unmapped-track-overflow`，说明 mask 布局判读失败，保留日志定位。
   - 观察整段 Equip 的左右手、前臂和弓挂点，并确认随后回到待机。分别记录动作是否变形和 Smooth Start → Loop 是否发生。 [v130 对照与修复范围](equip-track-overflow-20261126/README.md)
