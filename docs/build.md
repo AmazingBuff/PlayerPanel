@@ -2765,3 +2765,22 @@ build\transition_probe_test.exe
 - 弓 equip：`SCOPY PUPPET resolve` 不再出现 `no-copy-nodes`；`asset ready` 行 mapping=`identity-clamped-overflow`、`tracks=116`；`ANIMATION PANEL` 接受 Gunslicer `Bowow_equip.hkx`（`status=replacement`）。目视全程是否变形——若变形，记录骨骼名（mask 真值表可逐轨定位）。
 - 世界侧对照（斧与弓通用）：**世界里拔出武器后 1 秒内打开背包**——`ANIMATION WORLD` 快照会显示仍在播放的 equip clip 及其 `oar-path`，即世界实际使用的资产，直接终结"面板 vs 世界"的资产比对。斧：左手火把+右手斧状态下做一次；弓：同样做一次。
 
+> **2026-11-28 上机判读（v135）**：**弓关闭**——面板接受 Gunslicer `Bowow_equip.hkx`（`status=replacement`），用户目视与世界一致；世界侧证据 = 用户拔弓后 1 秒内开包，`ANIMATION WORLD` 快照 3 行 `oar-path='…Gunslicer…\Bowow_equip.hkx'`（世界资产即 Gunslicer）。[清单弓项已关闭](diagnostics/README.md)。**斧新事实**：F7 源时间线（开 `SourcePoseCapture` 后）抓到世界 equip 的 clip 名 = **`Axe_Equip.hkx`**（unequip=`Axe_Unequip.hkx`）——Smooth 补丁给行为图加了按类型的 clip 名（`Axe_*`/`Dag_*`，见 0_master dump 枚举），面板从未查询过这些名字，所以一直解析通用 `1hm_equip` base → 与世界的 Smooth Axe 资产错开。装备变量：`iMagicEquipped 0→1`、`iLeftHandEquipped 0→9`（左手烛光术）、`iRightHandEquipped 0→3`（斧）；左手法术下 DAR 16031907 不命中（其类型 12–15 不含编号 9）→ 面板按条件落原版 base，忠实但 base 名不同。日志 [v135-f7-world-pose](diagnostics/CharacterPanel-v135-f7-world-pose-20261128.log)。
+
+### v136 补丁图按类型 clip 名（2026-11-28；已构建、已部署，待上机）
+
+**实现（提交 `5dc143b`）**：[idle_policy.h](../src/animation/idle_policy.h) `one_handed_typed_base` 重写——斧(3)→`Animations\Axe_Equip.hkx`/`Axe_Unequip.hkx`、匕首(2)→`Dag_Equip.hkx`/`Dag_Unequip.hkx`（补丁图实际名，F7 抓取）、钉锤(4)→`1HM_EquipMace.hkx`（原版 typed）前插；名字缺失时回落通用 base，未打补丁的图不受影响。测试更新（6 例）。
+
+**构建（2026-11-28 21:19）**：干净树（HEAD `5dc143b`，submodule `94faaed0`）configure + build exit 0，仅既有 D9025。身份 `CharacterPanel-scenegraph-v136-typed-graph-names-20261128-5dc143bb20-cl94faaed0c6-20261128T131854Z`。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,062,848 | `08C1F4FBF830BBB18B173E425F165173D9085E08EDE808944380FCF47F1C3D0D` |
+| CharacterPanel.pdb | 57,192,448 | `CBF484182F9509064F1E9AAC0B0F08537AD5080E8B74F927C70AA3D647695C59` |
+
+**部署（2026-11-28 21:21；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v136-typed-graph-names-20261128/CharacterPanel-pre.{dll,pdb,ini}`（DLL `4A9596CA…` = v135）。安装位换为 v136 DLL/PDB + INI `B99C83A6…`（含 `SourceTimeline=true` + `SourcePoseCapture=true`，复测后可关），逐位核对一致。
+
+**待上机（v136 判据）**：
+- 斧 equip：`ANIMATION actor=… transition=equip` 行查询 base 应含 `Animations\Axe_Equip.hkx`；`ANIMATION PANEL` 接受 Smooth `…Smooth Moveset - Axe\Axe Equip Base\Axe_equip.hkx`（`status=replacement`）——即世界的右腰拔资产。斧 unequip 同理 `Axe_Unequip.hkx`。目视与世界一致。
+- 复测后把部署 INI 的 `SourceTimeline`/`SourcePoseCapture` 改回 `false`（日常档）。
+
