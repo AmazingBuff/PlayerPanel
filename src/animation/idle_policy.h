@@ -44,22 +44,22 @@ namespace animation
         return !target.direct && (!completed_transition || *completed_transition == ActionKind::e_unequip);
     }
 
-    // Vanilla's one-handed equip/unequip has per-weapon-type graph animations: 0_master
-    // references 1HM_EquipAxe/1HM_EquipDagger/1HM_EquipMace (and their Unequip pairs) beside the
-    // plain 1HM_Equip. No OAR pack ships those typed names, so the world plays the vanilla typed
-    // asset for axes, maces and daggers — while a panel query for the plain 1hm_equip base
-    // resolves a pack replacement (Smooth's left-hip draw) and visibly diverges from the world.
-    // Query the typed vanilla base first so the panel plays what the world plays.
+    // The patched 0_master graph routes one-handed equips per weapon type: the Smooth patch
+    // added Axe_Equip/Axe_Unequip and Dag_Equip/Dag_Unequip clip names (captured live by the F7
+    // source timeline during a real world draw — see docs/build.md v136), while maces keep the
+    // vanilla typed 1HM_EquipMace name. Querying these actual graph bases first makes the panel
+    // resolve the same OAR replacement the world resolves; a missing name falls through to the
+    // generic bases, so unpatched graphs keep working.
     [[nodiscard]] constexpr std::optional<std::string_view> one_handed_typed_base(int weapon_type, bool unequip)
     {
         switch (weapon_type)
         {
         case 2:  // RE::WEAPON_TYPE::kOneHandDagger
-            return unequip ? std::optional<std::string_view>("Animations\\1HM_UnequipDagger.hkx")
-                           : std::optional<std::string_view>("Animations\\1HM_EquipDagger.hkx");
+            return unequip ? std::optional<std::string_view>("Animations\\Dag_Unequip.hkx")
+                           : std::optional<std::string_view>("Animations\\Dag_Equip.hkx");
         case 3:  // RE::WEAPON_TYPE::kOneHandAxe
-            return unequip ? std::optional<std::string_view>("Animations\\1HM_UnequipAxe.hkx")
-                           : std::optional<std::string_view>("Animations\\1HM_EquipAxe.hkx");
+            return unequip ? std::optional<std::string_view>("Animations\\Axe_Unequip.hkx")
+                           : std::optional<std::string_view>("Animations\\Axe_Equip.hkx");
         case 4:  // RE::WEAPON_TYPE::kOneHandMace
             return unequip ? std::optional<std::string_view>("Animations\\1HM_UnequipMace.hkx")
                            : std::optional<std::string_view>("Animations\\1HM_EquipMace.hkx");

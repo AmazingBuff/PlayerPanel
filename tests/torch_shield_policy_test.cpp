@@ -83,11 +83,14 @@ void arm_pose_change_gets_a_floored_handover_blend()
 void one_handed_typed_base_follows_the_weapon_type()
 {
     using test_plugin::animation::one_handed_typed_base;
-    assert(one_handed_typed_base(3, false) == std::optional<std::string_view>("Animations\\1HM_EquipAxe.hkx"));
-    assert(one_handed_typed_base(3, true) == std::optional<std::string_view>("Animations\\1HM_UnequipAxe.hkx"));
+    // The patched graph routes axes and daggers to their own clip names (F7 world capture).
+    assert(one_handed_typed_base(3, false) == std::optional<std::string_view>("Animations\\Axe_Equip.hkx"));
+    assert(one_handed_typed_base(3, true) == std::optional<std::string_view>("Animations\\Axe_Unequip.hkx"));
+    assert(one_handed_typed_base(2, false) == std::optional<std::string_view>("Animations\\Dag_Equip.hkx"));
+    assert(one_handed_typed_base(2, true) == std::optional<std::string_view>("Animations\\Dag_Unequip.hkx"));
+    // Maces keep the vanilla typed variant.
     assert(one_handed_typed_base(4, false) == std::optional<std::string_view>("Animations\\1HM_EquipMace.hkx"));
-    assert(one_handed_typed_base(2, true) == std::optional<std::string_view>("Animations\\1HM_UnequipDagger.hkx"));
-    // Swords and every other type keep the plain bases: the graph has no typed variant for them.
+    // Swords and every other type keep the plain bases: no typed variant for them.
     assert(!one_handed_typed_base(1, false));
     assert(!one_handed_typed_base(0, true));
     assert(!one_handed_typed_base(-1, false));
