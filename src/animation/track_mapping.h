@@ -23,12 +23,12 @@ struct AnimationTrackBinding
     return table.empty() && track_count > bone_count;
 }
 
+// Empty table: the engine's own conversion maps bone = track (audit25) and the visible world
+// result clamps at the skeleton, so drop every track past the bone count and keep the prefix.
+// A non-empty table maps through the table and skips out-of-range bones the same way.
 [[nodiscard]] inline std::vector<AnimationTrackBinding> resolve_animation_tracks(
     std::span<std::int16_t const> table, std::size_t track_count, std::size_t bone_count)
 {
-    if (has_unmapped_track_overflow(table, track_count, bone_count))
-        return {};
-
     const std::size_t count = table.empty() ? track_count : std::min(track_count, table.size());
     std::vector<AnimationTrackBinding> bindings;
     bindings.reserve(count);

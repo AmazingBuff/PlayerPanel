@@ -40,14 +40,17 @@ void indexed_binding_lookup_reads_only_the_selected_name()
     assert(bound == names[40000] && reads == 1);
 }
 
-void oversized_tracks_require_an_explicit_mapping()
+void oversized_tracks_clamp_at_the_skeleton_like_the_engine()
 {
     using test_plugin::resolve_animation_tracks;
     const auto compact = resolve_animation_tracks({}, 99, 116);
     assert(compact.size() == 99 && compact.back().track == 98 && compact.back().bone == 98);
     assert(resolve_animation_tracks({}, 116, 116).size() == 116);
-    assert(resolve_animation_tracks({}, 242, 116).empty());
-    assert(resolve_animation_tracks({}, 156, 116).empty());
+    // The engine maps an empty table identity with the track count as the loop bound (audit25)
+    // and the visible world clamps at the skeleton: keep the prefix, drop the overflow.
+    const auto clamped_bow = resolve_animation_tracks({}, 242, 116);
+    assert(clamped_bow.size() == 116 && clamped_bow.back().track == 115 && clamped_bow.back().bone == 115);
+    assert(resolve_animation_tracks({}, 156, 116).size() == 116);
 
     std::vector<std::int16_t> table(242, -1);
     table[1] = 2;
@@ -61,6 +64,6 @@ int main()
 {
     accepted_alias_changes_publish_and_identical_loops_coalesce();
     indexed_binding_lookup_reads_only_the_selected_name();
-    oversized_tracks_require_an_explicit_mapping();
+    oversized_tracks_clamp_at_the_skeleton_like_the_engine();
     std::cout << "3 animation mapping cases passed (engine-free boundary)\n";
 }
