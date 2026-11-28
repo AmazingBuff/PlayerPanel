@@ -2652,3 +2652,25 @@ build\transition_probe_test.exe
 **上机判读（2026-11-26 23:42 起 / 2026-11-27 收）**：日志归档 [CharacterPanel-v130-trackdiag-20261127.log](diagnostics/CharacterPanel-v130-trackdiag-20261127.log)（10,788,879 B `6C9F44FE…`），首行身份与本轮一致。**判据命中**：`tracks=116 hkx-tracks=156` 15 行、`tracks=116 hkx-tracks=242` 8 行、`tracks=99 hkx-tracks=99` 312 行，`skeleton-bones` 恒 116 → **引擎读到的就是原始 242 / 156，`min(track_count, bone_count)` 截断假设成立**。溢出资产共 5 个（全属 Gunslicer）：`Bow/bow_equip`、`Bow/bow_unequip`（242）；`Sword/1hm_equip`、`Sword/1hm_unequip`、`Sword/1hm_idle`（156）——比用户报告的 2 个更多。完整判读见 [取证 §四之二](diagnostics/equip-track-overflow-20261126/README.md)。**同日逐轨解码关闭根因**：前 97 条与标准 99 轨布局逐位一致、旋转止于 track 96、异常资产的 `scale=DYN` 轨道（bow 107 / axe 12）为健康资产所无 → **多出轨道 = 分量展开的 scale 段**，"一轨=一骨"假设自 track 97（附加骨/挂点区）起错位，见 [取证 §五之二](diagnostics/equip-track-overflow-20261126/README.md)。
 **安装位未改动**，仍为 v128（`164EACEA…`）——用户决定不再上机验证，故本版仅为后续会话备用的取证工具，不构成新的运行结论。下次需要时替换 DLL/PDB、保持 `DetailedAnimationTrace=true`，日志出现 `OAR CORRECTION actor=… effect=… asked-active-only=… correction=all:… active:…` 即为修正实际被应用。
 
+### v131 交接修复 + 探针退役（2026-11-28；已构建、已部署，待上机）
+
+**动机**：`d15cb3d`（探针退役 + 预览稳定化）与 `4d18137`（武器交接保留）两个提交此前均无构建记录、无部署产物；本轮部署前安装位实测为 v130（DLL `BD1246E5…` / PDB `80B56B00…` / INI `91ACF06F…`），不含这两天任何运行时改动。[待上机清单](diagnostics/README.md)的换装交接、轨道回退、IED 卸下挂点判据全部依赖这些改动，须先构建部署。
+
+**构建前状态注记**：退役记录在 `d15cb3d` 时点称 15 个离线测试通过且插件编译链接完成，但 `build/` 无对应产物、本文无该轮身份；`4d18137` 的改动（交接保留、`src/base/util.{h,cpp}` 入库）在本轮之前从未编译。本轮为两个提交的首次完整构建。
+
+**内容**：
+- **探针退役**（[退役记录](diagnostics/verification-instrument-retirement-20261126/README.md)）：移除已完结的独立图仪器单元，`PLUGIN_SOURCES` 39 → **36**（删 `frame_trace`/`control_sample`/`source_event_capture`/`source_write_capture`，新增共享读取器 `animation_resource_identity.cpp`）；已删键从 INI 与 settings 移除，旧 INI 中的已删键被忽略。
+- **预览稳定化**（`d15cb3d`）：卸下完成后预置待机；旧装备改用 IED 作用域挂点快照；姿态写只更新旋转/平移、保留节点缩放；空绑定表且轨道数超骨骼数的片段立即回退基础动画（`reason=unmapped-track-overflow` → `outcome=fallback target=original-base`）。
+- **武器交接**（`4d18137`）：左手火把回归沿用武器 Equip 序列；被移除武器模型保留到 `weaponSheathe`（无该注释时到动作结束）再隐藏（`SCOPY WEAPON state=retained→hidden`）；Unequip 中途换装当帧隐藏旧模型。新增 `src/base/util.{h,cpp}`，未列入 `PLUGIN_SOURCES`，不参与编译。
+
+**构建（2026-11-28 15:06）**：干净树（HEAD `4d18137`，submodule `94faaed0`）configure exit 0（12.4 s，仅既有 `CMAKE_SKIP_INSTALL_RULES` 警告）；build exit 0，仅既有 D9025 `/Ob2`→`/Ob3`。生成 vcxproj 37 个 ClCompile = 36 清单单元 + 生成 `cmake_pch.cxx`。身份 `CharacterPanel-scenegraph-v131-handoff-20261128-4d18137cfc-cl94faaed0c6-20261128T070619Z`（无 `+dirty`）。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,060,800 | `734EA8F7D188555BB37B383E0AE62F43389C69E81D0810590CF6467D96449F2C` |
+| CharacterPanel.pdb | 57,192,448 | `F9EDA96ECCADBA6825C44B85E6C53E45B8A98B623BE94A521602C08953472FE5` |
+
+**部署（2026-11-28 15:12；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v131-handoff-20261128/CharacterPanel-pre.{dll,pdb,ini}`（DLL `BD1246E5…` / PDB `80B56B00…` / INI `91ACF06F…`，逐位核对）。安装位换为 v131 DLL/PDB + INI `E92EB7E4…`（15,235 B，CRLF 214 行，无 BOM）＝仓库配置 `886B93A2…` 的唯一改动 `DetailedAnimationTrace=false→true`；与[待上机清单](diagnostics/README.md)要求的测试档一致（`IndependentGraph=off`、`DisplayPose=false`、`DetailedAnimationTrace=true`，其余实验键全 off）。安装位三件逐位核对一致。
+
+**清单计数**：`PLUGIN_SOURCES` 现为 **36** 项；`src/` 下 37 个 `.cpp` 中仅 `src/base/util.cpp` 不在清单且无任何 include 引用（随 `4d18137` 入库，暂不编译）。
+
