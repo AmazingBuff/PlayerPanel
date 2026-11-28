@@ -2,6 +2,8 @@
 
 ## 待上机测试
 
+> **2026-11-28 v132 复测注记**。v131 上机（[日志](CharacterPanel-v131-handoff-20261128.log)）后修复两项并部署 v132（`2523fdb`，身份见 [build.md](../build.md#v132-scale-section-20261128-已构建已部署待上机)）：①弓 equip 的 scale 段裁剪（预期 `reason=scale-track-section … transform-tracks=97 skipped=145`，接受 Gunslicer 资产而非回退 base）；②火把卸到空手的左臂 0.3 s 混合下限（`POSE SAMPLE blend=0.3000`）。以下弓 Equip 项的回退判据按 v132 语义改写，其余照旧。
+
 <a id="equipment-model-handoff"></a>
 
 **面板换装动作与模型交接**
@@ -12,9 +14,17 @@
 - [ ] **单手斧 → 空手**。等面板上出现手持斧，再卸下。确认 `SCOPY WEAPON ... state=retained`，斧头随 Unequip 的手部动作保留。到 `ANIMATION ANNOTATION ... event='weaponSheathe'` 的当帧，该斧应变为 `state=hidden`。随后换成空手副本。若加载的 Unequip 缺少该注释，核对 `ANIMATION HANDOFF ... source=duration-end`，模型应保留到动作结束。 [v130 对照](CharacterPanel-v130-trackdiag-20261127.log#L22960)
 - [ ] **Unequip 中途装备另一把武器**。卸下斧头，在 `weaponSheathe` 之前装备一把剑。确认新装备请求到来时旧斧变为 `state=hidden`，当帧、后续采集和新武器 Equip 中均不会再显示旧斧。确认新武器执行自己的 Equip 和待机链路。若旧请求使用过 IED 历史挂点，同时核对 `cleared=equipment-change`。
 
+<a id="axe-equip-draw-side"></a>
+
+- [ ] **单手斧 equip 抽刀侧与游戏世界不一致（P1，待世界侧证据）**
+  - **已知面板侧事实**（[v131 日志](CharacterPanel-v131-handoff-20261128.log) request=5）：面板 OAR 查询命中 `Smooth Moveset - 1hm\1hm Equip Base\1hm_equip.hkx`（`variant='none'`），该资产为左腰抽刀动作；IED 挂位提示 `<=1` 命中，背挂/双持/盾类候选全被 `IED_GearNode*` 条件拒绝。用户目视：面板从左腰抽，世界从右腰抽，斧头均挂在右腰。
+  - **待观察**。在世界（非暂停）拔出斧头，判读实际命中的 OAR 子模组：若装了 Open Animation Replacer 的游戏内 UI，可在拔刀瞬间直接读 `1hm_equip` 的活动子模组名；否则记录世界拔刀的样式特征（右腰直拔 / 横过身体伸向左腰 / 背后拔）与 Weapon Styles (IED)、Gunslicer、Smooth 各包动画的对照。IED 中斧头的挂位名一并记录。
+  - **判据**。拿到世界侧命中的子模组名后，与面板 `OAR QUERY` 的候选/拒绝序列对照：同一条件在两个上下文取值不同即上下文分歧点；同一子模组但资产不同则走资产映射。修复在分歧点落定后进行。
+
 <a id="cs-hair-self-shadow"></a>
 
-- [ ] **不同地点开背包时，面板头发亮度不同**
+- [x] **不同地点开背包时，面板头发亮度不同——2026-11-28 用户 A/B 实测确认，后置到渲染线**
+  - **结果**。关闭 Community Shaders Hair Specular 的 `Enable Screen-Space Self Shadow` 后两地亮度差消失；差异确由头发自阴影采样游戏场景深度引起。修复方向（面板原生绘制被 CS 接管 / 深度绑定策略）归入后续渲染工作包，本项不再阻塞。原始判据文本保留不改写。
   - **待验证假设**。面板的原生材质绘制可由 Community Shaders 接管。若头发实际启用了 Hair Specular 自阴影，它可能采样游戏场景深度，把背景物体算成头发的遮挡。当前面板的深度纹理用于自身的遮挡测试。 [CS 着色器接管](https://github.com/community-shaders/skyrim-community-shaders/blob/v1.9.1/src/Hooks.cpp#L145-L190) · [自阴影计算](https://github.com/community-shaders/skyrim-community-shaders/blob/v1.9.1/features/Hair%20Specular/Shaders/Hair/Hair.hlsli#L237-L268) · [CS 深度绑定](https://github.com/community-shaders/skyrim-community-shaders/blob/v1.9.1/src/State.cpp#L1048-L1049) · [面板深度设置](../../src/render/dx11/d3d11_util.cpp#L440)
   - **A/B 对照**。记录 Community Shaders 版本和 Hair Specular 设置。若已启用 `Enable Screen-Space Self Shadow`，在原先一亮一暗的两个地点各开一次背包。临时关闭这一个开关后，在同样两处各复测一次。四次用同一发型、装备和取景，在相近的待机姿势下截图。同一地点的两次尽量使用相同的游戏时间和天气。 [测试开关](https://github.com/community-shaders/skyrim-community-shaders/blob/v1.9.1/src/Features/HairSpecular.cpp#L65)
   - **记录**。保留四张截图和对应的 `CharacterPanel.log` 时间点。启用 `DetailedAnimationTrace=true` 可用 `SCOPY PLACEMENT` 对照面板锚点。另核对 `CP-LIGHT` 是否有 `ledger shell dropped`，以及开包前是否已重新取到三个灯光条目。
@@ -39,7 +49,7 @@
 
 - [ ] **弓 Equip 轨道回退与手部姿势**
   - 保留 v130 使用的 Gunslicer 和 Smooth 配置。开启 `DetailedAnimationTrace=true`，保持 `DisplayPose=false`，在背包里切换为弓。
-  - 同一装备请求应先记录 `reason=unmapped-track-overflow`、`hkx-tracks=242` 和 `skeleton-bones=116`，再记录 `outcome=fallback`、`target=original-base`。基础绑定可用时，确认 `ANIMATION PANEL` 接受 `bow_equip.hkx` 并标为 `status=base`。
+  - 同一装备请求应记录 `SCOPY PUPPET resolve … reason=scale-track-section`（`hkx-tracks=242`、`skeleton-bones=116`、`transform-tracks=97 skipped=145`），`ANIMATION PANEL` 接受 Gunslicer `Bow\bow_equip.hkx` 且 `status=replacement`（v131 及以前为回退 base；v132 起走 transform 前缀）。若出现 `reason=unmapped-track-overflow`，说明 mask 布局判读失败，保留日志定位。
   - 观察整段 Equip 的左右手、前臂和弓挂点，并确认随后回到待机。分别记录动作是否变形和 Smooth Start → Loop 是否发生。 [v130 对照与修复范围](equip-track-overflow-20261126/README.md)
   - **同片段旋转和平移对照**。保留同一份 Gunslicer 资源和骨架配置，开启 OAR。在 `IndependentGraph=off`、`SourceTimeline=off`、`SamplingLiveness=on`、`K5FullSample=true` 的测试档里，关背包，按 F7 开启源图捕获，然后让原始角色拔弓。保存 OAR 实际替换路径、源侧 CPK5 捕获及日志。先核对绑定表与片段时钟，再把同一时点的原生姿势与 v130 的 `POSE MAP`、`incoming-local` 对照。原生混合与 IK 参与的帧需结合其输出阶段判读。 [源图采集入口](g5-ver-formal-20261122/README.md)
 

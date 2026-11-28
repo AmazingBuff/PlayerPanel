@@ -2674,3 +2674,27 @@ build\transition_probe_test.exe
 
 **清单计数**：`PLUGIN_SOURCES` 现为 **36** 项；`src/` 下 37 个 `.cpp` 中仅 `src/base/util.cpp` 不在清单且无任何 include 引用（随 `4d18137` 入库，暂不编译）。
 
+### v132 scale 段裁剪 + 手臂层过渡（2026-11-28；已构建、已部署，待上机）
+
+**动机**：v131 上机（[日志](diagnostics/CharacterPanel-v131-handoff-20261128.log)，9,379,805 B `35FB09A8…`，首行身份与 v131 一致）出三项判读：①面板弓 equip 仍回退原版 base（`SCOPY PUPPET resolve UNAVAILABLE reason=unmapped-track-overflow hkx-tracks=242` ×2 行），与世界播放的 Gunslicer 资产不一致；②火把卸到空手左臂瞬切——`tor_idle.hkx` 无 OAR 替换 → `interrupt_blend=0` → handover `blend_duration==0` → `outgoing.reset()`，举着的左臂在切换帧直接消失；③单手斧 equip 抽刀侧与世界不一致——面板选 `Smooth Moveset - 1hm\1hm Equip Base\1hm_equip.hkx`（`variant='none'`），世界侧选片证据待补（[清单 P1 项](diagnostics/README.md#axe-equip-draw-side)）。头发亮度差异经用户 A/B 实测确认随 Community Shaders Hair Specular 的 Screen-Space Self Shadow 开关出现、关闭即消失——后置到渲染线。
+
+**实现（提交 `2523fdb`）**：
+- [track_mapping.h](../src/animation/track_mapping.h) 新增 `TrackComponentMask`/`resolve_unmapped_overflow_tracks`：空绑定表溢出片段不再直接回退，改为读 block 0 逐轨 4 字节 mask（[equip-track-overflow §五之二](diagnostics/equip-track-overflow-20261126/README.md) 验证过的布局），保留连续 transform 前缀（Gunslicer 实测 97 轨）、跳过 scale 分量段；前缀外再遇 transform 轨、前缀超过骨骼数、全 scale 三种未知布局保持原回退。
+- [clip.cpp](../src/animation/clip.cpp) `read_track_component_masks` 从 `blockOffsets[0]` 读 mask；走新路径时 `out_mapping=identity-transform-prefix` 并打印 `reason=scale-track-section skipped=N`。
+- [idle_policy.h](../src/animation/idle_policy.h) 新增 `handover_blend_seconds`：手臂层出现/消失且 clip blend 为零的 handover 下限 0.3 s（`Arm_Layer_Blend_Seconds`），左臂经混合放下/抬起。
+- 离线测试：[animation_mapping_test](../../tests/animation_mapping_test.cpp) **4 例**（新增弓 242 / 斧 156 / 超骨 / 前缀空洞 / 全 scale / 恰好填满）、[torch_shield_policy_test](../../tests/torch_shield_policy_test.cpp) **5 例**（新增混合下限），MSVC 14.52 `cl /W4 /WX` exit 0。
+
+**构建（2026-11-28 16:32）**：干净树（HEAD `2523fdb`，submodule `94faaed0`）。一次中间构建（amend 前的 `f8f0ccd`）因 controller.cpp:1194 C4244 double→float 失败——`/WX` 生效，显式 `static_cast<float>` 后 amend 为 `2523fdb`，重新 configure + build exit 0，仅 34 处既有 D9025。身份 `CharacterPanel-scenegraph-v132-scale-section-20261128-2523fdba72-cl94faaed0c6-20261128T083200Z`。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,064,896 | `11798059EA178EF0E0304032DBEE09D711C57203996D9B0ED269DB8B4ED24A50` |
+| CharacterPanel.pdb | 57,192,448 | `1C05D93F894395087701140D52A9CA44605CDCC566705C38988535D38BA3BE43` |
+
+**部署（2026-11-28 16:34；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v132-scale-section-20261128/CharacterPanel-pre.{dll,pdb,ini}`（DLL `734EA8F7…` = v131 / INI `E92EB7E4…`）。安装位换为 v132 DLL/PDB + INI `E92EB7E4…`（与 v131 部署档相同：`IndependentGraph=off`、`DisplayPose=false`、`DetailedAnimationTrace=true`），三件逐位核对一致。
+
+**待上机（v132 判据）**：
+- 弓 equip：同一请求应出现 `reason=scale-track-section`（`hkx-tracks=242 skeleton-bones=116 transform-tracks=97 skipped=145`），`ANIMATION PANEL` 接受 Gunslicer `Bow\bow_equip.hkx`（不再 `status=base`），目视不变形。
+- 火把卸到空手：handover 后 `POSE SAMPLE` 的 blend 应为 0.3000（不再 0.0000），左臂平滑放下；装回同样平滑抬起。
+- 斧 equip 抽刀侧：面板选片已知；**世界侧命中哪个子模组仍缺证据**，见[清单](diagnostics/README.md#axe-equip-draw-side)。
+
