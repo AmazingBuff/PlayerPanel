@@ -2746,3 +2746,22 @@ build\transition_probe_test.exe
 - 火把卸到空手：tor_idle → h2h 的 handover `blend=0.300`（`ANIMATION PANEL` 行），左臂经混合放下；装回同理。
 - 斧 equip（DAR 裁决）：面板命中 Spell Master 背拔是**条件忠实的结果**（左手火把 ∈ DAR 类型 12–15）。需用户在世界做同装备对照：**左手火把+右手斧，世界拔斧是否也是背拔**？若是 → 面板忠实，先前差异源于对照时左手装备不同；若否 → DAR 条件存在上下文分歧，下一轮在 `OAR QUERY` 行补 DAR 条件取值证据。
 
+> **2026-11-28 上机判读（v134）**：火把修复生效（用户确认）。弓 equip 的 PUPPET resolve 走到了 `overflow-clamped-identity`，但接受行仍 `status=base`——**resolver 内部的 d15cb3d 溢出早退还在**（`resolve_animation_tracks` 对溢出返回空绑定）→ `no-copy-nodes tracks=0` → 资产回落 base。斧 equip 各次接受随左手物品变化：左手火把(00043324)+斧 → DAR 16031907 背拔；左手火把+右手其它武器(560c2a4c) → Smooth Equip Base；左手空+斧 → 原版 base——全部与"条件只看装备类型"自洽。
+
+### v135 resolver 内部夹取（2026-11-28；已构建、已部署，待上机）
+
+**实现（提交 `995d05c`）**：[track_mapping.h](../src/animation/track_mapping.h) `resolve_animation_tracks` 移除溢出早退——空表恒等映射按 bone_count 截断（tracks 0..115 → bones 0..115），表内越界骨跳过；测试改为断言夹取语义（242/156 → 116 条）。其余不变。
+
+**构建（2026-11-28 20:56）**：干净树（HEAD `995d05c`，submodule `94faaed0`）configure + build exit 0，仅既有 D9025。身份 `CharacterPanel-scenegraph-v135-resolver-clamp-20261128-995d05c1a4-cl94faaed0c6-20261128T125546Z`。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,062,848 | `4A9596CA969BFF1AD7F31E3924C4E3670EE50A14124B7BC24B416A1D1C878A8D` |
+| CharacterPanel.pdb | 57,192,448 | `3ADDB75DDFE96613B5B8D1CF709992821A2D82384DE149D7A24FF24D46BFF1B6` |
+
+**部署（2026-11-28 21:00；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v135-resolver-clamp-20261128/CharacterPanel-pre.{dll,pdb,ini}`（DLL `8A44D76D…` = v134）。安装位换为 v135 DLL/PDB + INI `E92EB7E4…`，逐位核对一致。
+
+**待上机（v135 判据）**：
+- 弓 equip：`SCOPY PUPPET resolve` 不再出现 `no-copy-nodes`；`asset ready` 行 mapping=`identity-clamped-overflow`、`tracks=116`；`ANIMATION PANEL` 接受 Gunslicer `Bowow_equip.hkx`（`status=replacement`）。目视全程是否变形——若变形，记录骨骼名（mask 真值表可逐轨定位）。
+- 世界侧对照（斧与弓通用）：**世界里拔出武器后 1 秒内打开背包**——`ANIMATION WORLD` 快照会显示仍在播放的 equip clip 及其 `oar-path`，即世界实际使用的资产，直接终结"面板 vs 世界"的资产比对。斧：左手火把+右手斧状态下做一次；弓：同样做一次。
+
