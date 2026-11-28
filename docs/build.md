@@ -2723,3 +2723,26 @@ build\transition_probe_test.exe
 - 斧 equip：`ANIMATION actor=… transition=equip` 行的查询 base 应为 `Animations\1HM_EquipAxe.hkx`；OAR 无替换 → `ANIMATION PANEL … accepted … original='Animations\1HM_EquipAxe.hkx' … status=base`，目视为右腰抽刀、与世界一致。斧 unequip 同理 `1HM_UnequipAxe.hkx`。
 - 弓/火把两项沿用 v132 判据（scale 段裁剪 + 手臂混合下限），本次一并复测。
 
+> **2026-11-28 上机判读（v133）**：typed base 进了列表但**该图动画名表没有它**（回落 base=22 小写 `1hm_equip.hkx`）；equip 实际命中 **DynamicAnimationReplacer `_CustomConditionsp31907`**（Pretty Combat Animations - Spell Master / Diverse Magic Casting 双 mod 同号，条件=左手类型 12–15 + 右手非 12–16）——左手火把命中 → Spell Master 背拔资产，即用户报告的"从背上装备"。弓 equip 仍回退：**v132 的 mask 读取从未执行**——CommonLib `AnimationType` 把 kSplineCompressedAnimation 排为 5，而文件 type=3（Havok 标准 spline），type 门禁恒假；且 mask 真值（HkxAnimDump 扩展后 242 轨）证明布局不是干净的 transform 前缀（track 0 纯 scale、96 后有静态 rot 轨）。火把卸下仍瞬切：下限键在 torch_clip（手臂层只在 1H 武器+火把组合存在），而 tor_idle（form=kTorch）把抬臂烤在身体 clip 里。三项判读 → [v134](#v134-engine-clamp-20261128-已构建已部署待上机)。
+
+### v134 引擎对等夹取 + kTorch 边界下限（2026-11-28；已构建、已部署，待上机）
+
+**实现（提交 `28a99cf`）**：
+- **撤销溢出回退**：[audit25](../behavior-graph-construction-audit.md#audit25) 证明引擎 `ConvertTrackPoseToBonePose` 对空表直接恒等映射、循环上界=轨道数，可见世界结果在骨架处截断。面板恢复恒等夹取（`resolve_animation_tracks` 按 bone_count 截断），scale 写入已在 d15cb3d 移除——v130 的错位来自写 per-component scale，不是夹取本身。`BindingPlaybackStatus::e_unmapped_track_overflow` 与 v132 的 mask/salvage 机制移除；溢出时打 `mapping=identity-clamped-overflow` + `reason=overflow-clamped-identity` 行。
+- **火把下限重键**：[idle_policy.h](../src/animation/idle_policy.h) `handover_blend_seconds(clip_blend, arm_pose_changed)` 单标志；controller 在手递时计算 `torch_clip 出现/消失 XOR || kTorch 形态 XOR`（tor_idle 抬臂在身体 clip）。kTorch 形态经 v133 日志 `equipment-target=torch` 证实。
+- 离线测试：mapping 3 例（salvage 例随机制移除）、torch/shield 6 例（重写为单标志）。
+
+**构建（2026-11-28 19:43）**：干净树（HEAD `28a99cf`，submodule `94faaed0`）configure + build exit 0，仅既有 D9025。身份 `CharacterPanel-scenegraph-v134-engine-clamp-20261128-28a99cf726-cl94faaed0c6-20261128T114224Z`。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,062,848 | `8A44D76DEA7DD71508825791F88C37C7D9ADFB44D45E650FDCCF62CEF2936DA9` |
+| CharacterPanel.pdb | 57,192,448 | `476747BF49F68FBBFD849ACCC4E142C0FC0E9DE878F33DEC741DBA6699A5C9E2` |
+
+**部署（2026-11-28 19:45；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v134-engine-clamp-20261128/CharacterPanel-pre.{dll,pdb,ini}`（DLL `A5C107C5…` = v133）。安装位换为 v134 DLL/PDB + INI `E92EB7E4…`，三件逐位核对一致。
+
+**待上机（v134 判据）**：
+- 弓 equip：`SCOPY PUPPET resolve … reason=overflow-clamped-identity … hkx-tracks=242 skeleton-bones=116 applied-tracks=116`，`ANIMATION PANEL` 接受 Gunslicer `Bowow_equip.hkx`（`status=replacement`、`mapping=identity-clamped-overflow`）。目视：equip 全程不变形（重点武器/挂点骨骼；`POSE SCALE` 探针仍开着可对照）。若错位复现，记录骨骼名——mask 真值表可逐轨定位下一档策略。
+- 火把卸到空手：tor_idle → h2h 的 handover `blend=0.300`（`ANIMATION PANEL` 行），左臂经混合放下；装回同理。
+- 斧 equip（DAR 裁决）：面板命中 Spell Master 背拔是**条件忠实的结果**（左手火把 ∈ DAR 类型 12–15）。需用户在世界做同装备对照：**左手火把+右手斧，世界拔斧是否也是背拔**？若是 → 面板忠实，先前差异源于对照时左手装备不同；若否 → DAR 条件存在上下文分歧，下一轮在 `OAR QUERY` 行补 DAR 条件取值证据。
+
