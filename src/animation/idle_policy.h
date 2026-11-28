@@ -100,19 +100,18 @@ namespace animation
         std::string_view source;
     };
 
-    // A handover that gains or loses the torch arm layer must stay visible: the raised-arm pose
-    // lives only in that proposal's arm layer, and the clip's own blend time is often zero for
-    // vanilla-base selections such as the torch-only idle (tor_idle.hkx has no OAR replacement).
-    // Floor such handovers at the same 0.3 s the OAR replacements use so the left arm lowers or
-    // lifts through the blend instead of snapping on the switch frame. A positive clip blend
-    // already samples the outgoing arm layer, so it passes through unchanged.
+    // A handover that changes the left arm's raised pose must stay visible: the raised-arm pose
+    // lives in the torch arm layer (one-handed weapon + torch) or baked into the torch-only idle
+    // body clip (tor_idle), and the clip's own blend time is often zero for vanilla-base
+    // selections. Floor such handovers at the same 0.3 s the OAR replacements use so the left arm
+    // lowers or lifts through the blend instead of snapping on the switch frame. A positive clip
+    // blend already samples the outgoing side, so it passes through unchanged.
     constexpr float Arm_Layer_Blend_Seconds = 0.3f;
 
-    [[nodiscard]] constexpr float handover_blend_seconds(
-        float clip_blend, bool incoming_arm_layer, bool outgoing_arm_layer)
+    [[nodiscard]] constexpr float handover_blend_seconds(float clip_blend, bool arm_pose_changed)
     {
         if (clip_blend > 0.0f) return clip_blend;
-        return incoming_arm_layer != outgoing_arm_layer ? Arm_Layer_Blend_Seconds : 0.0f;
+        return arm_pose_changed ? Arm_Layer_Blend_Seconds : 0.0f;
     }
 
     [[nodiscard]] inline WeaponHandoff weapon_handoff(ActionKind action, std::span<Annotation const> annotations,

@@ -125,8 +125,7 @@ struct SampledScale
 enum class BindingPlaybackStatus : std::uint8_t
 {
     e_unavailable,
-    e_ready,
-    e_unmapped_track_overflow
+    e_ready
 };
 [[nodiscard]] BindingPlaybackStatus resolve_binding_playback(RE::BShkbAnimationGraph& graph, RE::NiAVObject& copy_root,
     RE::hkaAnimationBinding* binding, std::string const& name, ClipPlayback& out,

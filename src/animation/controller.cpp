@@ -179,11 +179,6 @@ namespace
                     std::string coverage;
                     const BindingPlaybackStatus status = resolve_binding_playback(
                         *m_graph, root, binding, m_selection.name, m_playback, mapping, coverage);
-                    if (status == BindingPlaybackStatus::e_unmapped_track_overflow)
-                    {
-                        fallback("unmapped HKX tracks exceed the skeleton bone count");
-                        return;
-                    }
                     if (status == BindingPlaybackStatus::e_ready)
                     {
                         if (binding->blendHint != RE::hkaAnimationBinding::BlendHint::kNormal)
@@ -1219,8 +1214,14 @@ void AnimationController::poll()
         if (proposal.reason == ChoiceReason::e_boundary && current.variants && !current.variants->blend_between &&
             current.replacement_key == proposal.stage.clip.replacement_key) state.blend_duration = 0.0;
     }
-    state.blend_duration = handover_blend_seconds(static_cast<float>(state.blend_duration),
-        proposal.torch_clip.has_value(), state.active ? state.active->torch_clip.has_value() : false);
+    // The left arm's raised pose changes across this handover when the torch arm layer appears
+    // or disappears, or when either side is the torch-only idle (its body clip carries the
+    // raised arm; the arm layer only exists beside a one-handed weapon).
+    const bool arm_pose_changed = state.active &&
+        (proposal.torch_clip.has_value() != state.active->torch_clip.has_value() ||
+            (proposal.stage.action.form == WeaponForm::kTorch) !=
+                (state.active->stage.action.form == WeaponForm::kTorch));
+    state.blend_duration = handover_blend_seconds(static_cast<float>(state.blend_duration), arm_pose_changed);
     state.outgoing_seconds = state.clock.seconds();
     state.outgoing = std::move(state.active);
     state.active = std::move(state.pending);
