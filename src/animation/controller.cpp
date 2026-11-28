@@ -1191,6 +1191,8 @@ void AnimationController::poll()
         if (proposal.reason == ChoiceReason::e_boundary && current.variants && !current.variants->blend_between &&
             current.replacement_key == proposal.stage.clip.replacement_key) state.blend_duration = 0.0;
     }
+    state.blend_duration = handover_blend_seconds(static_cast<float>(state.blend_duration),
+        proposal.torch_clip.has_value(), state.active ? state.active->torch_clip.has_value() : false);
     state.outgoing_seconds = state.clock.seconds();
     state.outgoing = std::move(state.active);
     state.active = std::move(state.pending);

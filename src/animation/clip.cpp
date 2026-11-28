@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -114,6 +115,37 @@ namespace
         animation.SamplePartialTracks(time, count, out, float_count, float_out, nullptr);
     }
 
+    // Block 0's leading masks describe every transform track: one 4-byte mask per track
+    // (quantization, position flags, rotation flags, scale flags) before the float block. The
+    // offline decode in docs/diagnostics/equip-track-overflow-20261126 §五之二 validated this
+    // layout against the measured Gunslicer assets, whose scale-section tracks carry no
+    // position or rotation flags at all.
+    [[nodiscard]] bool read_track_component_masks(RE::hkaAnimation const& animation, std::int32_t track_count,
+        std::vector<TrackComponentMask>& out)
+    {
+        out.clear();
+        if (static_cast<std::uint32_t>(animation.type.get()) !=
+                static_cast<std::uint32_t>(RE::hkaAnimation::AnimationType::kSplineCompressedAnimation) ||
+            track_count <= 0 || track_count > Max_Tracks_Read)
+            return false;
+        const auto* const spline = static_cast<const RE::hkaSplineCompressedAnimation*>(&animation);
+        if (spline->blockOffsets.size() <= 0 || spline->data.size() <= 0)
+            return false;
+        const std::size_t base = spline->blockOffsets[0];
+        const std::size_t bytes = static_cast<std::size_t>(spline->data.size());
+        const std::size_t masks_end = base + static_cast<std::size_t>(track_count) * 4u;
+        if (base >= bytes || masks_end > bytes ||
+            !readable(spline->data.data() + base, masks_end - base))
+            return false;
+        out.reserve(static_cast<std::size_t>(track_count));
+        for (std::int32_t track = 0; track < track_count; ++track)
+        {
+            const std::uint8_t* const mask = spline->data.data() + base + static_cast<std::size_t>(track) * 4u;
+            out.push_back({ mask[1], mask[2], mask[3] });
+        }
+        return true;
+    }
+
 
 }
 
@@ -198,13 +230,30 @@ BindingPlaybackStatus resolve_binding_playback(RE::BShkbAnimationGraph& graph, R
         out_mapping = "identity-unverified";
     }
     const std::size_t bone_count = static_cast<std::size_t>(skeleton->bones.size());
+    std::vector<AnimationTrackBinding> bindings;
     if (has_unmapped_track_overflow(track_table, static_cast<std::size_t>(track_count), bone_count))
     {
-        logger::info("SCOPY PUPPET resolve UNAVAILABLE reason=unmapped-track-overflow clip='{}' hkx-tracks={} skeleton-bones={}",
-            clip_name, track_count, bone_count);
-        return BindingPlaybackStatus::e_unmapped_track_overflow;
+        std::vector<TrackComponentMask> masks;
+        std::optional<std::vector<AnimationTrackBinding>> salvaged =
+            read_track_component_masks(*animation, track_count, masks)
+                ? resolve_unmapped_overflow_tracks(masks, bone_count)
+                : std::nullopt;
+        if (!salvaged)
+        {
+            logger::info("SCOPY PUPPET resolve UNAVAILABLE reason=unmapped-track-overflow clip='{}' hkx-tracks={} skeleton-bones={}",
+                clip_name, track_count, bone_count);
+            return BindingPlaybackStatus::e_unmapped_track_overflow;
+        }
+        bindings = std::move(*salvaged);
+        out_mapping = "identity-transform-prefix";
+        logger::info("SCOPY PUPPET resolve clip='{}' hkx-tracks={} skeleton-bones={} transform-tracks={} skipped={} reason=scale-track-section",
+            clip_name, track_count, bone_count, bindings.size(),
+            static_cast<std::size_t>(track_count) - bindings.size());
     }
-    const auto bindings = resolve_animation_tracks(track_table, static_cast<std::size_t>(track_count), bone_count);
+    else
+    {
+        bindings = resolve_animation_tracks(track_table, static_cast<std::size_t>(track_count), bone_count);
+    }
 
     const NameIndex copy_by_name = index_nodes_by_name(copy_root);
     out = ClipPlayback{};

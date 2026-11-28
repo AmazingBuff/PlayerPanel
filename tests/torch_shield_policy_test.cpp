@@ -67,11 +67,26 @@ void only_a_left_torch_change_can_refresh_the_same_weapon_transition()
     assert(!left_torch_only_changed({ 2, 3 }, { 2, 4 }, true, false));
 }
 
+void arm_layer_change_gets_a_floored_handover_blend()
+{
+    using namespace test_plugin::animation;
+    // Removing the torch: the outgoing-only arm layer would snap down at a zero blend.
+    assert(handover_blend_seconds(0.0f, false, true) == Arm_Layer_Blend_Seconds);
+    // Re-equipping the torch raises the arm through the same floor.
+    assert(handover_blend_seconds(0.0f, true, false) == Arm_Layer_Blend_Seconds);
+    // A clip-provided blend already samples the outgoing arm layer and passes through.
+    assert(handover_blend_seconds(0.25f, false, true) == 0.25f);
+    // Arm-preserving handovers keep their existing zero blend.
+    assert(handover_blend_seconds(0.0f, true, true) == 0.0f);
+    assert(handover_blend_seconds(0.0f, false, false) == 0.0f);
+}
+
 int main()
 {
     weather_flag_keeps_native_source_answer();
     left_shield_removal_keeps_weapon_and_previous_query_hands();
     bow_to_axe_and_torch_selects_the_axe_equip();
     only_a_left_torch_change_can_refresh_the_same_weapon_transition();
-    std::cout << "4 torch/shield policy cases passed (engine-free boundary)\n";
+    arm_layer_change_gets_a_floored_handover_blend();
+    std::cout << "5 torch/shield policy cases passed (engine-free boundary)\n";
 }
