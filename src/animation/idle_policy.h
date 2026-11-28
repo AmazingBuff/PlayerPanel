@@ -44,6 +44,30 @@ namespace animation
         return !target.direct && (!completed_transition || *completed_transition == ActionKind::e_unequip);
     }
 
+    // Vanilla's one-handed equip/unequip has per-weapon-type graph animations: 0_master
+    // references 1HM_EquipAxe/1HM_EquipDagger/1HM_EquipMace (and their Unequip pairs) beside the
+    // plain 1HM_Equip. No OAR pack ships those typed names, so the world plays the vanilla typed
+    // asset for axes, maces and daggers — while a panel query for the plain 1hm_equip base
+    // resolves a pack replacement (Smooth's left-hip draw) and visibly diverges from the world.
+    // Query the typed vanilla base first so the panel plays what the world plays.
+    [[nodiscard]] constexpr std::optional<std::string_view> one_handed_typed_base(int weapon_type, bool unequip)
+    {
+        switch (weapon_type)
+        {
+        case 2:  // RE::WEAPON_TYPE::kOneHandDagger
+            return unequip ? std::optional<std::string_view>("Animations\\1HM_UnequipDagger.hkx")
+                           : std::optional<std::string_view>("Animations\\1HM_EquipDagger.hkx");
+        case 3:  // RE::WEAPON_TYPE::kOneHandAxe
+            return unequip ? std::optional<std::string_view>("Animations\\1HM_UnequipAxe.hkx")
+                           : std::optional<std::string_view>("Animations\\1HM_EquipAxe.hkx");
+        case 4:  // RE::WEAPON_TYPE::kOneHandMace
+            return unequip ? std::optional<std::string_view>("Animations\\1HM_UnequipMace.hkx")
+                           : std::optional<std::string_view>("Animations\\1HM_EquipMace.hkx");
+        default:
+            return std::nullopt;
+        }
+    }
+
     [[nodiscard]] constexpr bool left_torch_only_changed(
         std::array<std::uint32_t, 2> const& previous, std::array<std::uint32_t, 2> const& current,
         bool previous_left_torch, bool current_left_torch)

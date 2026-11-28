@@ -1027,7 +1027,18 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
             form = transition.form;
             unequip = transition.kind == ActionKind::e_unequip;
         }
-        const std::vector<std::string_view> bases = panel_transition_bases(form, unequip);
+        std::vector<std::string_view> bases = panel_transition_bases(form, unequip);
+        if (form == WeaponForm::kOneHanded)
+        {
+            // The world graph picks the per-weapon-type vanilla variant (1HM_EquipAxe & co.),
+            // which no OAR pack replaces; query it first so the panel plays the same clip.
+            const RE::FormID weapon_id = unequip ? previous_hands[0] : observation.hands[0];
+            const RE::TESObjectWEAP* const weapon =
+                weapon_id ? RE::TESForm::LookupByID<RE::TESObjectWEAP>(weapon_id) : nullptr;
+            if (const auto typed = one_handed_typed_base(
+                    weapon ? static_cast<int>(weapon->GetWeaponType()) : -1, unequip))
+                bases.insert(bases.begin(), *typed);
+        }
         if (!bases.empty() && oar::base_animation(state.graph->characterInstance, bases))
         {
             oar::PreviewState preview = preview_state(!unequip);
@@ -1056,7 +1067,17 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     {
         const ActionPrototype action = retained_transition->stage.action;
         const ChoiceReason reason = retained_transition == loading.get() ? retained_transition->reason : ChoiceReason::e_refresh;
-        state.queue(source, panel_transition_bases(action.form, action.kind == ActionKind::e_unequip), action,
+        std::vector<std::string_view> bases = panel_transition_bases(action.form, action.kind == ActionKind::e_unequip);
+        if (action.form == WeaponForm::kOneHanded)
+        {
+            const RE::FormID weapon_id = action.kind == ActionKind::e_unequip ? previous_hands[0] : observation.hands[0];
+            const RE::TESObjectWEAP* const weapon =
+                weapon_id ? RE::TESForm::LookupByID<RE::TESObjectWEAP>(weapon_id) : nullptr;
+            if (const auto typed = one_handed_typed_base(
+                    weapon ? static_cast<int>(weapon->GetWeaponType()) : -1, action.kind == ActionKind::e_unequip))
+                bases.insert(bases.begin(), *typed);
+        }
+        state.queue(source, bases, action,
             *retained_transition->transition_preview, reason, retained_transition->direct, false, loading.get());
     }
     else
@@ -1140,8 +1161,15 @@ void AnimationController::poll()
         std::unique_ptr<Proposal> old = std::move(state.pending);
         state.trace_decision("refresh-pending", old->transition_preview ? "effect-revision-retain-transition-intent" : "effect-revision-requery-idle", old.get());
         if (old->transition_preview)
-            state.queue(*source, panel_transition_bases(old->stage.action.form, old->stage.action.kind == ActionKind::e_unequip),
-                old->stage.action, *old->transition_preview, old->reason, old->direct, false, old.get());
+        {
+            // Re-query with the exact base the original resolution picked (the typed vanilla
+            // variant for axes/maces/daggers) so an effect refresh cannot drift to another pack.
+            std::vector<std::string_view> bases = panel_transition_bases(old->stage.action.form, old->stage.action.kind == ActionKind::e_unequip);
+            const std::string_view resolved_base = old->stage.clip.base_name;
+            if (!resolved_base.empty() && std::find(bases.begin(), bases.end(), resolved_base) == bases.end())
+                bases.insert(bases.begin(), resolved_base);
+            state.queue(*source, bases, old->stage.action, *old->transition_preview, old->reason, old->direct, false, old.get());
+        }
         else state.queue_idle(*source, old->reason, old.get());
         return;
     }

@@ -81,6 +81,19 @@ void arm_layer_change_gets_a_floored_handover_blend()
     assert(handover_blend_seconds(0.0f, false, false) == 0.0f);
 }
 
+void one_handed_typed_base_follows_the_weapon_type()
+{
+    using test_plugin::animation::one_handed_typed_base;
+    assert(one_handed_typed_base(3, false) == std::optional<std::string_view>("Animations\\1HM_EquipAxe.hkx"));
+    assert(one_handed_typed_base(3, true) == std::optional<std::string_view>("Animations\\1HM_UnequipAxe.hkx"));
+    assert(one_handed_typed_base(4, false) == std::optional<std::string_view>("Animations\\1HM_EquipMace.hkx"));
+    assert(one_handed_typed_base(2, true) == std::optional<std::string_view>("Animations\\1HM_UnequipDagger.hkx"));
+    // Swords and every other type keep the plain bases: the graph has no typed variant for them.
+    assert(!one_handed_typed_base(1, false));
+    assert(!one_handed_typed_base(0, true));
+    assert(!one_handed_typed_base(-1, false));
+}
+
 int main()
 {
     weather_flag_keeps_native_source_answer();
@@ -88,5 +101,6 @@ int main()
     bow_to_axe_and_torch_selects_the_axe_equip();
     only_a_left_torch_change_can_refresh_the_same_weapon_transition();
     arm_layer_change_gets_a_floored_handover_blend();
-    std::cout << "5 torch/shield policy cases passed (engine-free boundary)\n";
+    one_handed_typed_base_follows_the_weapon_type();
+    std::cout << "6 torch/shield policy cases passed (engine-free boundary)\n";
 }
