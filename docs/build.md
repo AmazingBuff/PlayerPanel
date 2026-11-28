@@ -2698,3 +2698,28 @@ build\transition_probe_test.exe
 - 火把卸到空手：handover 后 `POSE SAMPLE` 的 blend 应为 0.3000（不再 0.0000），左臂平滑放下；装回同样平滑抬起。
 - 斧 equip 抽刀侧：面板选片已知；**世界侧命中哪个子模组仍缺证据**，见[清单](diagnostics/README.md#axe-equip-draw-side)。
 
+> **2026-11-28 同日被 v133 取代**：v132 未经游戏运行即被后续修复（typed equip base）覆盖——根因不在 scale 段而在此处第 3 项；部署档备份保留在 `dist/v132-scale-section-20261128/`。
+
+### v133 typed equip base（2026-11-28；已构建、已部署，待上机）
+
+**根因（P1 关闭取证）**：用户实测世界拔斧为右腰抽刀（斧挂右腰）。离线行为图 dump（`0_master_v2.txt`）证明**原版图按武器类型引用 `1HM_EquipAxe.hkx`/`1HM_EquipDagger.hkx`/`1HM_EquipMace.hkx`**（unequip 同理 `1HM_UnequipAxe/…`），而 `panel_transition_bases` 只查通用 `1HM_Equip.hkx|1hm_equip.hkx`。没有任何 OAR 包以这些类型名发布替换资产，故世界拔斧播的是**原版 typed 资产**；面板查询小写 `1hm_equip.hkx` 却命中 Smooth `1hm Equip Base`（左腰拔）→ 与世界分歧。v131 日志 request=5 的 `variant='none'` 与候选拒绝链与此完全自洽。
+
+**实现（提交 `e2c5e31`）**：
+- [idle_policy.h](../src/animation/idle_policy.h) 新增 `one_handed_typed_base(weapon_type, unequip)`：dagger=2/axe=3/mace=4 → `1HM_{Equip,Unequip}{Dagger,Axe,Mace}.hkx`，其余返回空。
+- [controller.cpp](../src/animation/controller.cpp) 两处 equip/unequip 查询把 typed base **前插**到 base 列表（equip 用当前右手武器、unequip 用被移除武器），OAR 无替换时按序落到原版 typed 资产 = 世界行为。
+- pending 效果刷新路径改为**复用原查询解析出的 base 名**（`stage.clip.base_name` 前插），防止刷新后漂回其它包。
+- 离线测试：[torch_shield_policy_test](../../tests/torch_shield_policy_test.cpp) **6 例**（新增 typed base 选择）。
+
+**构建（2026-11-28 17:20）**：干净树（HEAD `e2c5e31`，submodule `94faaed0`）configure + build exit 0，仅既有 D9025。身份 `CharacterPanel-scenegraph-v133-typed-equip-20261128-e2c5e31b96-cl94faaed0c6-20261128T091924Z`。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,066,944 | `A5C107C5477207BF65A68AF0C112B885AF7CEB9EC3B548FDBC3E43D6B3DBED8F` |
+| CharacterPanel.pdb | 57,192,448 | `B3A168EDCA4F56EB2FC4ABECB77CF039FD347C16873794E87EE7CD49E82478A` |
+
+**部署（2026-11-28 17:22；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v133-typed-equip-20261128/CharacterPanel-pre.{dll,pdb,ini}`（DLL `11798059…` = v132）。安装位换为 v133 DLL/PDB + INI `E92EB7E4…`（与 v131/v132 部署档相同），三件逐位核对一致。
+
+**待上机（v133 判据）**：
+- 斧 equip：`ANIMATION actor=… transition=equip` 行的查询 base 应为 `Animations\1HM_EquipAxe.hkx`；OAR 无替换 → `ANIMATION PANEL … accepted … original='Animations\1HM_EquipAxe.hkx' … status=base`，目视为右腰抽刀、与世界一致。斧 unequip 同理 `1HM_UnequipAxe.hkx`。
+- 弓/火把两项沿用 v132 判据（scale 段裁剪 + 手臂混合下限），本次一并复测。
+

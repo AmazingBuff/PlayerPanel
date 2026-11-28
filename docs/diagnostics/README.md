@@ -16,10 +16,11 @@
 
 <a id="axe-equip-draw-side"></a>
 
-- [ ] **单手斧 equip 抽刀侧与游戏世界不一致（P1，待世界侧证据）**
-  - **已知面板侧事实**（[v131 日志](CharacterPanel-v131-handoff-20261128.log) request=5）：面板 OAR 查询命中 `Smooth Moveset - 1hm\1hm Equip Base\1hm_equip.hkx`（`variant='none'`），该资产为左腰抽刀动作；IED 挂位提示 `<=1` 命中，背挂/双持/盾类候选全被 `IED_GearNode*` 条件拒绝。用户目视：面板从左腰抽，世界从右腰抽，斧头均挂在右腰。
-  - **待观察**。在世界（非暂停）拔出斧头，判读实际命中的 OAR 子模组：若装了 Open Animation Replacer 的游戏内 UI，可在拔刀瞬间直接读 `1hm_equip` 的活动子模组名；否则记录世界拔刀的样式特征（右腰直拔 / 横过身体伸向左腰 / 背后拔）与 Weapon Styles (IED)、Gunslicer、Smooth 各包动画的对照。IED 中斧头的挂位名一并记录。
-  - **判据**。拿到世界侧命中的子模组名后，与面板 `OAR QUERY` 的候选/拒绝序列对照：同一条件在两个上下文取值不同即上下文分歧点；同一子模组但资产不同则走资产映射。修复在分歧点落定后进行。
+- [x] **单手斧 equip 抽刀侧与游戏世界不一致——2026-11-28 根因落定，v133（`e2c5e31`）已部署，待上机复测**
+  - **根因**。用户实测世界拔斧为右腰抽刀。离线行为图 dump 证明原版图按武器类型引用 `1HM_EquipAxe.hkx`/`1HM_EquipDagger.hkx`/`1HM_EquipMace.hkx`（unequip 同理），没有任何 OAR 包发布这些名字的替换资产 → 世界播**原版 typed 资产**；面板此前查询通用 `1hm_equip.hkx`，命中 Smooth `1hm Equip Base`（左腰拔）→ 分歧。
+  - **修复**。v133 把 typed base 前插进单手 equip/unequip 查询（equip 用当前右手武器类型、unequip 用被移除武器），pending 效果刷新复用原解析 base 名。面板将与世界同样落到原版 typed 资产。
+  - **复测判据**。斧 equip：`transition=equip` 行的查询 base 为 `Animations\1HM_EquipAxe.hkx`，`ANIMATION PANEL … accepted … status=base`（原版资产），目视右腰抽刀、与世界一致；斧 unequip 同理 `1HM_UnequipAxe.hkx`。剑类（无 typed 变体）行为不变。
+  - **面板侧历史事实**（[v131 日志](CharacterPanel-v131-handoff-20261128.log) request=5）：面板 OAR 查询命中 `Smooth Moveset - 1hm\1hm Equip Base\1hm_equip.hkx`（`variant='none'`），背挂/双持/盾类候选全被 `IED_GearNode*` 条件拒绝——与上述根因自洽。
 
 <a id="cs-hair-self-shadow"></a>
 
