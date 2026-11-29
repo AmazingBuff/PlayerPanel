@@ -41,15 +41,27 @@ namespace oar
     class BaseAnimationProject
     {
     public:
-        explicit BaseAnimationProject(AnimationTableIdentity identity) : m_identity(identity)
+        explicit BaseAnimationProject(AnimationTableIdentity identity,
+            std::span<std::string_view const> extra = {}) : m_identity(identity)
         {
+            // The graph-walk seed extension (selector_walk) is per-graph: the behaviour's own
+            // per-type clip names join the policy seeds, because an unseeded name can never
+            // resolve — the v137 lesson applied to per-graph data.
             for (std::string_view name : panel_base_animation_names())
-            {
-                std::string key = canonical_animation_path(name);
-                if (std::ranges::find(m_entries, key, &Entry::key) == m_entries.end())
-                    m_entries.push_back({ std::move(key), {}, {} });
-            }
+                append(name);
+            for (std::string_view name : extra)
+                append(name);
         }
+
+    private:
+        void append(std::string_view name)
+        {
+            std::string key = canonical_animation_path(name);
+            if (std::ranges::find(m_entries, key, &Entry::key) == m_entries.end())
+                m_entries.push_back({ std::move(key), {}, {} });
+        }
+
+    public:
 
         [[nodiscard]] AnimationTableIdentity identity() const { return m_identity; }
         [[nodiscard]] std::size_t requested() const { return m_entries.size(); }
@@ -136,8 +148,8 @@ namespace oar
             bool initialized;
         };
 
-        template <class F>
-        [[nodiscard]] Preparation prepare(AnimationTableIdentity identity, F&& read)
+        template <class F, class E>
+        [[nodiscard]] Preparation prepare(AnimationTableIdentity identity, F&& read, E&& extra_names)
         {
             const auto found = std::ranges::find(m_projects, identity, &BaseAnimationProject::identity);
             if (found != m_projects.end()) return { &*found, false };
@@ -146,7 +158,11 @@ namespace oar
                 return project.identity().owner == identity.owner || project.identity().data == identity.data;
             });
             if (m_projects.size() == Max_Projects) m_projects.erase(m_projects.begin());
-            BaseAnimationProject& project = m_projects.emplace_back(identity);
+            // The walk seeds are only needed for a fresh project; the callback keeps cached
+            // queries from re-collecting them.
+            const std::vector<std::string> extra = extra_names();
+            std::vector<std::string_view> extra_views(extra.begin(), extra.end());
+            BaseAnimationProject& project = m_projects.emplace_back(identity, extra_views);
             project.resolve(std::forward<F>(read));
             return { &project, true };
         }

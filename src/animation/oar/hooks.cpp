@@ -8,6 +8,7 @@
 #include "animation/oar/ied_conditions.h"
 #include "animation/oar/policy.h"
 #include "animation/oar/preview_clip.h"
+#include "animation/oar/selector_walk.h"
 #include "animation/behavior_graph/candidate_window.h"
 #include "animation/settings.h"
 
@@ -1140,6 +1141,7 @@ namespace oar
         {
             RE::hkbCharacterStringData* owner;
             std::span<RE::hkStringPtr const> names;
+            RE::hkbBehaviorGraph* behavior;
         };
 
         std::optional<ReadyAnimationTable> ready_animation_table(RE::hkbCharacter& character)
@@ -1155,7 +1157,7 @@ namespace oar
             if (names.size() <= 0 || names.size() > 65535 || !readable(bindings, sizeof(*bindings)) ||
                 bindings->bindings.size() < names.size() || !readable(names.data(), count * sizeof(RE::hkStringPtr)))
                 return std::nullopt;
-            return ReadyAnimationTable{ strings, { names.data(), count } };
+            return ReadyAnimationTable{ strings, { names.data(), count }, character.behaviorGraph.get() };
         }
 
         BaseAnimationProject const& prepare_bases(ReadyAnimationTable const& table, std::string_view stage)
@@ -1167,6 +1169,12 @@ namespace oar
                     // Published hkStringPtr storage stays borrowed for this synchronous pass only.
                     char const* const text = table.names[i].c_str();
                     return text ? std::string_view(text) : std::string_view{};
+                },
+                [&table]
+                {
+                    // The behaviour's own per-type clip names join the seeds once per project.
+                    return table.behavior ? selector_seed_names(*table.behavior)
+                                          : std::vector<std::string>{};
                 });
             BaseAnimationProject const& project = *prepared.project;
             if (prepared.initialized)

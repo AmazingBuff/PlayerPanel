@@ -1,0 +1,359 @@
+//
+// Created by AmazingBuff on 2026/11/29.
+//
+#include "animation/oar/selector_walk.h"
+#include "base/def.h"
+
+#include "RE/B/BShkbAnimationGraph.h"
+#include "RE/H/hkbBehaviorGraph.h"
+#include "RE/H/hkbBehaviorGraphData.h"
+#include "RE/H/hkbClipGenerator.h"
+#include "RE/H/hkbNode.h"
+#include "RE/H/hkbVariableBindingSet.h"
+
+#include <cstring>
+
+PLUGIN_NAMESPACE_BEGIN
+namespace oar
+{
+    namespace
+    {
+        // Audited layouts (docs/diagnostics/g5-transition-probe-v5-20261119/hkx/stateinfo_layout_audit.md).
+        constexpr std::size_t Bindable_Binding_Set_Offset = 0x10;   // hkbBindable::variableBindingSet
+        constexpr std::size_t Node_Name_Offset = 0x38;              // hkbNode::name (the author path)
+        constexpr std::size_t StateMachine_States_Offset = 0x90;    // hkArray<StateInfo*>
+        constexpr std::size_t StateInfo_Generator_Offset = 0x58;
+        constexpr std::size_t StateInfo_State_Id_Offset = 0x68;
+        constexpr std::size_t Selector_Generators_Offset = 0x48;    // ManualSelector + Blender arrays
+        constexpr std::size_t Clip_Animation_Name_Offset = 0x48;    // hkbClipGenerator::animationName
+        constexpr std::size_t Binding_Set_Bindings_Offset = 0x10;   // hkbVariableBindingSet::bindings
+        constexpr std::size_t Binding_Variable_Index_Offset = 0x1C;
+        constexpr std::size_t Binding_Mode_Offset = 0x21;           // kSet = 1: variable -> member
+
+        constexpr std::size_t Max_Depth = 24;
+        constexpr std::size_t Max_Nodes = 16384;
+        constexpr std::size_t Max_Selectors = 256;
+
+        bool readable(void const* object, std::size_t size)
+        {
+            // The behaviour tree lives inside the loaded hkx payload; anything the loader
+            // references is process-readable. Guard the sentinel cases the walk can produce.
+            return object != nullptr && size != 0;
+        }
+
+        template <class T>
+        T read_at(void const* object, std::size_t offset)
+        {
+            T value;
+            std::memcpy(&value, static_cast<const unsigned char*>(object) + offset, sizeof(T));
+            return value;
+        }
+
+        struct ArrayView
+        {
+            void const* data = nullptr;
+            std::int32_t size = 0;
+        };
+
+        // CommonLib hkArray: data pointer, size, capacityAndFlags.
+        [[nodiscard]] bool read_array(void const* node, std::size_t offset, ArrayView& out)
+        {
+            if (!readable(node, offset + 0x10)) return false;
+            const void* data = read_at<void const*>(node, offset);
+            const std::int32_t size = read_at<std::int32_t>(node, offset + 0x08);
+            if (size < 0 || size > Max_Nodes || !readable(data, static_cast<std::size_t>(size) * 8)) return false;
+            out = { data, size };
+            return true;
+        }
+
+        [[nodiscard]] std::string read_hk_string(void const* object, std::size_t offset)
+        {
+            if (!readable(object, offset + 8)) return {};
+            char const* text = read_at<char const*>(object, offset);
+            if (!text) return {};
+            std::string result;
+            for (std::size_t i = 0; i < 1024 && readable(text + i, 1); ++i)
+            {
+                if (text[i] == '\0') return result;
+                result.push_back(text[i]);
+            }
+            return {};
+        }
+
+        [[nodiscard]] bool vtable_is(void const* node, REL::VariantID const& id)
+        {
+            if (!readable(node, 8)) return false;
+            void const* vftable = read_at<void const*>(node, 0);
+            return vftable != nullptr && reinterpret_cast<std::uintptr_t>(vftable) == id.address();
+        }
+
+        [[nodiscard]] bool is_state_machine(void const* node)
+        {
+            return vtable_is(node, RE::VTABLE_hkbStateMachine[0]);
+        }
+
+        [[nodiscard]] bool is_manual_selector(void const* node)
+        {
+            return vtable_is(node, RE::VTABLE_hkbManualSelectorGenerator[0]);
+        }
+
+        [[nodiscard]] bool is_blender(void const* node)
+        {
+            return vtable_is(node, RE::VTABLE_hkbBlenderGenerator[0]);
+        }
+
+        [[nodiscard]] bool is_clip(void const* node)
+        {
+            return vtable_is(node, RE::VTABLE_hkbClipGenerator[0]);
+        }
+
+        [[nodiscard]] std::string lower_ascii(std::string_view text)
+        {
+            std::string result;
+            result.reserve(text.size());
+            for (char character : text)
+                result.push_back(static_cast<char>(character >= 'A' && character <= 'Z' ? character - 'A' + 'a' : character));
+            return result;
+        }
+
+        [[nodiscard]] bool hand_variable(std::string const& lower_name)
+        {
+            return lower_name.find("handtype") != std::string::npos ||
+                   lower_name.find("handequipped") != std::string::npos;
+        }
+
+        struct Selector
+        {
+            void const* node = nullptr;
+            std::int32_t var_index = -1;
+            std::string var_name;
+            bool state_machine = false;
+            std::string node_name;
+        };
+
+        struct Inventory
+        {
+            const void* behavior = nullptr;
+            const void* data = nullptr;
+            std::vector<Selector> right_hand;
+            std::vector<Selector> left_hand;
+            std::vector<std::string> seeds;
+        };
+
+        void collect_clips(void const* generator, std::size_t depth, std::size_t& budget,
+            std::vector<std::string>& out)
+        {
+            if (generator == nullptr || depth >= Max_Depth || budget == 0) return;
+            --budget;
+            if (is_clip(generator))
+            {
+                std::string name = read_hk_string(generator, Clip_Animation_Name_Offset);
+                if (!name.empty()) out.push_back(std::move(name));
+                return;
+            }
+            ArrayView children;
+            if (is_state_machine(generator))
+            {
+                if (read_array(generator, StateMachine_States_Offset, children))
+                {
+                    auto const* entries = static_cast<void const* const*>(children.data);
+                    for (std::int32_t i = 0; i < children.size; ++i)
+                    {
+                        // StateInfo* element: the generator reference sits at +0x58.
+                        void const* state = entries[i];
+                        if (!readable(state, StateInfo_State_Id_Offset + 8)) continue;
+                        collect_clips(read_at<void const*>(state, StateInfo_Generator_Offset), depth + 1, budget, out);
+                    }
+                }
+                return;
+            }
+            if (is_manual_selector(generator) || is_blender(generator))
+            {
+                if (read_array(generator, Selector_Generators_Offset, children))
+                {
+                    auto const* entries = static_cast<void const* const*>(children.data);
+                    for (std::int32_t i = 0; i < children.size; ++i)
+                        collect_clips(entries[i], depth + 1, budget, out);
+                }
+            }
+        }
+
+        [[nodiscard]] std::string variable_name(RE::hkbBehaviorGraph const& behavior, std::int32_t index)
+        {
+            RE::hkbBehaviorGraphData const* const data = behavior.data.get();
+            if (!data || !data->stringData || index < 0) return {};
+            auto const& names = data->stringData->variableNames;
+            if (index >= names.size() || !names.data()) return {};
+            char const* text = names.data()[index].c_str();
+            return text ? std::string(text) : std::string{};
+        }
+
+        // A selector is a node whose variable binding set writes a hand-type/equipped variable
+        // into startStateID (state machine) or selectedGeneratorIndex (manual selector). The
+        // member is identified by the CommonLib Binding layout's memberOffset, with the bound
+        // variable's name doing the domain filtering — structural variables (i1stPerson,
+        // iIsInSneak, iDynamicGripMode ...) never match and stay out of the inventory.
+        [[nodiscard]] std::int32_t bound_hand_variable(RE::hkbVariableBindingSet const& set,
+            RE::hkbBehaviorGraph const& behavior, bool state_machine)
+        {
+            if (set.bindings.size() <= 0 || !set.bindings.data()) return -1;
+            const std::int32_t member_offset = state_machine ? static_cast<std::int32_t>(0x68) : static_cast<std::int32_t>(0x58);
+            auto const* bindings = set.bindings.data();
+            for (std::int32_t i = 0; i < set.bindings.size(); ++i)
+            {
+                RE::hkbVariableBindingSet::Binding const& binding = bindings[i];
+                if (binding.bindingMode != RE::hkbVariableBindingSet::BindingMode::kSet) continue;
+                if (binding.memberOffset != member_offset) continue;
+                const std::string name = lower_ascii(variable_name(behavior, binding.variableIndex));
+                if (hand_variable(name)) return binding.variableIndex;
+            }
+            return -1;
+        }
+
+        void walk_node(void const* node, std::size_t depth, RE::hkbBehaviorGraph& behavior,
+            std::size_t& budget, Inventory& out)
+        {
+            if (node == nullptr || depth >= Max_Depth || budget == 0 ||
+                out.right_hand.size() + out.left_hand.size() >= Max_Selectors)
+                return;
+            --budget;
+            if (is_clip(node)) return;
+            const bool state_machine = is_state_machine(node);
+            const bool manual = is_manual_selector(node);
+            if (state_machine || manual)
+            {
+                RE::hkbVariableBindingSet const* const set =
+                    read_at<RE::hkbVariableBindingSet const*>(node, Bindable_Binding_Set_Offset);
+                if (readable(set, sizeof(RE::hkbVariableBindingSet)) &&
+                    set->bindings.size() > 0 && set->bindings.data())
+                {
+                    const std::int32_t variable = bound_hand_variable(*set, behavior, state_machine);
+                    if (variable >= 0)
+                    {
+                        Selector selector{ node, variable, variable_name(behavior, variable), state_machine,
+                            read_hk_string(node, Node_Name_Offset) };
+                        (lower_ascii(selector.var_name).find("righthand") != std::string::npos
+                                ? out.right_hand
+                                : out.left_hand)
+                            .push_back(std::move(selector));
+                    }
+                }
+            }
+            ArrayView children;
+            if (state_machine && read_array(node, StateMachine_States_Offset, children))
+            {
+                auto const* entries = static_cast<void const* const*>(children.data);
+                for (std::int32_t i = 0; i < children.size; ++i)
+                {
+                    void const* state = entries[i];
+                    if (!readable(state, StateInfo_State_Id_Offset + 8)) continue;
+                    walk_node(read_at<void const*>(state, StateInfo_Generator_Offset), depth + 1, behavior, budget, out);
+                }
+            }
+            else if ((manual || is_blender(node)) && read_array(node, Selector_Generators_Offset, children))
+            {
+                auto const* entries = static_cast<void const* const*>(children.data);
+                for (std::int32_t i = 0; i < children.size; ++i)
+                    walk_node(entries[i], depth + 1, behavior, budget, out);
+            }
+        }
+
+        [[nodiscard]] Inventory const& inventory(RE::hkbBehaviorGraph& behavior)
+        {
+            static std::vector<Inventory> cache;
+            RE::hkbBehaviorGraphData const* const data = behavior.data.get();
+            for (Inventory const& cached : cache)
+                if (cached.behavior == &behavior && cached.data == data)
+                    return cached;
+            if (!data) { static const Inventory empty; return empty; }
+
+            Inventory out;
+            out.behavior = &behavior;
+            out.data = data;
+            std::size_t budget = Max_Nodes;
+            walk_node(behavior.rootGenerator.get(), 0, behavior, budget, out);
+            for (Selector const& selector : out.right_hand)
+                collect_clips(selector.node, 0, budget, out.seeds);
+            for (Selector const& selector : out.left_hand)
+                collect_clips(selector.node, 0, budget, out.seeds);
+            logger::info("SELECTOR WALK build graph={} selectors={} right={} left={} seeds={}",
+                static_cast<void const*>(&behavior), out.right_hand.size() + out.left_hand.size(),
+                out.right_hand.size(), out.left_hand.size(), out.seeds.size());
+            if (cache.size() >= 4) cache.erase(cache.begin());
+            cache.push_back(std::move(out));
+            return cache.back();
+        }
+
+        void append_unique(std::vector<std::string>& out, std::string&& name)
+        {
+            if (name.empty()) return;
+            for (std::string const& existing : out)
+                if (existing == name) return;
+            out.push_back(std::move(name));
+        }
+
+        void collect_under(void const* node, bool state_machine, int weapon_type,
+            std::size_t& budget, std::vector<std::string>& out)
+        {
+            // The engine-selected candidate: the state machine state whose id equals the type
+            // code, or the manual selector array element at that index; every clip beneath it
+            // is a variant of the same typed clip and joins the ordered list.
+            if (weapon_type < 0) return;
+            if (state_machine)
+            {
+                ArrayView states;
+                if (!read_array(node, StateMachine_States_Offset, states)) return;
+                auto const* entries = static_cast<std::int32_t const* const*>(states.data);
+                for (std::int32_t i = 0; i < states.size; ++i)
+                {
+                    void const* const* slot = reinterpret_cast<void const* const*>(entries + i * 2);
+                    void const* state = *slot;
+                    if (!readable(state, StateInfo_State_Id_Offset + 8)) continue;
+                    if (read_at<std::int32_t>(state, StateInfo_State_Id_Offset) != weapon_type) continue;
+                    collect_clips(read_at<void const*>(state, StateInfo_Generator_Offset), 0, budget, out);
+                    return;
+                }
+                return;
+            }
+            ArrayView generators;
+            if (!read_array(node, Selector_Generators_Offset, generators)) return;
+            if (weapon_type >= generators.size) return;
+            auto const* entries = static_cast<void const* const*>(generators.data);
+            collect_clips(entries[weapon_type], 0, budget, out);
+        }
+    }
+
+    std::vector<std::string> selector_equip_bases(RE::hkbBehaviorGraph& behavior, int weapon_type, bool unequip)
+    {
+        Inventory const& walked = inventory(behavior);
+        if (walked.right_hand.empty()) return {};
+        const std::string phase = unequip ? "unequip" : "equip";
+        std::vector<std::string> bases;
+        std::size_t budget = Max_Nodes;
+        for (Selector const& selector : walked.right_hand)
+        {
+            const bool selector_phase_unequip =
+                lower_ascii(selector.node_name).find("unequip") != std::string::npos;
+            if (selector_phase_unequip != unequip) continue;
+            collect_under(selector.node, selector.state_machine, weapon_type, budget, bases);
+        }
+        for (Selector const& selector : walked.right_hand)
+        {
+            const bool selector_phase_unequip =
+                lower_ascii(selector.node_name).find("unequip") != std::string::npos;
+            if (selector_phase_unequip == unequip) continue;
+            collect_under(selector.node, selector.state_machine, weapon_type, budget, bases);
+        }
+        for (std::string const& seed : walked.seeds)
+            append_unique(bases, std::string(seed));
+        logger::info("SELECTOR WALK query type={} phase={} resolved={} candidates={}",
+            weapon_type, phase, bases.size(), walked.seeds.size());
+        return bases;
+    }
+
+    std::vector<std::string> selector_seed_names(RE::hkbBehaviorGraph& behavior)
+    {
+        return inventory(behavior).seeds;
+    }
+}
+PLUGIN_NAMESPACE_END
