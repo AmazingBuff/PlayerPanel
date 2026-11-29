@@ -125,6 +125,27 @@ namespace oar
                    lower_name.find("handequipped") != std::string::npos;
         }
 
+        // Bounded per-node trace: the runtime tree must match the author dump (state machines ->
+        // states -> manual selectors / blenders -> clips); when the census diverges, the names
+        // and raw vtables show exactly where the walk leaves the author structure.
+        constexpr std::size_t Trace_Nodes = 24;
+        thread_local std::size_t trace_budget = Trace_Nodes;
+
+        void trace_node(void const* node, std::size_t depth)
+        {
+            if (trace_budget == 0) return;
+            --trace_budget;
+            std::string tag = "other";
+            if (is_clip(node)) tag = "clip";
+            else if (is_state_machine(node)) tag = "sm";
+            else if (is_manual_selector(node)) tag = "msg";
+            else if (is_blender(node)) tag = "blend";
+            void const* vftable = readable(node, 8) ? read_at<void const*>(node, 0) : nullptr;
+            logger::info("SELECTOR WALK trace depth={} tag={} name='{}' vftable={:#x}",
+                depth, tag, read_hk_string(node, Node_Name_Offset),
+                reinterpret_cast<std::uintptr_t>(vftable));
+        }
+
         struct Selector
         {
             void const* node = nullptr;
@@ -232,6 +253,7 @@ namespace oar
                 return;
             --budget;
             ++stats.visited;
+            trace_node(node, depth);
             if (is_clip(node))
             {
                 ++stats.clips;
@@ -343,6 +365,7 @@ namespace oar
                 out.subgraphs.push_back(&graph);
                 WalkStats stats;
                 std::size_t budget = Max_Nodes;
+                trace_budget = Trace_Nodes;
                 walk_node(graph.rootGenerator.get(), 0, graph, budget, out, stats);
                 for (std::size_t i = seeds_before_graph; i < out.right_hand.size(); ++i)
                     collect_clips(out.right_hand[i].node, 0, budget, out.seeds);
