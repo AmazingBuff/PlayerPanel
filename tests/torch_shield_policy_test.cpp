@@ -82,7 +82,7 @@ void arm_pose_change_gets_a_floored_handover_blend()
 
 void one_handed_typed_base_follows_the_weapon_type()
 {
-    using test_plugin::animation::one_handed_typed_base;
+    using test_plugin::one_handed_typed_base;
     // The patched graph routes axes and daggers to their own clip names (F7 world capture).
     assert(one_handed_typed_base(3, false) == std::optional<std::string_view>("Animations\\Axe_Equip.hkx"));
     assert(one_handed_typed_base(3, true) == std::optional<std::string_view>("Animations\\Axe_Unequip.hkx"));
@@ -96,6 +96,18 @@ void one_handed_typed_base_follows_the_weapon_type()
     assert(!one_handed_typed_base(-1, false));
 }
 
+void typed_equip_names_are_seeded_into_the_base_animation_table()
+{
+    // The OAR base cache resolves only the names seeded by panel_base_animation_names; v136
+    // queried Axe_Equip without seeding it, so the lookup fell through to the generic base.
+    const std::span<const std::string_view> names = test_plugin::panel_base_animation_names();
+    for (const std::string_view typed : { std::string_view{ "Animations\\Axe_Equip.hkx" },
+             std::string_view{ "Animations\\Axe_Unequip.hkx" }, std::string_view{ "Animations\\Dag_Equip.hkx" },
+             std::string_view{ "Animations\\Dag_Unequip.hkx" }, std::string_view{ "Animations\\1HM_EquipMace.hkx" },
+             std::string_view{ "Animations\\1HM_UnequipMace.hkx" } })
+        assert(std::ranges::find(names, typed) != names.end());
+}
+
 int main()
 {
     weather_flag_keeps_native_source_answer();
@@ -104,5 +116,6 @@ int main()
     only_a_left_torch_change_can_refresh_the_same_weapon_transition();
     arm_pose_change_gets_a_floored_handover_blend();
     one_handed_typed_base_follows_the_weapon_type();
-    std::cout << "6 torch/shield policy cases passed (engine-free boundary)\n";
+    typed_equip_names_are_seeded_into_the_base_animation_table();
+    std::cout << "7 torch/shield policy cases passed (engine-free boundary)\n";
 }

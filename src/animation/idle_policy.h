@@ -44,30 +44,6 @@ namespace animation
         return !target.direct && (!completed_transition || *completed_transition == ActionKind::e_unequip);
     }
 
-    // The patched 0_master graph routes one-handed equips per weapon type: the Smooth patch
-    // added Axe_Equip/Axe_Unequip and Dag_Equip/Dag_Unequip clip names (captured live by the F7
-    // source timeline during a real world draw — see docs/build.md v136), while maces keep the
-    // vanilla typed 1HM_EquipMace name. Querying these actual graph bases first makes the panel
-    // resolve the same OAR replacement the world resolves; a missing name falls through to the
-    // generic bases, so unpatched graphs keep working.
-    [[nodiscard]] constexpr std::optional<std::string_view> one_handed_typed_base(int weapon_type, bool unequip)
-    {
-        switch (weapon_type)
-        {
-        case 2:  // RE::WEAPON_TYPE::kOneHandDagger
-            return unequip ? std::optional<std::string_view>("Animations\\Dag_Unequip.hkx")
-                           : std::optional<std::string_view>("Animations\\Dag_Equip.hkx");
-        case 3:  // RE::WEAPON_TYPE::kOneHandAxe
-            return unequip ? std::optional<std::string_view>("Animations\\Axe_Unequip.hkx")
-                           : std::optional<std::string_view>("Animations\\Axe_Equip.hkx");
-        case 4:  // RE::WEAPON_TYPE::kOneHandMace
-            return unequip ? std::optional<std::string_view>("Animations\\1HM_UnequipMace.hkx")
-                           : std::optional<std::string_view>("Animations\\1HM_EquipMace.hkx");
-        default:
-            return std::nullopt;
-        }
-    }
-
     [[nodiscard]] constexpr bool left_torch_only_changed(
         std::array<std::uint32_t, 2> const& previous, std::array<std::uint32_t, 2> const& current,
         bool previous_left_torch, bool current_left_torch)

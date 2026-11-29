@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <algorithm>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -164,6 +165,32 @@ namespace animation
     }
 }
 
+// The patched 0_master graph routes one-handed equips per weapon type: the Smooth patch
+// added Axe_Equip/Axe_Unequip and Dag_Equip/Dag_Unequip clip names (captured live by the F7
+// source timeline during a real world draw — see docs/build.md v136), while maces keep the
+// vanilla typed 1HM_EquipMace name. Querying these actual graph bases first makes the panel
+// resolve the same OAR replacement the world resolves; a missing name falls through to the
+// generic bases, so unpatched graphs keep working. Every returned name must also be seeded
+// into panel_base_animation_names — the OAR cache resolves only seeded names, and v136
+// queried the typed names without seeding them, so the lookup fell to the generic base.
+[[nodiscard]] constexpr std::optional<std::string_view> one_handed_typed_base(int weapon_type, bool unequip)
+{
+    switch (weapon_type)
+    {
+    case 2:  // RE::WEAPON_TYPE::kOneHandDagger
+        return unequip ? std::optional<std::string_view>("Animations\\Dag_Unequip.hkx")
+                       : std::optional<std::string_view>("Animations\\Dag_Equip.hkx");
+    case 3:  // RE::WEAPON_TYPE::kOneHandAxe
+        return unequip ? std::optional<std::string_view>("Animations\\Axe_Unequip.hkx")
+                       : std::optional<std::string_view>("Animations\\Axe_Equip.hkx");
+    case 4:  // RE::WEAPON_TYPE::kOneHandMace
+        return unequip ? std::optional<std::string_view>("Animations\\1HM_UnequipMace.hkx")
+                       : std::optional<std::string_view>("Animations\\1HM_EquipMace.hkx");
+    default:
+        return std::nullopt;
+    }
+}
+
 [[nodiscard]] inline std::span<std::string_view const> panel_torch_arm_bases()
 {
     static constexpr std::string_view s_names[]{ "Animations\\Tor_1HMPose.hkx" };
@@ -187,6 +214,12 @@ namespace animation
             append(panel_transition_bases(form, false));
             append(panel_transition_bases(form, true));
         }
+        // The equip/unequip paths prepend a per-weapon-type base ahead of these form bases;
+        // the OAR cache resolves only names seeded here, so seed every typed variant too.
+        for (const int weapon_type : { 2, 3, 4 })
+            for (const bool unequip : { false, true })
+                if (const auto typed = one_handed_typed_base(weapon_type, unequip))
+                    if (std::ranges::find(names, *typed) == names.end()) names.push_back(*typed);
         for (std::string_view base : panel_torch_arm_bases()) names.push_back(base);
         return names;
     }();
