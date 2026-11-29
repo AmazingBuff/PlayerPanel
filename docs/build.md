@@ -2823,3 +2823,5 @@ build\transition_probe_test.exe
 - **钉锤（新覆盖）**：equip 查询应以 `Animations\Mac_Equip.hkx` 开头（走读纠正，v137 的 `1HM_EquipMace` 只作兜底）——若背包里有一把钉锤，面板内装备应与世界的 Smooth Mac 分支一致。
 - 匕首（顺手）：`Dag_Equip.hkx` 开头。
 - 每次装备查询有一条 `SELECTOR WALK query type=… phase=… resolved=…` 行，判读用。
+
+> **2026-11-29 首测判读（v138 `f8d86c6`）**：**无回归**——斧 equip/unequip 由 v137 兜底照常命中 Smooth Axe 资产（[v138 首测日志](diagnostics/CharacterPanel-v138-selector-walk-20261129.log)）；但 `SELECTOR WALK build … selectors=0` 走读空转。根因：dump BIND 行 `type=0` = 绑定方向 **kGet（变量→成员）**，走读却只收 kSet——方向筛反，全部绑定被滤掉；且 0_master 全图节点数可能超出 16384 预算截断装备子树。修复（`b9529c5`）：改按**绑定变量名**过滤（权威判据，去 mode/memberOffset 检查）、预算 16384→262144、新增走读清点行（visited/sm/msg/blender/clip/other）与选择器明细行。重部署 DLL `86C31360…`（2,086,400 B），身份 `…-v138-selector-walk-20261129-b9529c505c-…`。用户本轮顺带测了钉锤（Smooth 有 `Mace Non-Combat idle` 包）——钉锤查询仍走 v137 兜底 `1HM_EquipMace`（错误名），走读生效后应为 `Mac_Equip`。
