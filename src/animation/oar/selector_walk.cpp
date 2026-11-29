@@ -99,9 +99,12 @@ namespace oar
             return result;
         }
 
+        // Callers pass pointers reached through audited structures (graph root, states, selector
+        // arrays, probed modifier children) - the vtable read is plain, no VirtualQuery: a probe
+        // per visited node hung the load-time walk at millions of syscalls.
         [[nodiscard]] bool vtable_is(void const* node, REL::VariantID const& id)
         {
-            if (!readable(node, 8)) return false;
+            if (!node) return false;
             void const* vftable = read_at<void const*>(node, 0);
             return vftable != nullptr && reinterpret_cast<std::uintptr_t>(vftable) == id.address();
         }
@@ -164,7 +167,7 @@ namespace oar
             else if (is_manual_selector(node)) tag = "msg";
             else if (is_blender(node)) tag = "blend";
             else if (is_modifier_generator(node)) tag = "modgen";
-            void const* vftable = readable(node, 8) ? read_at<void const*>(node, 0) : nullptr;
+            void const* vftable = node ? read_at<void const*>(node, 0) : nullptr;
             logger::info("SELECTOR WALK trace depth={} tag={} name='{}' vftable={:#x}",
                 depth, tag, read_hk_string(node, Node_Name_Offset),
                 reinterpret_cast<std::uintptr_t>(vftable));
@@ -319,9 +322,13 @@ namespace oar
             ArrayView children;
             if (modifier)
             {
+                // The unaudited childGenerator offset is the one pointer the walk dereferences
+                // without an audited structure behind it - probe it once, here.
+                void const* child = read_at<void const*>(node, Modifier_Generator_Child_Offset);
+                if (!child || !readable(child, 8)) return;
                 // Discovery only: the seed clips for a modifier-wrapped selector are collected
                 // from the selector node itself.
-                walk_node(read_at<void const*>(node, Modifier_Generator_Child_Offset), depth + 1, behavior, budget, out, stats);
+                walk_node(child, depth + 1, behavior, budget, out, stats);
                 return;
             }
             if (state_machine && read_array(node, StateMachine_States_Offset, children))
@@ -353,24 +360,21 @@ namespace oar
         // walk then returns an empty list and the policy bases cover until they exist.
         [[nodiscard]] std::vector<RE::hkbBehaviorGraph*> linked_behaviour_graphs(RE::hkbBehaviorGraph& behavior)
         {
+            // Pure scan: every record's owning-graph field is an audited offset, no probing -
+            // this runs on every inventory call and probed vtables hung the load.
             std::vector<RE::hkbBehaviorGraph*> graphs;
-            auto const push = [&](RE::hkbBehaviorGraph* graph)
-            {
-                if (graph == nullptr || graph == &behavior) return;
-                for (auto const* known : graphs)
-                    if (known == graph) return;
-                graphs.push_back(graph);
-            };
             if (!behavior.activeNodes) return graphs;
             ArrayView records;
             if (!read_array(behavior.activeNodes, 0, records)) return graphs;
             auto const* infos = static_cast<RE::hkbNodeInfo const*>(records.data);
             for (std::int32_t i = 0; i < records.size; ++i)
             {
-                push(infos[i].behavior);
-                for (RE::hkbNode* const node : { infos[i].nodeTemplate, infos[i].nodeClone })
-                    if (vtable_is(node, RE::VTABLE_hkbBehaviorGraph[0]))
-                        push(static_cast<RE::hkbBehaviorGraph*>(node));
+                RE::hkbBehaviorGraph* const owner = infos[i].behavior;
+                if (owner == nullptr || owner == &behavior) continue;
+                bool known = false;
+                for (auto const* known_graph : graphs)
+                    known = known || known_graph == owner;
+                if (!known) graphs.push_back(owner);
             }
             return graphs;
         }
