@@ -31,7 +31,9 @@ namespace oar
         constexpr std::size_t Binding_Mode_Offset = 0x21;           // kSet = 1: variable -> member
 
         constexpr std::size_t Max_Depth = 24;
-        constexpr std::size_t Max_Nodes = 16384;
+        // 0_master carries thousands of nodes (the offline dump enumerated 1277 state machines
+        // alone); the budget must cover the whole template tree or the equip subtree is cut off.
+        constexpr std::size_t Max_Nodes = 262144;
         constexpr std::size_t Max_Selectors = 256;
 
         bool readable(void const* object, std::size_t size)
@@ -190,36 +192,56 @@ namespace oar
 
         // A selector is a node whose variable binding set writes a hand-type/equipped variable
         // into startStateID (state machine) or selectedGeneratorIndex (manual selector). The
-        // member is identified by the CommonLib Binding layout's memberOffset, with the bound
-        // variable's name doing the domain filtering — structural variables (i1stPerson,
-        // iIsInSneak, iDynamicGripMode ...) never match and stay out of the inventory.
+        // bound variable's name is the authoritative filter — structural variables (i1stPerson,
+        // iIsInSneak, iDynamicGripMode ...) never match and stay out of the inventory. The
+        // binding direction and member offset are deliberately not filtered: the dump shows
+        // these bindings carry kGet (variable -> member), and the runtime Binding layout's
+        // memberOffset semantics are not audited.
         [[nodiscard]] std::int32_t bound_hand_variable(RE::hkbVariableBindingSet const& set,
-            RE::hkbBehaviorGraph const& behavior, bool state_machine)
+            RE::hkbBehaviorGraph const& behavior)
         {
             if (set.bindings.size() <= 0 || !set.bindings.data()) return -1;
-            const std::int32_t member_offset = state_machine ? static_cast<std::int32_t>(0x68) : static_cast<std::int32_t>(0x58);
             auto const* bindings = set.bindings.data();
             for (std::int32_t i = 0; i < set.bindings.size(); ++i)
             {
                 RE::hkbVariableBindingSet::Binding const& binding = bindings[i];
-                if (binding.bindingMode != RE::hkbVariableBindingSet::BindingMode::kSet) continue;
-                if (binding.memberOffset != member_offset) continue;
+                if (binding.variableIndex < 0) continue;
                 const std::string name = lower_ascii(variable_name(behavior, binding.variableIndex));
                 if (hand_variable(name)) return binding.variableIndex;
             }
             return -1;
         }
 
+        struct WalkStats
+        {
+            std::size_t visited = 0;
+            std::size_t state_machines = 0;
+            std::size_t manual_selectors = 0;
+            std::size_t blenders = 0;
+            std::size_t clips = 0;
+            std::size_t others = 0;
+        };
+
         void walk_node(void const* node, std::size_t depth, RE::hkbBehaviorGraph& behavior,
-            std::size_t& budget, Inventory& out)
+            std::size_t& budget, Inventory& out, WalkStats& stats)
         {
             if (node == nullptr || depth >= Max_Depth || budget == 0 ||
                 out.right_hand.size() + out.left_hand.size() >= Max_Selectors)
                 return;
             --budget;
-            if (is_clip(node)) return;
+            ++stats.visited;
+            if (is_clip(node))
+            {
+                ++stats.clips;
+                return;
+            }
             const bool state_machine = is_state_machine(node);
             const bool manual = is_manual_selector(node);
+            const bool blender = !state_machine && !manual && is_blender(node);
+            if (state_machine) ++stats.state_machines;
+            else if (manual) ++stats.manual_selectors;
+            else if (blender) ++stats.blenders;
+            else ++stats.others;
             if (state_machine || manual)
             {
                 RE::hkbVariableBindingSet const* const set =
@@ -227,7 +249,7 @@ namespace oar
                 if (readable(set, sizeof(RE::hkbVariableBindingSet)) &&
                     set->bindings.size() > 0 && set->bindings.data())
                 {
-                    const std::int32_t variable = bound_hand_variable(*set, behavior, state_machine);
+                    const std::int32_t variable = bound_hand_variable(*set, behavior);
                     if (variable >= 0)
                     {
                         Selector selector{ node, variable, variable_name(behavior, variable), state_machine,
@@ -247,14 +269,14 @@ namespace oar
                 {
                     void const* state = entries[i];
                     if (!readable(state, StateInfo_State_Id_Offset + 8)) continue;
-                    walk_node(read_at<void const*>(state, StateInfo_Generator_Offset), depth + 1, behavior, budget, out);
+                    walk_node(read_at<void const*>(state, StateInfo_Generator_Offset), depth + 1, behavior, budget, out, stats);
                 }
             }
-            else if ((manual || is_blender(node)) && read_array(node, Selector_Generators_Offset, children))
+            else if ((manual || blender) && read_array(node, Selector_Generators_Offset, children))
             {
                 auto const* entries = static_cast<void const* const*>(children.data);
                 for (std::int32_t i = 0; i < children.size; ++i)
-                    walk_node(entries[i], depth + 1, behavior, budget, out);
+                    walk_node(entries[i], depth + 1, behavior, budget, out, stats);
             }
         }
 
@@ -270,15 +292,29 @@ namespace oar
             Inventory out;
             out.behavior = &behavior;
             out.data = data;
+            WalkStats stats;
             std::size_t budget = Max_Nodes;
-            walk_node(behavior.rootGenerator.get(), 0, behavior, budget, out);
+            walk_node(behavior.rootGenerator.get(), 0, behavior, budget, out, stats);
             for (Selector const& selector : out.right_hand)
                 collect_clips(selector.node, 0, budget, out.seeds);
             for (Selector const& selector : out.left_hand)
                 collect_clips(selector.node, 0, budget, out.seeds);
-            logger::info("SELECTOR WALK build graph={} selectors={} right={} left={} seeds={}",
-                static_cast<void const*>(&behavior), out.right_hand.size() + out.left_hand.size(),
-                out.right_hand.size(), out.left_hand.size(), out.seeds.size());
+            std::string selector_trace;
+            for (Selector const& selector : out.right_hand)
+                selector_trace += " R[" + selector.var_name + "@" +
+                    (selector.node_name.empty() ? "?" : selector.node_name.substr(0, 72)) + "]";
+            for (Selector const& selector : out.left_hand)
+                selector_trace += " L[" + selector.var_name + "@" +
+                    (selector.node_name.empty() ? "?" : selector.node_name.substr(0, 72)) + "]";
+            logger::info(
+                "SELECTOR WALK build graph={} visited={} sm={} msg={} blender={} clip={} other={} "
+                "selectors={} right={} left={} seeds={}",
+                static_cast<void const*>(&behavior), stats.visited, stats.state_machines,
+                stats.manual_selectors, stats.blenders, stats.clips, stats.others,
+                out.right_hand.size() + out.left_hand.size(), out.right_hand.size(), out.left_hand.size(),
+                out.seeds.size());
+            if (!selector_trace.empty())
+                logger::info("SELECTOR WALK selectors:{}", selector_trace);
             if (cache.size() >= 4) cache.erase(cache.begin());
             cache.push_back(std::move(out));
             return cache.back();
