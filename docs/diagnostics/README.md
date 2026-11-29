@@ -16,11 +16,11 @@
 
 <a id="axe-equip-draw-side"></a>
 
-- [x] **单手斧 equip 抽刀侧与游戏世界不一致——2026-11-28 根因落定，v133（`e2c5e31`）已部署，待上机复测**
-  - **根因**。用户实测世界拔斧为右腰抽刀。离线行为图 dump 证明原版图按武器类型引用 `1HM_EquipAxe.hkx`/`1HM_EquipDagger.hkx`/`1HM_EquipMace.hkx`（unequip 同理），没有任何 OAR 包发布这些名字的替换资产 → 世界播**原版 typed 资产**；面板此前查询通用 `1hm_equip.hkx`，命中 Smooth `1hm Equip Base`（左腰拔）→ 分歧。
-  - **修复**。v133 把 typed base 前插进单手 equip/unequip 查询（equip 用当前右手武器类型、unequip 用被移除武器），pending 效果刷新复用原解析 base 名。面板将与世界同样落到原版 typed 资产。
-  - **复测判据**。斧 equip：`transition=equip` 行的查询 base 为 `Animations\1HM_EquipAxe.hkx`，`ANIMATION PANEL … accepted … status=base`（原版资产），目视右腰抽刀、与世界一致；斧 unequip 同理 `1HM_UnequipAxe.hkx`。剑类（无 typed 变体）行为不变。
-  - **面板侧历史事实**（[v131 日志](CharacterPanel-v131-handoff-20261128.log) request=5）：面板 OAR 查询命中 `Smooth Moveset - 1hm\1hm Equip Base\1hm_equip.hkx`（`variant='none'`），背挂/双持/盾类候选全被 `IED_GearNode*` 条件拒绝——与上述根因自洽。
+- [x] **单手斧 equip 抽刀侧与游戏世界不一致——2026-11-29 用户确认关闭（v137，`20b14bf`）**
+  - **最终根因（两层）**。①世界的行为图（Smooth 补丁后的 0_master）按武器类型路由 equip：生成器引用 `Animations\Axe_Equip.hkx`/`Axe_Unequip.hkx`（匕首 `Dag_*`）——F7 源时间线抓到世界 equip 实际播放 clip 名 = `Axe_Equip.hkx`（[v135-f7-world-pose](CharacterPanel-v135-f7-world-pose-20261128.log)）。面板此前查通用 `1hm_equip.hkx`，同一个 OAR 层给出不同答案（Smooth 1hm Equip Base 左腰拔；左手法术时 DAR 16031907 背拔）。②v136 把 typed 名字加进了查询列表但没加进 OAR 缓存种子列表 `panel_base_animation_names()`——缓存条目按种子预建、`resolve()` 只解析命中种子键的表条目 → 缓存无条目 → `find` 落空回落（[v136-axe-retest](CharacterPanel-v136-axe-retest-20261129.log)：查询行 bases 含 `Axe_Equip.hkx` 而接受行仍 `1hm_equip.hkx`）。③v137 把 policy 移至 action.h 并将六个 typed 名字补进种子列表。
+  - **判定证据（[v137-axe-final](CharacterPanel-v137-axe-final-20261129.log)）**。斧 equip 接受行 `original='Animations\axe_equip.hkx'` → `…Smooth Moveset - Axe\Axe Equip Base\Axe_equip.hkx`（`status=replacement`，右腰拔 = 世界资产）；unequip `original='Animations\axe_unequip.hkx'` `status=base`——世界同样播 `Axe_Unequip.hkx`（F7 实证），两侧一致。用户目视确认 2026-11-29。
+  - **历史假设存档**：v133 的"原版 typed 名（`1HM_EquipAxe` 等）"理论已证伪——该补丁图运行时不问这些名字（F7 实锤），由上述最终根因取代；以下旧判据文本保留不改写。
+  - **旧判据（v133，已被取代）**。离线行为图 dump 证明原版图按武器类型引用 `1HM_EquipAxe.hkx`/`1HM_EquipDagger.hkx`/`1HM_EquipMace.hkx`（unequip 同理），没有任何 OAR 包发布这些名字的替换资产 → 世界播**原版 typed 资产**；面板此前查询通用 `1hm_equip.hkx`，命中 Smooth `1hm Equip Base`（左腰拔）→ 分歧。v133 把 typed base 前插进单手 equip/unequip 查询（equip 用当前右手武器类型、unequip 用被移除武器），pending 效果刷新复用原解析 base 名。面板侧历史事实（[v131 日志](CharacterPanel-v131-handoff-20261128.log) request=5）：面板 OAR 查询命中 `Smooth Moveset - 1hm\1hm Equip Base\1hm_equip.hkx`（`variant='none'`），背挂/双持/盾类候选全被 `IED_GearNode*` 条件拒绝。
 
 <a id="cs-hair-self-shadow"></a>
 

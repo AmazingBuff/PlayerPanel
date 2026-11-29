@@ -2801,3 +2801,5 @@ build\transition_probe_test.exe
 **部署（2026-11-29 19:38；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v137-typed-base-seed-20261129/CharacterPanel-pre.{dll,pdb,ini}`（DLL `08C1F4FB…` = v136）。安装位换为 v137 DLL/PDB，INI 保持 `B99C83A6…`（`SourceTimeline`/`SourcePoseCapture` 仍开，斧复测通过后一并关闭），逐位核对一致。
 
 **待上机（v137 判据）**：斧 equip `ANIMATION PANEL` 接受行应变为 `…Smooth Moveset - Axe\Axe Equip Base\Axe_equip.hkx`（`status=replacement`，`original='Animations\Axe_Equip.hkx'`）；unequip 对应 `Axe_Unequip.hkx`。目视与世界一致（右腰拔）。
+
+> **2026-11-29 上机判读（v137）**：**斧关闭，三问题全部收口**——用户确认面板斧的拔/收与世界一致。日志 [v137-axe-final](diagnostics/CharacterPanel-v137-axe-final-20261129.log)：斧 equip 接受行 `original='Animations\axe_equip.hkx'` → `…Smooth Moveset - Axe\Axe Equip Base\Axe_equip.hkx`（`status=replacement`，即 F7 抓到的世界右腰拔资产）；unequip `original='Animations\axe_unequip.hkx'` `status=base`（世界同播 `Axe_Unequip.hkx`，两侧一致）。部署 INI 已回日常档（`SourceTimeline=false`/`SourcePoseCapture=false`，哈希 `e92eb7e4`）。三问题闭环：弓（v135 `995d05c`）、火把（v134 `28a99cf`）、斧（v136 查询 + v137 种子 `5dc143b`/`20b14bf`）。[README 斧条目已按最终根因重写](diagnostics/README.md)，v133 的 vanilla-typed 理论标注为已被取代。
