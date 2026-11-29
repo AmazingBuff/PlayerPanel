@@ -2784,3 +2784,20 @@ build\transition_probe_test.exe
 - 斧 equip：`ANIMATION actor=… transition=equip` 行查询 base 应含 `Animations\Axe_Equip.hkx`；`ANIMATION PANEL` 接受 Smooth `…Smooth Moveset - Axe\Axe Equip Base\Axe_equip.hkx`（`status=replacement`）——即世界的右腰拔资产。斧 unequip 同理 `Axe_Unequip.hkx`。目视与世界一致。
 - 复测后把部署 INI 的 `SourceTimeline`/`SourcePoseCapture` 改回 `false`（日常档）。
 
+
+### v137 typed base 种子落表（2026-11-29；已构建、已部署，待上机）
+
+**动机（v136 上机判读，日志 [v136-axe-retest](diagnostics/CharacterPanel-v136-axe-retest-20261129.log)）**：查询列表**正确**——`ANIMATION QUERY` 行 `bases='Animations\Axe_Equip.hkx|Animations\1HM_Equip.hkx|Animations\1hm_equip.hkx'`（typed 前插生效）；但 `ANIMATION PANEL` 仍接受 `original='Animations\1hm_equip.hkx'` → DAR 16031907 背拔。根因：OAR base 缓存条目按种子列表预建（[base_animation_cache.h](../src/animation/oar/base_animation_cache.h) 构造函数枚举 `panel_base_animation_names()`；`resolve()` 只解析命中种子键的表条目），而 v136 只把 typed 名字加进了查询列表、**没加进种子列表** → 缓存里不存在 `animations\axe_equip.hkx` 条目 → `find` 必落空。大小写无关（`canonical_animation_path` 两侧统一转小写），排除大小写假设。
+
+**实现（提交 `20b14bf`）**：`one_handed_typed_base` 从 idle_policy.h 移到 [action.h](../src/animation/action.h)（与 `panel_transition_bases` 同层，供种子函数调用）；`panel_base_animation_names()` 追加斧/匕首/钉锤 × equip/unequip 六个 typed 名字种子。新增回归测试 `typed_equip_names_are_seeded_into_the_base_animation_table`（6 名字逐一断言在种子列表）；torch/shield 套件 6→7 例。离线测试 3+7 全过。
+
+**构建（2026-11-29 19:36）**：干净树（HEAD `20b14bf`，submodule `94faaed0`）configure + build exit 0。身份 `CharacterPanel-scenegraph-v137-typed-base-seed-20261129-20b14bf026-cl94faaed0c6-20261129T113632Z`。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,063,360 | `C7BEAD275F28FE33580136CA56D398E463ED4A5B783A138C80F876FC5E163120` |
+| CharacterPanel.pdb | — | `652418028DB8DA884F3B31E81E1E750AB9FF55CDCB03B23D8D308E1870FA7E9E` |
+
+**部署（2026-11-29 19:38；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v137-typed-base-seed-20261129/CharacterPanel-pre.{dll,pdb,ini}`（DLL `08C1F4FB…` = v136）。安装位换为 v137 DLL/PDB，INI 保持 `B99C83A6…`（`SourceTimeline`/`SourcePoseCapture` 仍开，斧复测通过后一并关闭），逐位核对一致。
+
+**待上机（v137 判据）**：斧 equip `ANIMATION PANEL` 接受行应变为 `…Smooth Moveset - Axe\Axe Equip Base\Axe_equip.hkx`（`status=replacement`，`original='Animations\Axe_Equip.hkx'`）；unequip 对应 `Axe_Unequip.hkx`。目视与世界一致（右腰拔）。
