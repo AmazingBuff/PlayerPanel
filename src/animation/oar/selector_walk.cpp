@@ -13,6 +13,7 @@
 #include "RE/H/hkbVariableBindingSet.h"
 
 #include <cstring>
+#include <limits>
 
 PLUGIN_NAMESPACE_BEGIN
 namespace oar
@@ -27,6 +28,7 @@ namespace oar
         constexpr std::size_t StateInfo_State_Id_Offset = 0x68;
         constexpr std::size_t Selector_Generators_Offset = 0x48;    // ManualSelector + Blender arrays
         constexpr std::size_t Clip_Animation_Name_Offset = 0x48;    // hkbClipGenerator::animationName
+        constexpr std::size_t Modifier_Generator_Child_Offset = 0x50;  // hkbModifierGenerator::childGenerator (modifier at 0x48)
         constexpr std::size_t Binding_Set_Bindings_Offset = 0x10;   // hkbVariableBindingSet::bindings
         constexpr std::size_t Binding_Variable_Index_Offset = 0x1C;
         constexpr std::size_t Binding_Mode_Offset = 0x21;           // kSet = 1: variable -> member
@@ -39,9 +41,20 @@ namespace oar
 
         bool readable(void const* object, std::size_t size)
         {
-            // The behaviour tree lives inside the loaded hkx payload; anything the loader
-            // references is process-readable. Guard the sentinel cases the walk can produce.
-            return object != nullptr && size != 0;
+            if (!object || size > 16 * 1024 * 1024) return false;
+            std::uintptr_t cursor = reinterpret_cast<std::uintptr_t>(object);
+            if (cursor > std::numeric_limits<std::uintptr_t>::max() - size) return false;
+            const std::uintptr_t end = cursor + size;
+            while (cursor < end)
+            {
+                MEMORY_BASIC_INFORMATION info{};
+                if (!VirtualQuery(reinterpret_cast<void const*>(cursor), &info, sizeof(info)) ||
+                    info.State != MEM_COMMIT || (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0)
+                    return false;
+                const std::uintptr_t next = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
+                cursor = next < end ? next : end;
+            }
+            return true;
         }
 
         template <class T>
@@ -105,6 +118,13 @@ namespace oar
             return vtable_is(node, RE::VTABLE_hkbBlenderGenerator[0]);
         }
 
+        // Root-level safety wrappers: the main graph's states chain through modifier generators
+        // (RootModifierGenerator & co.) before reaching the routing selectors.
+        [[nodiscard]] bool is_modifier_generator(void const* node)
+        {
+            return vtable_is(node, RE::VTABLE_hkbModifierGenerator[0]);
+        }
+
         [[nodiscard]] bool is_clip(void const* node)
         {
             return vtable_is(node, RE::VTABLE_hkbClipGenerator[0]);
@@ -140,6 +160,7 @@ namespace oar
             else if (is_state_machine(node)) tag = "sm";
             else if (is_manual_selector(node)) tag = "msg";
             else if (is_blender(node)) tag = "blend";
+            else if (is_modifier_generator(node)) tag = "modgen";
             void const* vftable = readable(node, 8) ? read_at<void const*>(node, 0) : nullptr;
             logger::info("SELECTOR WALK trace depth={} tag={} name='{}' vftable={:#x}",
                 depth, tag, read_hk_string(node, Node_Name_Offset),
@@ -174,6 +195,11 @@ namespace oar
             {
                 std::string name = read_hk_string(generator, Clip_Animation_Name_Offset);
                 if (!name.empty()) out.push_back(std::move(name));
+                return;
+            }
+            if (is_modifier_generator(generator))
+            {
+                collect_clips(read_at<void const*>(generator, Modifier_Generator_Child_Offset), depth + 1, budget, out);
                 return;
             }
             ArrayView children;
@@ -242,6 +268,7 @@ namespace oar
             std::size_t manual_selectors = 0;
             std::size_t blenders = 0;
             std::size_t clips = 0;
+            std::size_t modifier_generators = 0;
             std::size_t others = 0;
         };
 
@@ -262,9 +289,11 @@ namespace oar
             const bool state_machine = is_state_machine(node);
             const bool manual = is_manual_selector(node);
             const bool blender = !state_machine && !manual && is_blender(node);
+            const bool modifier = !state_machine && !manual && !blender && is_modifier_generator(node);
             if (state_machine) ++stats.state_machines;
             else if (manual) ++stats.manual_selectors;
             else if (blender) ++stats.blenders;
+            else if (modifier) ++stats.modifier_generators;
             else ++stats.others;
             if (state_machine || manual)
             {
@@ -286,6 +315,13 @@ namespace oar
                 }
             }
             ArrayView children;
+            if (modifier)
+            {
+                // Discovery only: the seed clips for a modifier-wrapped selector are collected
+                // from the selector node itself.
+                walk_node(read_at<void const*>(node, Modifier_Generator_Child_Offset), depth + 1, behavior, budget, out, stats);
+                return;
+            }
             if (state_machine && read_array(node, StateMachine_States_Offset, children))
             {
                 auto const* entries = static_cast<void const* const*>(children.data);
@@ -374,9 +410,9 @@ namespace oar
                 seeds_before_graph = out.seeds.size();
                 visited_total += stats.visited;
                 logger::info(
-                    "SELECTOR WALK graph={} visited={} sm={} msg={} blender={} clip={} other={} budget-left={}",
+                    "SELECTOR WALK graph={} visited={} sm={} msg={} blend={} modgen={} clip={} other={} budget-left={}",
                     static_cast<void const*>(&graph), stats.visited, stats.state_machines,
-                    stats.manual_selectors, stats.blenders, stats.clips, stats.others, budget);
+                    stats.manual_selectors, stats.blenders, stats.modifier_generators, stats.clips, stats.others, budget);
             };
             walk_one(behavior);
             for (RE::hkbBehaviorGraph* graph : linked) walk_one(*graph);
