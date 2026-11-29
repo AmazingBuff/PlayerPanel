@@ -9,6 +9,7 @@
 #include "RE/H/hkbBehaviorGraphData.h"
 #include "RE/H/hkbClipGenerator.h"
 #include "RE/H/hkbNode.h"
+#include "RE/H/hkbNodeInfo.h"
 #include "RE/H/hkbVariableBindingSet.h"
 
 #include <cstring>
@@ -137,6 +138,7 @@ namespace oar
         {
             const void* behavior = nullptr;
             const void* data = nullptr;
+            std::vector<void const*> subgraphs;
             std::vector<Selector> right_hand;
             std::vector<Selector> left_hand;
             std::vector<std::string> seeds;
@@ -280,25 +282,81 @@ namespace oar
             }
         }
 
+        // Linked behaviours: the equip subtree lives in its own graph (behaviors\weapequip.hkx),
+        // reached through hkbBehaviorReferenceGenerator nodes the walker cannot recurse into.
+        // The main graph's active-node table keeps one record per constructed node across the
+        // character's linked behaviours (hkbNodeInfo: owning graph +0x60, template +0x50,
+        // clone +0x58), and the loaded sub-behaviour graph objects themselves appear as records
+        // (the G-series census observed WeapEquip.hkb as a record) — so both routes yield the
+        // sub-behaviour graph instances whose template trees the walker then walks like the
+        // main one. Fresh loads before the first equip may not have constructed them yet; the
+        // walk then returns an empty list and the policy bases cover until they exist.
+        [[nodiscard]] std::vector<RE::hkbBehaviorGraph*> linked_behaviour_graphs(RE::hkbBehaviorGraph& behavior)
+        {
+            std::vector<RE::hkbBehaviorGraph*> graphs;
+            auto const push = [&](RE::hkbBehaviorGraph* graph)
+            {
+                if (graph == nullptr || graph == &behavior) return;
+                for (auto const* known : graphs)
+                    if (known == graph) return;
+                graphs.push_back(graph);
+            };
+            if (!behavior.activeNodes) return graphs;
+            ArrayView records;
+            if (!read_array(behavior.activeNodes, 0, records)) return graphs;
+            auto const* infos = static_cast<RE::hkbNodeInfo const*>(records.data);
+            for (std::int32_t i = 0; i < records.size; ++i)
+            {
+                push(infos[i].behavior);
+                for (RE::hkbNode* const node : { infos[i].nodeTemplate, infos[i].nodeClone })
+                    if (vtable_is(node, RE::VTABLE_hkbBehaviorGraph[0]))
+                        push(static_cast<RE::hkbBehaviorGraph*>(node));
+            }
+            return graphs;
+        }
+
         [[nodiscard]] Inventory const& inventory(RE::hkbBehaviorGraph& behavior)
         {
             static std::vector<Inventory> cache;
             RE::hkbBehaviorGraphData const* const data = behavior.data.get();
-            for (Inventory const& cached : cache)
-                if (cached.behavior == &behavior && cached.data == data)
-                    return cached;
             if (!data) { static const Inventory empty; return empty; }
+            const std::vector<RE::hkbBehaviorGraph*> linked = linked_behaviour_graphs(behavior);
+            for (Inventory const& cached : cache)
+            {
+                if (cached.behavior != &behavior || cached.data != data) continue;
+                if (cached.subgraphs.size() != linked.size()) continue;
+                bool same = true;
+                for (std::size_t i = 0; i < linked.size() && same; ++i)
+                    same = cached.subgraphs[i] == linked[i];
+                if (same) return cached;
+            }
 
             Inventory out;
             out.behavior = &behavior;
             out.data = data;
-            WalkStats stats;
-            std::size_t budget = Max_Nodes;
-            walk_node(behavior.rootGenerator.get(), 0, behavior, budget, out, stats);
-            for (Selector const& selector : out.right_hand)
-                collect_clips(selector.node, 0, budget, out.seeds);
-            for (Selector const& selector : out.left_hand)
-                collect_clips(selector.node, 0, budget, out.seeds);
+            std::size_t visited_total = 0;
+            std::size_t seeds_before_graph = 0;
+            const auto walk_one = [&](RE::hkbBehaviorGraph& graph)
+            {
+                for (void const* const walked : out.subgraphs)
+                    if (walked == &graph) return;
+                out.subgraphs.push_back(&graph);
+                WalkStats stats;
+                std::size_t budget = Max_Nodes;
+                walk_node(graph.rootGenerator.get(), 0, graph, budget, out, stats);
+                for (std::size_t i = seeds_before_graph; i < out.right_hand.size(); ++i)
+                    collect_clips(out.right_hand[i].node, 0, budget, out.seeds);
+                for (std::size_t i = seeds_before_graph; i < out.left_hand.size(); ++i)
+                    collect_clips(out.left_hand[i].node, 0, budget, out.seeds);
+                seeds_before_graph = out.seeds.size();
+                visited_total += stats.visited;
+                logger::info(
+                    "SELECTOR WALK graph={} visited={} sm={} msg={} blender={} clip={} other={} budget-left={}",
+                    static_cast<void const*>(&graph), stats.visited, stats.state_machines,
+                    stats.manual_selectors, stats.blenders, stats.clips, stats.others, budget);
+            };
+            walk_one(behavior);
+            for (RE::hkbBehaviorGraph* graph : linked) walk_one(*graph);
             std::string selector_trace;
             for (Selector const& selector : out.right_hand)
                 selector_trace += " R[" + selector.var_name + "@" +
@@ -307,10 +365,8 @@ namespace oar
                 selector_trace += " L[" + selector.var_name + "@" +
                     (selector.node_name.empty() ? "?" : selector.node_name.substr(0, 72)) + "]";
             logger::info(
-                "SELECTOR WALK build graph={} visited={} sm={} msg={} blender={} clip={} other={} "
-                "selectors={} right={} left={} seeds={}",
-                static_cast<void const*>(&behavior), stats.visited, stats.state_machines,
-                stats.manual_selectors, stats.blenders, stats.clips, stats.others,
+                "SELECTOR WALK build graph={} graphs={} visited={} selectors={} right={} left={} seeds={}",
+                static_cast<void const*>(&behavior), out.subgraphs.size(), visited_total,
                 out.right_hand.size() + out.left_hand.size(), out.right_hand.size(), out.left_hand.size(),
                 out.seeds.size());
             if (!selector_trace.empty())
