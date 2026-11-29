@@ -38,6 +38,9 @@ namespace oar
         // alone); the budget must cover the whole template tree or the equip subtree is cut off.
         constexpr std::size_t Max_Nodes = 262144;
         constexpr std::size_t Max_Selectors = 256;
+        // hkx strings live in a packed blob; one window probe per string keeps the walk off the
+        // per-character VirtualQuery cost that froze the load.
+        constexpr std::size_t String_Probe_Bytes = 256;
 
         bool readable(void const* object, std::size_t size)
         {
@@ -71,13 +74,15 @@ namespace oar
             std::int32_t size = 0;
         };
 
-        // CommonLib hkArray: data pointer, size, capacityAndFlags.
+        // CommonLib hkArray: data pointer, size, capacityAndFlags. Audited offsets — a null
+        // check suffices; probing every array read made the load-time walk hang on the
+        // per-call VirtualQuery cost.
         [[nodiscard]] bool read_array(void const* node, std::size_t offset, ArrayView& out)
         {
-            if (!readable(node, offset + 0x10)) return false;
+            if (!node) return false;
             const void* data = read_at<void const*>(node, offset);
             const std::int32_t size = read_at<std::int32_t>(node, offset + 0x08);
-            if (size < 0 || size > Max_Nodes || !readable(data, static_cast<std::size_t>(size) * 8)) return false;
+            if (size < 0 || size > Max_Nodes || !data) return false;
             out = { data, size };
             return true;
         }
@@ -86,14 +91,12 @@ namespace oar
         {
             if (!readable(object, offset + 8)) return {};
             char const* text = read_at<char const*>(object, offset);
-            if (!text) return {};
+            if (!text || !readable(text, String_Probe_Bytes)) return {};
+            // One window probe per string — probing per character hung the load-time walk.
             std::string result;
-            for (std::size_t i = 0; i < 1024 && readable(text + i, 1); ++i)
-            {
-                if (text[i] == '\0') return result;
+            for (std::size_t i = 0; i < String_Probe_Bytes - 1 && text[i] != '\0'; ++i)
                 result.push_back(text[i]);
-            }
-            return {};
+            return result;
         }
 
         [[nodiscard]] bool vtable_is(void const* node, REL::VariantID const& id)
@@ -212,7 +215,7 @@ namespace oar
                     {
                         // StateInfo* element: the generator reference sits at +0x58.
                         void const* state = entries[i];
-                        if (!readable(state, StateInfo_State_Id_Offset + 8)) continue;
+                        if (!state) continue;
                         collect_clips(read_at<void const*>(state, StateInfo_Generator_Offset), depth + 1, budget, out);
                     }
                 }
@@ -299,8 +302,7 @@ namespace oar
             {
                 RE::hkbVariableBindingSet const* const set =
                     read_at<RE::hkbVariableBindingSet const*>(node, Bindable_Binding_Set_Offset);
-                if (readable(set, sizeof(RE::hkbVariableBindingSet)) &&
-                    set->bindings.size() > 0 && set->bindings.data())
+                if (set && set->bindings.size() > 0 && set->bindings.data())
                 {
                     const std::int32_t variable = bound_hand_variable(*set, behavior);
                     if (variable >= 0)
@@ -328,7 +330,7 @@ namespace oar
                 for (std::int32_t i = 0; i < children.size; ++i)
                 {
                     void const* state = entries[i];
-                    if (!readable(state, StateInfo_State_Id_Offset + 8)) continue;
+                    if (!state) continue;
                     walk_node(read_at<void const*>(state, StateInfo_Generator_Offset), depth + 1, behavior, budget, out, stats);
                 }
             }
@@ -459,7 +461,7 @@ namespace oar
                 {
                     void const* const* slot = reinterpret_cast<void const* const*>(entries + i * 2);
                     void const* state = *slot;
-                    if (!readable(state, StateInfo_State_Id_Offset + 8)) continue;
+                    if (!state) continue;
                     if (read_at<std::int32_t>(state, StateInfo_State_Id_Offset) != weapon_type) continue;
                     collect_clips(read_at<void const*>(state, StateInfo_Generator_Offset), 0, budget, out);
                     return;
