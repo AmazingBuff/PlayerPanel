@@ -2803,3 +2803,23 @@ build\transition_probe_test.exe
 **待上机（v137 判据）**：斧 equip `ANIMATION PANEL` 接受行应变为 `…Smooth Moveset - Axe\Axe Equip Base\Axe_equip.hkx`（`status=replacement`，`original='Animations\Axe_Equip.hkx'`）；unequip 对应 `Axe_Unequip.hkx`。目视与世界一致（右腰拔）。
 
 > **2026-11-29 上机判读（v137）**：**斧关闭，三问题全部收口**——用户确认面板斧的拔/收与世界一致。日志 [v137-axe-final](diagnostics/CharacterPanel-v137-axe-final-20261129.log)：斧 equip 接受行 `original='Animations\axe_equip.hkx'` → `…Smooth Moveset - Axe\Axe Equip Base\Axe_equip.hkx`（`status=replacement`，即 F7 抓到的世界右腰拔资产）；unequip `original='Animations\axe_unequip.hkx'` `status=base`（世界同播 `Axe_Unequip.hkx`，两侧一致）。部署 INI 已回日常档（`SourceTimeline=false`/`SourcePoseCapture=false`，哈希 `e92eb7e4`）。三问题闭环：弓（v135 `995d05c`）、火把（v134 `28a99cf`）、斧（v136 查询 + v137 种子 `5dc143b`/`20b14bf`）。[README 斧条目已按最终根因重写](diagnostics/README.md)，v133 的 vanilla-typed 理论标注为已被取代。
+
+### v138 图数据走读选名（2026-11-29；已构建、已部署，待上机）
+
+**实现（提交 `f8d86c6`）**：新增 [selector_walk.cpp](../src/animation/oar/selector_walk.cpp)——走读运行实例的行为图（`rootGenerator` 模板树，vtable 分派 SM/ManualSelector/Blender/Clip），收集变量绑定集里 `member=startStateId`/`selectedGeneratorIndex` 写入 **hand-type/equipped 变量**（iRightHandType/iLeftHandType/…Equipped 及 _DG 变体）的选择器；查询时按武器 `RE::WEAPON_TYPE` 码取“当前应选名”（SM 取 stateId==码的状态、MSG 取数组下标）排最前，全部候选随后（unequip 名字的选择器在 unequip 查询先行）；hand 域之外的结构变量（i1stPerson/iIsInSneak/iDynamicGripMode）不入选。布局依据 = 审计底稿（StateInfo `generator+0x58/stateId+0x68`、MSG `generators+0x48/selected+0x58`、SM `states+0x90`）。种子扩展：`selector_seed_names` 经 `prepare()` 的惰性回调注入 `BaseAnimationProject`（v137 的“未种子不可解析”教训推广到 per-graph 数据）。controller 的 equip/unequip 两条查询路径与 retained 刷新路径改为 walk 先行 + 策略表兜底（walk 空列表时行为与 v137 一致）。
+
+**构建（2026-11-29 22:20，干净树 HEAD `f8d86c6`）**：configure + build exit 0。身份 `CharacterPanel-scenegraph-v138-selector-walk-20261129-f8d86c6e9b-cl94faaed0c6-20261129T142025Z`。离线测试 3+7 全过。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,081,280 | `7DE3385127FE857F91B499C994E35B32D911B90505ACDBAF2C94050128CF1580` |
+| CharacterPanel.pdb | — | `286F1582D337812501A5CB61341706EE673DEF0709AB7209D4D5A9E5CA15708E` |
+
+**部署（2026-11-29；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v138-selector-walk-20261129/`（DLL `7DE33851…` 前 = v137 `7DE33851`? 否，pre = v137 `C7BEAD27…` 前份核对见 dist）。安装位换 v138 DLL/PDB，INI 保持日常档 `e92eb7e4`（`DetailedAnimationTrace=true`，F7 取证关）。
+
+**待上机（v138 判据）**：
+- 日志首行身份 = `v138-selector-walk-20261129-f8d86c6e9b`；面板打开后应出现一次 `SELECTOR WALK build graph=… selectors=… seeds=…`（选择器清点行）。
+- 斧 equip：`ANIMATION QUERY` 行 `bases=` 应以 `Animations\Axe_Equip.hkx` 开头（走读解析），`ANIMATION PANEL` 接受 Smooth Axe Equip Base（`status=replacement`）；卸斧同理 `Axe_Unequip.hkx`——即 v137 行为不回归。
+- **钉锤（新覆盖）**：equip 查询应以 `Animations\Mac_Equip.hkx` 开头（走读纠正，v137 的 `1HM_EquipMace` 只作兜底）——若背包里有一把钉锤，面板内装备应与世界的 Smooth Mac 分支一致。
+- 匕首（顺手）：`Dag_Equip.hkx` 开头。
+- 每次装备查询有一条 `SELECTOR WALK query type=… phase=… resolved=…` 行，判读用。
