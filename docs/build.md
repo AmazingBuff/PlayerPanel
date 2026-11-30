@@ -2991,3 +2991,12 @@ v143 关闭钉锤 equip 后补的回归网。走读本身读活的行为图、�
 | `canonical_keys_are_lowercase_and_backslashed` | 小写 + 反斜杠的键口径，含 `/` 路径的已知行为 | 键不匹配 → 缓存查不到（v137 教训） |
 
 **实现**：策略从 `selector_walk.cpp` 的匿名命名空间迁出（`selector_role` / `equipment_route` / 候选过滤 / 上限常量），`selector_walk.cpp` 改为 `using walk_policy::…` 与常量引用，行为不变。**测试**：[tests/selector_walk_policy_test.cpp](../tests/selector_walk_policy_test.cpp) **7 例**，MSVC `/W4 /WX` exit 0。与既有 mapping 3 例、torch/shield 7 例一并全过（3+7+7）。主工程重新构建 exit 0，仅既有 D9025。
+
+**构建（2026-11-30 23:05，干净树 HEAD `12ad01f`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-v144-walk-policy-refactor-20261130-12ad01f51d-cl94faaed0c6-20261130T150555Z`。离线测试 **3+7+7 全过**。此为纯重构（策略迁出到 `selector_walk_policy.h`，逻辑常量与判定不变），equip 行为应与 v143 逐位一致。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,104,320 | `87E2CF1F14DA5C4843B30FB0CF50F556BF37379104386E396932C81072BD2EBA` |
+| CharacterPanel.pdb | 57,225,216 | `EE904434D2D2D799968A4C96DD2E66100F7D49855A3380DE77B660522F214A36` |
+
+**部署（2026-11-30 23:05；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v144-walk-policy-refactor-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `A606CC10…` = v143，已实机验证钉锤 equip 正常）。安装位换 v144 DLL/PDB，逐位核对一致（DLL `87E2CF1F…`、INI `E92EB7E4…` 未动）。**注意**：v144 为重构版，仅离线验证过；若实机出现与 v143 不一致的装备行为，回退到 `dist/v144-walk-policy-refactor-20261130/CharacterPanel-pre.dll`（v143）即可。
