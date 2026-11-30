@@ -3093,3 +3093,28 @@ v143 关闭钉锤 equip 后补的回归网。走读本身读活的行为图、�
 | CharacterPanel.pdb | 57,245,696 | `46BC5CE4478143791CEDB660ACE355E46DF52F5B1C7BD2ACA347145C8B21FF8C` |
 
 **部署（2026-11-30 23:42；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v146-world-graph-observe-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `29D7D654…` = v145）。安装位换 v146 DLL/PDB；INI **保持 `ClipActivateWatch=true` 不动**（`5716965F…`，与 v145 观测轮同一份），使下一轮直接进入观测状态。
+
+### v147 选择器运行时明细（2026-12-01；已构建、已部署，待上机）
+
+**动机**：静态审计已确认选名不是一次查询，而是三段——①变量绑定把 `iRightHandType` 写进选择器的索引成员；②`Update` 用该成员索引子节点数组（`hkbStateMachine::Update` 反汇编：`movzx [rsi+0x102]` → `shr 1` → `states[index]`）；③名字是 `hkbClipGenerator::animationName`（`+0x48`）的字段读取。引擎不暴露“给定变量→哪个 clip”的可调用查询，所以走读的**唯一**校验方式是打印它读到的索引，与运行时字段比对。
+
+**本轮静态产出（供后续引用）**：
+- `hkbStateMachine` 真实 vtable = **`0x1964250`**；`Offsets_VTABLE.h` 里的 `0x17a5fb0` 不是地址（该头给的是重定位 ID 量级的相对值），`hkbClipGenerator` 同现象（头 `0x17a5bd8` → 实测 `0x1963E78`）。
+- `hkbStateMachine::Update` = `0xAD82C0`，**冷热代码拆分**（`.pdata` 仅 41 字节，实体跨 `0xad82c0`/`0xad82e9`… 多段），任何只按 `.pdata` 边界做的分析都会截断。
+- `+0x102` = state 索引，**bit0 是脏标志**（Update 里 `shr rax,1` 后才索引 `states[]`）；`+0x80` = `currentStateID`，写入点 `0xADF120` 为 `mov [rcx+0x80], edx`（stateId 由参数传入，该函数只写不算）。
+- 该镜像 **RTTI 不可用**：`TypeDescriptor` 存在但无任何引用（0 命中），不能靠 RTTI 反查 vtable。
+- 结论：装备三族的选名是**纯索引型**（MSG 数组下标 / SM stateId），走读复现的就是这一次索引读取；历史八轮失败均来自找错图/截断遍历/认错选择器，而非选名算法。
+
+**实现**：`selector_walk.cpp` 新增 `log_selector_detail()`，在每次采纳选择器时打一行（`DetailedAnimationTrace` 门控）：
+
+```
+SELECTOR WALK detail role=… kind=msg name='…' vtable=0x… var=12 count=13 selected=4 picked='…'
+SELECTOR WALK detail role=… kind=sm  name='…' vtable=0x… var=35 currentStateID=3 index-field=0x6 decoded=3
+```
+
+同时给出**运行时 vtable**（下一步据此反查地址库 ID，补上 MSG 的真实 vtable 地址）与**运行时索引值**（与走读从模板算出的索引直接比对）。
+
+**待上机（v147 判据）**：
+- 钉锤 equip 时应有 `kind=msg … var=12 selected=4 picked='…'`（`Mac_Equip` 对应数组下标 4），`kind=sm … var=35 currentStateID=3`（斧 unequip 域）。
+- **关键比对**：`selected=` 应等于走读 `query … first=` 推出的那个下标；`picked` 的名字应与 `bases=` 首名一致。若不一致，说明模板与克隆的索引分歧，需改为在克隆上读取。
+- `vtable=` 值记下，用于补全 MSG 的真实 vtable 地址（当前只有 SM/Clip 已确认）。

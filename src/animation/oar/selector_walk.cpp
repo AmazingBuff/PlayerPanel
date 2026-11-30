@@ -39,6 +39,14 @@ namespace oar
         constexpr std::size_t StateInfo_Name_Offset = 0x60;
         constexpr std::size_t StateInfo_Id_Offset = 0x68;
         constexpr std::size_t ManualSelector_Generators_Offset = 0x48;
+        // The index member the hand-type binding targets. hkbManualSelectorGenerator keeps it at
+        // +0x58 (dump BIND rows name "selectedGeneratorIndex"); the runtime detail line exists to
+        // confirm this against the live value rather than the template.
+        constexpr std::size_t Manual_Selector_Selected_Offset = 0x58;
+        // hkbStateMachine: currentStateID at +0x80, and the internal state-index field at +0x102
+        // whose low bit is a dirty flag (Update does `shr rax,1` before indexing states[]).
+        constexpr std::size_t StateMachine_Current_Offset = 0x80;
+        constexpr std::size_t StateMachine_Index_Offset = 0x102;
         constexpr std::size_t Blender_Children_Offset = 0x60;
         constexpr std::size_t Blender_Child_Generator_Offset = 0x30;
         constexpr std::size_t Modifier_Child_Offset = 0x50;
@@ -256,6 +264,43 @@ namespace oar
         // per-type equip selectors live in the linked weapequip behaviour, whose behaviour name
         // and root node are not spelled WeapEquip, so the equip query returned zero candidates
         // while the unequip selector (inlined in the main graph) resolved (v139 run).
+        // The walk's correctness rests on reproducing one read: the engine writes the hand-type
+        // variable into a selector's index member, then indexes that selector's child array with
+        // it. Nothing in the engine exposes "given these variables, which clip" as a callable
+        // query — selection is a side effect of Update — so the only way to check the walk is to
+        // print what it read and compare it with the runtime field. This line exists for that
+        // comparison, and to recover the real vtable of each selector class: the address-library
+        // values in Offsets_VTABLE.h are relocation IDs, not addresses (hkbStateMachine is
+        // 0x1964250 at runtime, not the 0x17a5fb0 the header suggests), and this image's RTTI
+        // table has no usable references, so the runtime pointer is the reliable identity.
+        void log_selector_detail(void const* node, GeneratorKind kind, SelectorRole role,
+            std::int32_t variable, std::string_view name)
+        {
+            if (!animation::detailed_animation_trace()) return;
+            const std::uintptr_t vtable = read_at<std::uintptr_t>(node, 0);
+            // ManualSelectorGenerator keeps its generator array at +0x48 and the selected index
+            // at +0x58; StateMachine keeps states at +0x90 and resolves through +0x102.
+            if (kind == GeneratorKind::e_manual_selector)
+            {
+                void const* const* const generators = read_at<void const* const*>(node, ManualSelector_Generators_Offset);
+                const std::int32_t count = read_at<std::int32_t>(node, ManualSelector_Generators_Offset + sizeof(void*));
+                const std::int32_t selected = read_at<std::int32_t>(node, Manual_Selector_Selected_Offset);
+                void const* const picked = generators && selected >= 0 && selected < count ? generators[selected] : nullptr;
+                // Only the vtable is read here: a whole-node range check can straddle a page
+                // boundary and reject a live node, and the name is already visible from the
+                // selector's own children in the same census.
+                const std::string_view picked_name = picked && readable(picked, sizeof(void*))
+                    ? node_name(picked) : std::string_view{};
+                logger::info("SELECTOR WALK detail role={} kind=msg name='{}' vtable={:#x} var={} count={} selected={} picked='{}'",
+                    static_cast<int>(role), name, vtable, variable, count, selected, picked_name);
+                return;
+            }
+            const std::int32_t current = read_at<std::int32_t>(node, StateMachine_Current_Offset);
+            const std::uint16_t packed = read_at<std::uint16_t>(node, StateMachine_Index_Offset);
+            logger::info("SELECTOR WALK detail role={} kind=sm name='{}' vtable={:#x} var={} currentStateID={} index-field={:#x} decoded={}",
+                static_cast<int>(role), name, vtable, variable, current, packed, packed >> 1);
+        }
+
         void find_selectors(GraphIdentity const& graph, std::size_t graph_index, std::vector<Selector>& selectors,
             std::vector<void const*>* referenced_graphs = nullptr)
         {
@@ -309,6 +354,7 @@ namespace oar
                     {
                         selectors.push_back({ step.node, graph_index, variable, role });
                         ++count;
+                        log_selector_detail(step.node, kind, role, variable, step.name);
                     }
                 }
                 if (step.depth + 1 == Max_Depth || seen.size() == Max_Graph_Nodes || edges_left == 0) continue;
