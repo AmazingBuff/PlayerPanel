@@ -2863,7 +2863,7 @@ build\transition_probe_test.exe
 
 ### v140 子图全走读（2026-11-30；已构建、已部署，待上机）
 
-**实现（未提交前记为工作区改动）**：[selector_walk.cpp](../src/animation/oar/selector_walk.cpp) 三处——
+**实现（提交 `968d022`）**：[selector_walk.cpp](../src/animation/oar/selector_walk.cpp) 三处——
 1. **删除 `is_linked_equipment_graph()` 名白名单**，`inventory()` 对 `activeNodes` 发现的**每一张非主图**都调 `find_selectors`（v138 `d9de399` 的原始行为）。配额本来就是按图独立的（每图 `Max_Graph_Nodes=8192` / `Max_Graph_Edges=32768`），全走不会互相挤占。注意 v138c 曾把一张 56 节点图当作 `weapequip`（`sm=9 clip=45`），而 v138d 逐节点 trace 显示当时 3 张图的根是 `Master_Behavior`/`Behavior00`/`MT_RootBehavior`——**运行时是否真的装载了 weapequip 仍待本轮日志确认**，本轮把图名打出来就是为了判定这一点。
 2. **恢复按类型清点**：census 行改为 `graph=… behavior='…' root='…' visited=… edges=… sm=… msg=… blend=… modgen=… clip=… other=… selectors=…`，把 `GeneratorKind` 逐类计数与 `other` 分开记。
 3. **补两条早退日志**：`SELECTOR WALK skip graph=… reason=missing-root-or-data` 与 `reason=no-iRightHandType`，并把 `build` 行加 `graph-names="A | B | C"`——被跳过的图与"走了但没选择器"的图从此在日志上可区分。
@@ -2873,3 +2873,14 @@ build\transition_probe_test.exe
 - 钉锤 equip：`SELECTOR WALK query type=4 phase=equip candidates>0 first='Animations\Mac_Equip.hkx'`，`ANIMATION QUERY` 行 `bases=` 以 `Mac_Equip.hkx` 开头，`ANIMATION PANEL` 接受 Smooth Mac 分支（`status=replacement`）。
 - 斧/匕首 equip 不回归：`Axe_Equip.hkx` / `Dag_Equip.hkx` 开头；unequip 仍全部正常（v139 已成立）。
 - 进存档不卡死、切钉锤不崩（v138/v139 回归项）。
+
+**构建（2026-11-30 22:24，干净树 HEAD `968d022`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-v140-walk-all-graphs-20261130-968d0229cb-cl94faaed0c6-20261130T142442Z`。离线测试 3+7 全过。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,102,272 | `E17EDD155C85C862C476C2EEA025D6DCC16F049FCE01BF28561BAFD3C44ECF72` |
+| CharacterPanel.pdb | 57,208,832 | `F484888E3CE956889CA65632ADDC4774A3A26A32036EFAC3F92D6916F552A50C` |
+
+**部署（2026-11-30 22:25；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v140-walk-all-graphs-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `B4432432…` = v139；INI `E92EB7E4…` 日常档，未改动）。安装位换 v140 DLL/PDB，逐位核对一致（DLL `E17EDD15…`、PDB `F484888E…`、INI `E92EB7E4…` 不变）。
+
+**v140 判据补充（对上文"待上机"的关键一项）**：若 `graph-names` 里仍只有 `Master_Behavior | Behavior00 | MT_RootBehavior` 而没有装备子图，则说明运行时 `activeNodes` 根本不装载 `weapequip`——`hkbBehaviorReferenceGenerator` 的 `behavior` 指针（vtable `VTABLE_hkbBehaviorReferenceGenerator`，审计外布局）才是子图入口，届时要改子图发现而不是名字过滤。
