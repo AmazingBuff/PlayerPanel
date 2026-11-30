@@ -192,7 +192,11 @@ namespace oar::clip_activate
             // direction — true accepts only unequip-named clips, false only equip-named ones.
             std::string_view stem = filename;
             if (stem.ends_with(".hkx")) stem.remove_suffix(4);
-            const bool is_unequip = stem.starts_with("un") && stem.substr(2).contains(filename_contains);
+            // Direction test: "unequip" contains "equip", so contains() alone confuses the
+            // phases — but "equip" never contains "unequip". A stem carrying "unequip" is
+            // therefore an unequip clip no matter where the word sits (Mac_Unequip), and
+            // everything else matching "equip" is an equip clip.
+            const bool is_unequip = stem.contains("unequip");
             const bool is_equip = !is_unequip && stem.contains(filename_contains);
             const bool accepted = is_unequip ? exclude_contains : is_equip && !exclude_contains;
             if (!accepted) continue;

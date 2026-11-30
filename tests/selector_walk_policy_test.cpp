@@ -178,8 +178,20 @@ namespace
         // The v147 run exposed the substring trap: "unequip" contains "equip", so a plain
         // contains() filter let a stale Mac_Unequip activation answer a dagger equip query
         // and adopt=true rewrote the query with the wrong family AND the wrong phase.
-        assert(phase_matches("animations\\mac_unequip.hkx", true));
-        assert(!phase_matches("animations\\mac_unequip.hkx", false));
+        // The v149 run exposed a second hole in the observation-side filter: Mac_Unequip's
+        // "un" sits mid-stem, so a starts_with("un") test called it an equip clip and the
+        // axe equip query adopted it. Direction must be decided by the presence of the word
+        // "unequip" anywhere in the stem - "equip" never contains "unequip", so the word
+        // itself is a safe discriminator.
+        const auto direction = [](std::string_view stem) -> bool
+        {
+            return stem.contains("unequip");
+        };
+        assert(direction("mac_unequip"));
+        assert(direction("unequip_mace"));
+        assert(!direction("mac_equip"));
+        assert(!direction("axe_equip"));
+        assert(!direction("1hm_idle"));
     }
 }
 

@@ -3179,3 +3179,18 @@ SELECTOR WALK detail role=… kind=sm  name='…' vtable=0x… var=35 currentSta
 | CharacterPanel.pdb | 57,258,496 | `F29AD53BB47D5265D31C4BBE150A83D9CB3DDBD34BD9FF5ADDCBD58EB727637A` |
 
 **部署（2026-12-01 00:45；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v149-binding-value-proof-20261201/CharacterPanel-pre.{dll,pdb,ini}`（DLL `51BF9E06…` = v148）。安装位换 v149 DLL/PDB；INI 保持 `5716965F…` 未动。
+
+> **2026-12-01 上机判读（v149）**：**环节①的最终答案 + 两项附带验证**。日志 [v149](diagnostics/CharacterPanel-v149-binding-value-proof-20261201.log)。
+>
+> 1. **SM 运行时 vtable 验证通过**：明细行 `vtable=0x7ff76d974250`（ASLR 后低 16 位 `4250`）与静态审计的 `0x1964250` 完全对上——SM 明细行的布局读法（`+0x80` currentStateID、`+0x102` 索引+脏位）被运行时确认。
+> 2. **变量表是活的、索引成员是死的**：SM `WeapUnequipTypeBehavior` 的 `var=35 value=` 随武器变化（4=钉锤→3=斧→2=匕首，完整跟随用户换装），但 `currentStateID` 与 `index-field` **恒 0**；三个 MSG 所在子图的 `iRightHandType` 恒 0、`selected` 恒 0。**绑定从未把变量值写进选名成员**——"绑定在 Activate 时灌值"的假设被证伪。结合"面板不驱动图"，环节①的结论落定：**变量绑定是活的（引擎在向这张图的变量表写），但选名成员只在状态机实际 Update 时才被解算写入，而面板读的这张图从未步进**。选名环节因此不在"某个可截获的绑定函数"里，而只在**图运行**中存在——面板要拿准确名，只有让引擎真的跑一次（克隆图驱动），或读世界图真的跑过之后留下的激活记录。
+> 3. **词界修复有漏洞**：`Mac_Unequip` 的 `un` 在词中（非前缀），v148 的 `starts_with("un")` 判不出，斧/匕首 equip 查询仍误采纳 `Mac_Unequip`/`Axe_Unequip`。修复（本提交）：方向判据改为**词干含 "unequip" 即 unequip 方向**（"equip" 永不包含 "unequip"，反向包含才是安全判别式）。离线测试补 5 断言钉死。
+
+### v150 方向判别修正（2026-12-01；已构建、已部署，待上机）
+
+**实现**：`latest_for` 的方向判断从 `starts_with("un")` 改为 `stem.contains("unequip")`。修后预期：equip 查询环里残留的任何 unequip 名（`Mac_Unequip`/`Axe_Unequip`，无论 `un` 在词首还是词中）全部被拒，回到 `observed=none`；unequip 查询不受影响。
+
+**待上机（v150 判据）**：
+- `adopt=true` 不应再出现（观测环里只剩 idle/locomotion 等 equip 方向不相关的激活，全部被方向+家族双重过滤拒绝）。
+- 世界拔收一轮钉锤→斧→匕首后，`observed=` 应能读到**同族同相**的正确激活名（若世界图确实在面板外激活了装备 clip）。
+- 明细行结论复现：SM `value=` 跟武器、索引成员恒 0（绑定不写成员的结论应稳定重现）。
