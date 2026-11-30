@@ -3118,3 +3118,12 @@ SELECTOR WALK detail role=… kind=sm  name='…' vtable=0x… var=35 currentSta
 - 钉锤 equip 时应有 `kind=msg … var=12 selected=4 picked='…'`（`Mac_Equip` 对应数组下标 4），`kind=sm … var=35 currentStateID=3`（斧 unequip 域）。
 - **关键比对**：`selected=` 应等于走读 `query … first=` 推出的那个下标；`picked` 的名字应与 `bases=` 首名一致。若不一致，说明模板与克隆的索引分歧，需改为在克隆上读取。
 - `vtable=` 值记下，用于补全 MSG 的真实 vtable 地址（当前只有 SM/Clip 已确认）。
+
+**构建（2026-12-01 00:17，干净树 HEAD `03c9852`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-v147-selector-detail-20261201-03c9852ede-cl94faaed0c6-20261130T161702Z`。离线测试 3+7+10 全过。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,113,024 | `10E950927F1E39F80A16BD577EAE86AD92E26709B04F00C72D4ED26296C9CB60` |
+| CharacterPanel.pdb | 57,249,792 | `CCE48C796B9DCB6F308ED57D70F12CEFF7945B13BA849F8F6EEEB486C56EA000` |
+
+**部署（2026-12-01 00:17；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v147-selector-detail-20261201/CharacterPanel-pre.{dll,pdb,ini}`（DLL `B84088F0…` = v146）。安装位换 v147 DLL/PDB；INI 保持 `5716965F…`（`ClipActivateWatch=true`、`DetailedAnimationTrace=true`，明细行需要后者），未改动。
