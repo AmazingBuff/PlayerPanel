@@ -3127,3 +3127,23 @@ SELECTOR WALK detail role=… kind=sm  name='…' vtable=0x… var=35 currentSta
 | CharacterPanel.pdb | 57,249,792 | `CCE48C796B9DCB6F308ED57D70F12CEFF7945B13BA849F8F6EEEB486C56EA000` |
 
 **部署（2026-12-01 00:17；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v147-selector-detail-20261201/CharacterPanel-pre.{dll,pdb,ini}`（DLL `B84088F0…` = v146）。安装位换 v147 DLL/PDB；INI 保持 `5716965F…`（`ClipActivateWatch=true`、`DetailedAnimationTrace=true`，明细行需要后者），未改动。
+
+> **2026-12-01 上机判读（v147，二次运行成功）**：首轮进存档必现 crash（加载条阶段，CrashLogger 未捕获），二次运行完整通过——crash 归为间歇性（见下方 v148 修复的两个风险点）。日志 [v147](diagnostics/CharacterPanel-v147-selector-detail-20261201.log)。**三个决定性发现**：
+> 1. **运行时选择器与 dump 模板不同名**：明细行给出 `WeapRightReplace_ForceEquipMSG` / `Weap_Equip_MSG` / `WeapForceEquip_LocomotionMSG`（带 `MSG` 后缀）与 SM `WeapUnequipTypeBehavior`——模板 dump 里的 `WeapRightReplaceDefault_ForceEquipState` 等名字在运行时不存在。vtable= 已拿到（48 条明细），可反查地址库 ID。
+> 2. **`selected=0` 恒定**：绑定虽指向 var[12]，但面板不驱动图、Update 没跑，绑定从未执行写入——**直接证实**选名是 Update 的副作用、不跑就没有。同时 `count=13` 与 dump 一致，数组结构没变。
+> 3. **`adopt=true` 全部是误采纳**：对账 12 条里 5 条 `mismatch adopt=true`，匕首 equip 读到的是**残留的** `Mac_Unequip.hkx`。根因是 `latest_for` 相位过滤的**子串陷阱**：`"unequip"` 包含 `"equip"`，`contains("equip")` 对 unequip 名恒真，而 `exclude_contains` 参数实现时只用于启用一个硬编码的 `contains("unequip")` 过滤——equip 方向完全没被滤。v147 的"采纳引擎名"功能因此把错误家族+错误相位的名插到了查询最前。
+>
+> **另外**：`observed=none` 的 7 条均为 unequip 方向——世界图激活的 unequip clip 在激活时可能走了别的名字（或环里被 equip 命中行挡住），待 v148 修复过滤后再判。
+
+### v148 相位过滤词界修复 + 明细行防护（2026-12-01；已构建、已部署，待上机）
+
+**实现**：
+1. **`latest_for` 相位过滤重写**：不再用 `contains("equip")`（子串陷阱），改为剥掉 `.hkx` 后按词界判断——`un` 前缀 + 词干含 `equip` 判 unequip 方向，`exclude_contains` 真正决定接受哪个方向。离线测试补断言：`mac_unequip` 在 equip 方向必须被拒（v147 的误采纳由此钉死）。
+2. **`log_selector_detail` 防护**：`generators[selected]` 原为无保护解引用（模板数组的 `+0x48` 指针在克隆上可能是陈旧值），v147 首轮进存档 crash 的头号嫌疑；现在 `generators` 本身先过 `readable`，`count` 校验 0<`count`≤512，`picked` 只在通过 `readable(sizeof(void*))` 后才取名。SM 分支只在确认 kind 后才读（避免对 msg 节点读 +0x102）。
+
+**离线测试**：3+7+10 全过。
+
+**待上机（v148 判据）**：
+- 进存档不崩（防护修复的回归项）。
+- 匕首 equip 查询不得再出现 `activated='Animations\Mac_Unequip.hkx'`——相位过滤修好后，环里残留的 unequip 名在 equip 方向会被拒，预期回到 `observed=none`（世界没激活过匕首 equip clip）或正确的同族名。
+- 明细行照常输出 48 条量级；`selected=0` 恒定结论待复核（若面板查询时绑定的写入口在别处触发过，可能出现非 0 值）。

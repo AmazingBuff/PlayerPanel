@@ -175,6 +175,11 @@ namespace
         // An idle activation in the same ring must never answer an equip query.
         assert(!phase_matches("animations\\1hm_idle.hkx", false));
         assert(!phase_matches("animations\\1hm_idle.hkx", true));
+        // The v147 run exposed the substring trap: "unequip" contains "equip", so a plain
+        // contains() filter let a stale Mac_Unequip activation answer a dagger equip query
+        // and adopt=true rewrote the query with the wrong family AND the wrong phase.
+        assert(phase_matches("animations\\mac_unequip.hkx", true));
+        assert(!phase_matches("animations\\mac_unequip.hkx", false));
     }
 }
 

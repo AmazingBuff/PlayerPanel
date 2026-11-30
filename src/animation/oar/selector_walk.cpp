@@ -282,23 +282,30 @@ namespace oar
             // at +0x58; StateMachine keeps states at +0x90 and resolves through +0x102.
             if (kind == GeneratorKind::e_manual_selector)
             {
+                // Guard every read: +0x48 holds a template-time array pointer that can be a
+                // stale or page-boundary-crossing value on a live clone, and generators[]
+                // entries are followed by name reads that must not run on garbage.
                 void const* const* const generators = read_at<void const* const*>(node, ManualSelector_Generators_Offset);
                 const std::int32_t count = read_at<std::int32_t>(node, ManualSelector_Generators_Offset + sizeof(void*));
                 const std::int32_t selected = read_at<std::int32_t>(node, Manual_Selector_Selected_Offset);
-                void const* const picked = generators && selected >= 0 && selected < count ? generators[selected] : nullptr;
-                // Only the vtable is read here: a whole-node range check can straddle a page
-                // boundary and reject a live node, and the name is already visible from the
-                // selector's own children in the same census.
-                const std::string_view picked_name = picked && readable(picked, sizeof(void*))
-                    ? node_name(picked) : std::string_view{};
+                std::string_view picked_name{};
+                if (generators && readable(generators, sizeof(void*)) && count > 0 && count <= Max_Generator_Children &&
+                    selected >= 0 && selected < count)
+                {
+                    void const* const picked = read_at<void const*>(generators, static_cast<std::size_t>(selected) * sizeof(void*));
+                    if (picked && readable(picked, sizeof(void*))) picked_name = node_name(picked);
+                }
                 logger::info("SELECTOR WALK detail role={} kind=msg name='{}' vtable={:#x} var={} count={} selected={} picked='{}'",
                     static_cast<int>(role), name, vtable, variable, count, selected, picked_name);
                 return;
             }
-            const std::int32_t current = read_at<std::int32_t>(node, StateMachine_Current_Offset);
-            const std::uint16_t packed = read_at<std::uint16_t>(node, StateMachine_Index_Offset);
-            logger::info("SELECTOR WALK detail role={} kind=sm name='{}' vtable={:#x} var={} currentStateID={} index-field={:#x} decoded={}",
-                static_cast<int>(role), name, vtable, variable, current, packed, packed >> 1);
+            if (kind == GeneratorKind::e_state_machine)
+            {
+                const std::int32_t current = read_at<std::int32_t>(node, StateMachine_Current_Offset);
+                const std::uint16_t packed = read_at<std::uint16_t>(node, StateMachine_Index_Offset);
+                logger::info("SELECTOR WALK detail role={} kind=sm name='{}' vtable={:#x} var={} currentStateID={} index-field={:#x} decoded={}",
+                    static_cast<int>(role), name, vtable, variable, current, packed, packed >> 1);
+            }
         }
 
         void find_selectors(GraphIdentity const& graph, std::size_t graph_index, std::vector<Selector>& selectors,

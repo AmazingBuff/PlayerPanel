@@ -187,8 +187,15 @@ namespace oar::clip_activate
             const std::string key = canonical_animation_path(entry->name);
             const std::size_t slash = key.find_last_of('\\');
             const std::string_view filename = std::string_view(key).substr(slash == std::string::npos ? 0 : slash + 1);
-            if (!filename.contains(filename_contains)) continue;
-            if (exclude_contains && filename.contains("unequip")) continue;
+            // "unequip" contains "equip" as a substring, so the phase must be decided by the
+            // word boundary: strip a leading "un" before matching. exclude_contains selects the
+            // direction — true accepts only unequip-named clips, false only equip-named ones.
+            std::string_view stem = filename;
+            if (stem.ends_with(".hkx")) stem.remove_suffix(4);
+            const bool is_unequip = stem.starts_with("un") && stem.substr(2).contains(filename_contains);
+            const bool is_equip = !is_unequip && stem.contains(filename_contains);
+            const bool accepted = is_unequip ? exclude_contains : is_equip && !exclude_contains;
+            if (!accepted) continue;
             return *entry;
         }
         return std::nullopt;
