@@ -2906,3 +2906,17 @@ build\transition_probe_test.exe
 | CharacterPanel.pdb | 57,212,928 | `DD9B451888AF63AF8CB01F1DB6E4EFE5C2EC6CA0C5A5BE787C3BFACAF705FC79` |
 
 **部署（2026-11-30 22:40；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v141-bfr-linked-graph-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `E17EDD15…` = v140）。安装位换 v141 DLL/PDB，逐位核对一致（DLL `23631ECD…`、INI `E92EB7E4…` 未动）。
+
+> **2026-11-30 上机判读（v141 `25137fb57f`）**：**BFR 展开成功，但装备子图仍缺席——这次定位到遍历截断**。日志 [v141](diagnostics/CharacterPanel-v141-bfr-linked-graph-20261130.log)。`build graphs=16 graph-names="0_Master.hkb | MagicMountedBehavior.hkb | BashBehavior.hkb | BlockBehavior.hkb | ShoutMounted_Behavior.hkb | 1HM_Locomotion.hkb | MagicBehavior.hkb | Shout_Behavior.hkb | SprintBehavior.hkb | 1HM_Behavior.hkb | Bow_Direction_Behavior.hkb | CrossBow_Direction_Behavior.hkb | NEW_BEHAVIOR | MT_Behavior.hkb | HorseBehavior.hkb | StaggerBehavior.hkb" selectors=1 elapsed_ms=2057`。主图 `bfr=17`，BFR 路线**工作正常**（`Weap_Readied_State/b` → `1HM_Behavior.hkb`、`MT_Behavior_State` → `MT_Behavior.hkb` 等都展开了），但 **`weapequip.hkx` 不在其中**。根因：主图 census `visited=7754`，而当时 `Max_Graph_Nodes=8192`——**只剩 438 个节点余量，遍历在到达 `Weap_Equip_State`（dump 第 9227 行，位于模板树后段）之前就被节点上限截断**。旁证：深度 9（上限 32）、边 8068/32768 都远未触顶，只有节点数贴着上限。同时 `bfr=17` 少于 dump 的 19 个 REF，差的正是被截断子树里的引用。附带修复：BFR 目标原用 `readable(referenced, sizeof(RE::hkbBehaviorGraph))`（0x130 整对象范围检查）判可读，与 `transition_probe.cpp` 只查指针+vtable 的既有审计口径不一致，可能误拒位于已提交区域末尾的图对象——改为只验指针与 `VTABLE_hkbBehaviorGraph`。
+
+### v142 遍历预算放开 + BFR 逐条追踪（2026-11-30；已构建、已部署，待上机）
+
+**实现**：[selector_walk.cpp](../src/animation/oar/selector_walk.cpp) 两处——
+1. **`Max_Graph_Nodes` 8192 → 262144、`Max_Graph_Edges` 32768 → 524288**。依据：v138 五测在 262144 预算下主图实测 `visited=103059`，说明模板树 ≥10 万节点；8192 从 v138e 后的有界化改写里进来，v140/v141 两轮都停在同一量级（7751/7754）证明是它截断。种子膨胀（v138 五测崩溃的原因）已在 v140 由 `Max_Candidates=16` + 名字去重 + `Max_Dynamic_Bases=64` 解决，放开节点预算不会复现那轮崩溃。
+2. **BFR 逐条追踪日志**：`SELECTOR WALK bfr name='…' referenced=0x… vtable-match=… accepted=…`，直接给出每个 BFR 的目标指针与采纳结果——下一轮无需再从"图少了几个"反推。
+
+**待上机（v142 判据）**：
+- `graph-names` 里**出现 `weapequip.hkb`**（这是决定性判据）；主图 census 的 `visited` 应显著大于 7754（预期 ~10 万量级），`bfr` 应达到 19 或接近 dump 的 REF 总数。
+- 钉锤 equip：`SELECTOR WALK query type=4 phase=equip candidates>0 first='Animations\Mac_Equip.hkx'`；`ANIMATION QUERY` 行 `bases=` 以 `Mac_Equip.hkx` 开头；`ANIMATION PANEL` 接受 Smooth Mac 分支。
+- 斧/匕首 equip 同样应有 candidates；unequip 不回归。
+- 进存档不卡死（v139 的 1801 ms、v141 的 2057 ms 是 8192 预算下的成本；放开到 262144 后 `elapsed_ms` 会上升，需确认仍在秒级且不冻载入）。若载入明显变慢，把 `Max_Graph_Nodes` 降到能覆盖装备子树的最小值（用 `bfr` 计数与 `graph-names` 是否含 weapequip 作判据）。

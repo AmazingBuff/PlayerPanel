@@ -47,8 +47,12 @@ namespace oar
         constexpr std::size_t Behavior_Reference_Behavior_Offset = 0x50;
 
         constexpr std::size_t Max_Active_Nodes = 16384;
-        constexpr std::size_t Max_Graph_Nodes = 8192;
-        constexpr std::size_t Max_Graph_Edges = 32768;
+        // 0_master's template tree is ~10万 nodes (v138 census: visited=103059 with the old
+        // budget). The per-graph cap must cover it, or the traversal stops before the later
+        // subtrees — Weap_Equip_State sits past 90k nodes in the dump and was never reached at
+        // 8192 (v140/v141 runs stopped at ~7754). Edges are cheap; nodes drive the deque.
+        constexpr std::size_t Max_Graph_Nodes = 262144;
+        constexpr std::size_t Max_Graph_Edges = 524288;
         constexpr std::size_t Max_Linked_Graphs = 16;
         constexpr std::size_t Max_Generator_Children = 512;
         constexpr std::size_t Max_Depth = 32;
@@ -327,13 +331,20 @@ namespace oar
                 // A behavior reference is a linked graph, not a child generator: follow the
                 // audited +0x50 pointer and record the graph so the caller can walk it with its
                 // own variable table. This is the route to weapequip.hkx, which the main graph's
-                // activeNodes list does not contain (v140 run).
+                // activeNodes list does not contain (v140 run). Validate only the pointer and its
+                // vtable — transition_probe.cpp checks the same pair, and a whole-object range
+                // check rejects a graph that sits at the end of a committed region.
                 if (kind == GeneratorKind::e_behavior_reference)
                 {
                     void const* const referenced = read_at<void const*>(step.node, Behavior_Reference_Behavior_Offset);
-                    if (readable(referenced, sizeof(RE::hkbBehaviorGraph)) && referenced_graphs)
-                        if (std::ranges::find(*referenced_graphs, referenced) == referenced_graphs->end())
-                            referenced_graphs->push_back(referenced);
+                    const std::uintptr_t vtable = referenced && readable(referenced, sizeof(void*))
+                        ? read_at<std::uintptr_t>(referenced, 0) : 0;
+                    const bool accept = referenced && referenced_graphs && vtable == RE::VTABLE_hkbBehaviorGraph[0].address();
+                    if (accept && std::ranges::find(*referenced_graphs, referenced) == referenced_graphs->end())
+                        referenced_graphs->push_back(referenced);
+                    if (animation::detailed_animation_trace())
+                        logger::info("SELECTOR WALK bfr name='{}' referenced={} vtable-match={} accepted={}",
+                            step.name, referenced, vtable == RE::VTABLE_hkbBehaviorGraph[0].address(), accept);
                     continue;
                 }
                 visit_children(step.node, kind, [&](GeneratorChild const& child)
