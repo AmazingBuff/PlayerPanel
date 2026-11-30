@@ -161,11 +161,37 @@ namespace oar::clip_activate
 
     std::vector<Activation> drain()
     {
-        std::vector<Activation> taken = std::move(s_pending);
-        s_pending.clear();
-        return taken;
+        // A copy, not a take: latest_for() answers later queries from the same ring, so
+        // clearing here would silently disarm the comparison for the rest of the session.
+        return s_pending;
     }
 
     std::size_t dropped() { return s_dropped; }
+
+    std::optional<Activation> latest_for(RE::hkbBehaviorGraph const* graph)
+    {
+        if (!graph) return std::nullopt;
+        // Newest first: the ring stores oldest-first, so walk it backwards.
+        for (auto entry = s_pending.rbegin(); entry != s_pending.rend(); ++entry)
+            if (entry->graph == graph && !entry->name.empty()) return *entry;
+        return std::nullopt;
+    }
+
+    std::optional<Activation> latest_for(RE::hkbBehaviorGraph const* graph,
+        std::string_view filename_contains, bool exclude_contains)
+    {
+        if (!graph || filename_contains.empty()) return std::nullopt;
+        for (auto entry = s_pending.rbegin(); entry != s_pending.rend(); ++entry)
+        {
+            if (entry->graph != graph || entry->name.empty()) continue;
+            const std::string key = canonical_animation_path(entry->name);
+            const std::size_t slash = key.find_last_of('\\');
+            const std::string_view filename = std::string_view(key).substr(slash == std::string::npos ? 0 : slash + 1);
+            if (!filename.contains(filename_contains)) continue;
+            if (exclude_contains && filename.contains("unequip")) continue;
+            return *entry;
+        }
+        return std::nullopt;
+    }
 }
 PLUGIN_NAMESPACE_END

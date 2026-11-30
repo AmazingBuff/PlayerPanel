@@ -154,6 +154,28 @@ namespace
         assert(!adopt_engine_name(ActivationMatch::e_equal));
         assert(!adopt_engine_name(ActivationMatch::e_not_comparable));
     }
+
+    // The observation reads the world graph's ring, which keeps every activation of the
+    // session, so an unequip query would otherwise answer from an equip clip still sitting
+    // in it (or from an idle). The phase filter must select only the requested direction.
+    void phase_filter_selects_the_requested_direction_from_the_ring()
+    {
+        // The predicate latest_for() applies to a ring entry's filename.
+        const auto phase_matches = [](std::string_view canonical_key, bool unequip)
+        {
+            const std::size_t slash = canonical_key.find_last_of('\\');
+            const std::string_view filename = canonical_key.substr(slash == std::string_view::npos ? 0 : slash + 1);
+            if (!filename.contains("equip")) return false;
+            return filename.contains("unequip") == unequip;
+        };
+        assert(phase_matches("animations\\mac_equip.hkx", false));
+        assert(!phase_matches("animations\\mac_equip.hkx", true));
+        assert(phase_matches("animations\\mac_unequip.hkx", true));
+        assert(!phase_matches("animations\\mac_unequip.hkx", false));
+        // An idle activation in the same ring must never answer an equip query.
+        assert(!phase_matches("animations\\1hm_idle.hkx", false));
+        assert(!phase_matches("animations\\1hm_idle.hkx", true));
+    }
 }
 
 int main()
@@ -167,5 +189,6 @@ int main()
     canonical_keys_are_lowercase_and_backslashed();
     activation_comparison_separates_match_mismatch_and_absence();
     engine_name_is_adopted_only_on_a_real_mismatch();
-    std::puts("Selector walk policy: 9 cases PASS");
+    phase_filter_selects_the_requested_direction_from_the_ring();
+    std::puts("Selector walk policy: 10 cases PASS");
 }

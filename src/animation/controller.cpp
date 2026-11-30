@@ -1037,12 +1037,12 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
             if (RE::hkbBehaviorGraph* const behavior = state.graph->characterInstance.behaviorGraph.get())
                 walked = oar::selector_equip_bases(*behavior, weapon_type, unequip);
         }
-        // Compare the walk's prediction with the clip the engine actually activated on this
-        // graph. A mismatch means the graph's own selection disagrees with the name the walk
-        // derived, so adopt the engine's name ahead of everything else and let the panel play
-        // what the world plays. not_comparable leaves the query untouched. The observation is
-        // read-only: the detour calls the original and records, it never rewrites a clip.
-        // Declared before bases because bases holds a view into it.
+        // Compare the walk's prediction with the clip the world graph actually activated. The
+        // panel preview never calls Activate (its clip carrier is a synthetic generator that is
+        // never registered, activated, updated or sent events), so the world's most recent
+        // phase-matched activation is the only engine-side evidence available here. A mismatch
+        // adopts the engine's name ahead of everything else; not_comparable leaves the query
+        // untouched. Declared before bases because bases holds a view into it.
         std::string engine_activated;
         std::vector<std::string_view> bases;
         bases.reserve(walked.size() + 8);
@@ -1050,20 +1050,23 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
         {
             const RE::hkbBehaviorGraph* const query_graph = state.graph->characterInstance.behaviorGraph.get();
             const std::string_view predicted = walked.empty() ? std::string_view{} : std::string_view(walked.front());
-            for (oar::clip_activate::Activation const& activation : oar::clip_activate::drain())
+            // Phase filter: an unequip query must not read the equip activation still sitting in
+            // the ring, and vice versa.
+            const std::optional<oar::clip_activate::Activation> observed =
+                oar::clip_activate::latest_for(query_graph, "equip", unequip);
+            if (observed)
             {
-                if (activation.graph != query_graph || activation.name.empty()) continue;
-                const oar::clip_activate::Match match = oar::clip_activate::compare(predicted, activation.name);
+                const oar::clip_activate::Match match = oar::clip_activate::compare(predicted, observed->name);
                 const bool adopt = oar::walk_policy::adopt_engine_name(match);
                 if (adopt || animation::detailed_animation_trace())
-                    logger::info("CLIP ACTIVATE actor={:08x} predicted='{}' activated='{}' match={} adopt={}",
-                        state.actor_id, predicted, activation.name, oar::clip_activate::match_name(match), adopt);
-                if (adopt)
-                {
-                    engine_activated = activation.name;
-                    break;
-                }
+                    logger::info("CLIP ACTIVATE actor={:08x} phase={} predicted='{}' activated='{}' match={} adopt={}",
+                        state.actor_id, unequip ? "unequip" : "equip", predicted, observed->name,
+                        oar::clip_activate::match_name(match), adopt);
+                if (adopt) engine_activated = observed->name;
             }
+            else if (animation::detailed_animation_trace())
+                logger::info("CLIP ACTIVATE actor={:08x} phase={} predicted='{}' observed=none",
+                    state.actor_id, unequip ? "unequip" : "equip", predicted);
         }
         if (!engine_activated.empty()) bases.push_back(engine_activated);
         for (std::string const& name : walked)

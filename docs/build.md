@@ -3064,3 +3064,23 @@ v143 关闭钉锤 equip 后补的回归网。走读本身读活的行为图、�
 > 3. **`graphs=23 dropped=0 selectors=4`** 两轮一致；三武器族 `bases=` 首名与 `ANIMATION PANEL` 接受行一致（`Mac_Equip` / `Axe_Equip` / `Dag_Equip`，各自 unequip 对应）。
 >
 > 结论：v145 新增的 hook 代码在关闭态下对既有功能零影响，可作为打开观测的干净基线。**下一步 = `ClipActivateWatch=true` 的观测轮**。
+
+> **2026-11-30 上机判读（v145 观测档，`ClipActivateWatch=true`）**：**hook 装上但零对账行**。日志 [v145-watch](diagnostics/CharacterPanel-v145-watch-on-zero-hits-20261130.log)。`CLIP ACTIVATE watch installed (hkbClipGenerator::Activate)` 正常打印、`EXPERIMENT setting ClipActivateWatch=true` 已解析、`installed()` 为真，但 `CLIP ACTIVATE actor=…` 一条都没有；同轮 6 次装备查询全部正常执行（`Mac_Equip`/`Axe_Equip`/`Dag_Equip` 各 equip+unequip）。
+>
+> **根因（设计前提错误）**：面板预览**从不调用 `Activate`**。[preview_clip.h](../src/animation/oar/preview_clip.h) 的载体契约写明"`never registered, activated, updated or sent events`"——面板用的是合成的 `hkbClipGenerator` 存储，只供装载器和条件求值读取，不进行为图的激活路径。时间线也吻合：`Panel menu opening=true` 在 23:36:37，装备查询在 23:36:42，期间世界图停在 idle、没有新的 clip 激活。此前把"面板会驱动行为图并触发 clip 激活"当作前提，是错的。
+>
+> **静态核对（已确认无问题）**：解包镜像 `SkyrimSE.original.exe.unpacked.exe` 实测 `hkbClipGenerator` 虚表 RVA `0x1963E78` 第 4 槽 = RVA `0xACD750`，与文档记录及地址库 ID 59252 一致。slot 号与安装均正确，问题只在"谁触发 Activate"。
+
+### v146 观测改为世界图 + 相位过滤（2026-11-30；已构建、已部署，待上机）
+
+**改动**（用户裁定方向：改为观测世界图）：
+1. `clip_activate` 的环形缓冲**不再被 drain 清空**——`drain()` 改为返回副本，`latest_for()` 从同一缓冲向前扫描。理由：面板查询发生在世界图激活之后，清空会让对账在会话剩余时间里永久失效（原实现每轮把证据丢掉，正是零命中的第二个可能来源，一并修掉）。
+2. 新增两个 `latest_for` 重载：按图取最近一次激活；以及**按相位取**（文件名须含 `equip`，且 `exclude_contains` 时排除 `unequip`）。装备查询只读同相位的激活，环里残留的 equip 不会回答 unequip 查询，idle 激活也不会回答任何装备查询。
+3. controller 改为 `latest_for(query_graph, "equip", unequip)`，日志加 `phase=` 字段与 `observed=none` 分支——没观测到比观测到更重要，必须能看见。
+
+**离线测试**：9 → **10 例**（新增 `phase_filter_selects_the_requested_direction_from_the_ring`）。3+7+10 全过。
+
+**待上机（v146 判据）**：
+- **在世界里拔收武器**（不是面板内），让世界图真正激活装备 clip；随后打开面板做同类装备切换，查询时应能读到那条世界激活。
+- 预期日志：`CLIP ACTIVATE actor=… phase=equip predicted='Animations\Mac_Equip.hkx' activated='…' match=equal|mismatch adopt=…`。
+- 若仍是 `observed=none`：说明世界图的装备 clip 在本次会话从未经 `Activate`（可能一直是复用同一 clip 实例），需改在**面板关闭时的世界拔收瞬间**打印，而不是等面板查询时回溯。

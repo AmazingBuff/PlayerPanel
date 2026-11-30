@@ -17,6 +17,7 @@
 #include "animation/oar/selector_walk_policy.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -51,6 +52,19 @@ namespace oar::clip_activate
     // entries beyond the cap; dropped() counts them so a truncated window is visible.
     [[nodiscard]] std::vector<Activation> drain();
     [[nodiscard]] std::size_t dropped();
+
+    // The most recent activation recorded for one behaviour, regardless of how many other
+    // activations happened since. The panel opens long after the world graph activated its
+    // equip clip — the preview never calls Activate at all (its clip carrier is a synthetic
+    // hkbClipGenerator that is never registered, activated, updated or sent events), so the
+    // world's last activation is the only engine-side evidence available at query time.
+    [[nodiscard]] std::optional<Activation> latest_for(RE::hkbBehaviorGraph const* graph);
+
+    // The most recent activation for one behaviour whose clip filename carries the given
+    // stem (e.g. "equip" or "unequip"), so a stale idle activation cannot answer an equip
+    // query. Returns nullopt when the graph never activated such a clip.
+    [[nodiscard]] std::optional<Activation> latest_for(RE::hkbBehaviorGraph const* graph,
+        std::string_view filename_contains, bool exclude_contains);
 
     // The comparison the panel runs once per equip/unequip query: predicted is the walk's
     // first candidate, activated is the name the engine actually used for that graph. A clip
