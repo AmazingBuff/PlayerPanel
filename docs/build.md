@@ -2837,3 +2837,39 @@ build\transition_probe_test.exe
 > **2026-11-29 卡死未解（v138 `1a7293ab`）→ 二次修复（`1ceb5bae`）**。字符串窗口化后仍卡——真正的性能杀手是**遍历本身的分类探针**：每个被访问节点做 ~5 次 vtable readable（clip/sm/msg/blender/modgen 链式判定）× 262144 预算 × 3 图 ≈ 400 万次 VirtualQuery。修复：审计结构上可达的节点**裸读 vtable 分类**（零探针），探针只剩 modgen childGenerator（+0x50 未审计，每次递归前一次）与每串一次 256 字节窗口；子图发现改为纯记录扫描（只读 owning-graph 字段）。重部署 DLL `E4E5B42C…`，身份 `…-v138-selector-walk-20261129-1ceb5baef3-…`。离线测试 3+7 全过。
 
 > **2026-11-29 五测判读（v138 `1ceb5baef3`，进存档恢复 ✓）**：走读深入生效但**崩溃于钉锤切换**。清点行：`visited=103059 sm=1509 msg=257 blend=768 modgen=48748 clip=50691 other=1086 budget-left=0`——0_master 模板树 ≥10 万节点，预算耗尽；**两子图 visited=0**（预算被主图吃光，weapequip 未走读）；`selectors=256` **触顶**（Max_Selectors=256，明细显示大量重复——共享节点无访问集被重复走读）；`seeds=78219`（collect_clips 不去重）→ OAR 缓存 resolve 变成 名表×种子 的十亿次级比较，崩在钉锤切换。日志 [v138f-crash](diagnostics/CharacterPanel-v138f-crash-20261130.log)。**正面确认**：modgen 分派正确（48748 个被识别、trace 显示 `Master_Behavior → RootModifierGenerator → RootBoneSwitch_MSG` 链打通）、msg=257 个选择器被走到、变量名过滤工作正常（iRightHandType/iLeftHandType 全部命中）。待修四项：①节点访问集（去共享重走）②选择器按节点去重 ③种子去重+上限 ④预算预留子图（先走子图或按图配额）。判据不变：钉锤 `Mac_Equip` 开头 + 斧不回归。
+
+### v139 走读有界化（2026-11-30；已构建、已部署，待上机）
+
+**实现（提交 `e0e1b49`）**：v138 五测崩溃的四项全部落地——①节点访问集 `std::unordered_set<void const*>` 去共享重走（`find_selectors` / `collect_clips` 各一份 seen 集）②选择器按节点去重、每角色封顶 `Max_Selectors_Per_Role=8`（四角色共 32）③候选名去重 + `Max_Candidates=16` 上限，`BaseAnimationProject` 改为 `m_fixed_count` 分区（固定策略种子 + 动态候选 ≤ `Max_Dynamic_Bases=64`，`resolve_candidates` 只解析新增条目）④预算改为按图配额：`Max_Graph_Nodes=8192` / `Max_Graph_Edges=32768` / `Max_Depth=32`，**先走联动装备图再走主图**（`WeapEquip.hkb` 优先）。另：`selector_equip_bases` 改为只对**右手武器实际变化**的迁移生效（`form == kOneHanded && previous_hands[0] != observation.hands[0]`），retained 刷新路径回退到「typed base 前置 + 策略兜底 + 已解析 base 前置」，不再重走读。`invalidate_selector_inventory()` 在 `character_manager` 的图生命周期点清空缓存（至多 4 个 Inventory）。
+
+**构建（2026-11-30 22:06，干净树 HEAD `92a3cc9`，submodule `94faaed0`）**：PATH 里的 cmake 3.31.4 不识别 `Visual Studio 18 2026` 生成器，改用 VS 自带 **cmake 4.3.1-msvc1** 配置；configure + build exit 0，仅 34 处既有 D9025 `/Ob2`→`/Ob3`。身份 `CharacterPanel-scenegraph-v139-selector-bounded-20261130-92a3cc9013-cl94faaed0c6-20261130T140510Z`（无 `+dirty`；四个未跟踪 v138 日志构建前临时移出、构建后原样移回，哈希不变）。离线测试 3+7 全过（mapping 3 例 / torch-shield 7 例，MSVC `cl /W4 /WX` exit 0）。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,099,200 | `B4432432DF7421A9869B10429F3B6551B74B1E8DF6D7651148636160C56DCA85` |
+| CharacterPanel.pdb | 57,192,448 | `7973C3C627B59CBC568ACEF08AE58A6DA97271975F96C2728BD07F54BC5534B5` |
+
+**部署（2026-11-30 22:06；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v139-selector-bounded-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `E4E5B42C…` = v138 崩溃版；INI `E92EB7E4…` 日常档 `DetailedAnimationTrace=true`，未改动）。安装位换 v139 DLL/PDB，逐位核对一致（DLL `B4432432…`、PDB `7973C3C6…`、INI `E92EB7E4…` 不变）。
+
+**待上机（v139 判据，与 v138 相同 + 有界化验证）**：
+- 日志首行身份 = `v139-selector-bounded-20261130-92a3cc9013`；进存档不得卡死（v138 `1a7293ab`/`1ceb5bae` 两轮事故回归项）。
+- `SELECTOR WALK build graph=… graphs=… selectors=… elapsed_ms=…`：`selectors` 应 ≤ 32（四角色 × 8），`graphs` 应 ≥ 2（主图 + WeapEquip 子图），`elapsed_ms` 应为个位到几十毫秒量级。
+- 每图 `SELECTOR WALK graph=… visited=… edges=… selectors=…`：`visited` 应 ≤ 8192，`edges` 应 ≤ 32768（v138 五测的 `visited=103059` 不应复现），且 WeapEquip 子图的 `visited` 不再为 0。
+- 钉锤 equip：`SELECTOR WALK query type=… phase=equip candidates=… first='Animations\Mac_Equip.hkx'`，`ANIMATION QUERY` 行 `bases=` 以 `Animations\Mac_Equip.hkx` 开头，`ANIMATION PANEL` 接受 Smooth Mac 分支（`status=replacement`）。**切换武器到钉锤不得崩溃**（v138 五测回归项）。
+- 斧 equip/unequip 不回归：仍为 `Animations\Axe_Equip.hkx` / `Animations\Axe_Unequip.hkx` 开头 + Smooth Axe 资产。
+- 匕首（顺手）：`Animations\Dag_Equip.hkx` 开头。
+
+> **2026-11-30 上机判读（v139 `92a3cc9013`）**：**钉锤 unequip 正常，equip 仍与世界不一致**。日志 [v139](diagnostics/CharacterPanel-v139-selector-bounded-20261130.log)。有界化全部生效：进存档不卡死、`visited=7751`（v138 五测的 103059 未复现）、`build elapsed_ms=1801.607`。但 `build … graphs=3 selectors=1` 只得到**一个**选择器，且 **census 只打印 1 条**（`graphs=3` 应有 3 条）→ 另外两张图**从未进入 `find_selectors`**。唯一选择器是主图里内联的 `WeapDefault_Unequip`，所以 unequip 查询 `candidates=1 first='Animations\Mac_Unequip.hkx'` ✓（斧/匕首同理 `Axe_Unequip`/`Dag_Unequip` ✓），而 **equip 查询全部 `candidates=0`**，回落到 v137 策略表 `Animations\1HM_EquipMace.hkx|1HM_Equip|1hm_equip`（错误名）→ OAR 命中 DAR 16031907 背拔。根因：`e0e1b49` 引入的子图名白名单 `is_linked_equipment_graph()` 只认 `WeapEquip.hkb`/根名 `WeapEquip`/`WeapEquipRoot`，真实装备子图叫 `weapequip.hkx`（dump `FILE` 分节在 `0_master_v3.txt:86304` 起，equip 选择器 `WeapRightReplaceDefault_ForceEquipState` 在其 200 行、`iRightHandType` 是它自己变量表的 var[12]）——名字不匹配被整体跳过。附带损失：`e0e1b49` 把 v138e 的按类型清点（`sm=/msg=/blend=/modgen=/clip=/other=`）删成只剩 `visited/edges`，所以这轮无法从日志直接看出"图被跳过"，只能从"3 图 1 条 census"反推。
+
+### v140 子图全走读（2026-11-30；已构建、已部署，待上机）
+
+**实现（未提交前记为工作区改动）**：[selector_walk.cpp](../src/animation/oar/selector_walk.cpp) 三处——
+1. **删除 `is_linked_equipment_graph()` 名白名单**，`inventory()` 对 `activeNodes` 发现的**每一张非主图**都调 `find_selectors`（v138 `d9de399` 的原始行为）。配额本来就是按图独立的（每图 `Max_Graph_Nodes=8192` / `Max_Graph_Edges=32768`），全走不会互相挤占。注意 v138c 曾把一张 56 节点图当作 `weapequip`（`sm=9 clip=45`），而 v138d 逐节点 trace 显示当时 3 张图的根是 `Master_Behavior`/`Behavior00`/`MT_RootBehavior`——**运行时是否真的装载了 weapequip 仍待本轮日志确认**，本轮把图名打出来就是为了判定这一点。
+2. **恢复按类型清点**：census 行改为 `graph=… behavior='…' root='…' visited=… edges=… sm=… msg=… blend=… modgen=… clip=… other=… selectors=…`，把 `GeneratorKind` 逐类计数与 `other` 分开记。
+3. **补两条早退日志**：`SELECTOR WALK skip graph=… reason=missing-root-or-data` 与 `reason=no-iRightHandType`，并把 `build` 行加 `graph-names="A | B | C"`——被跳过的图与"走了但没选择器"的图从此在日志上可区分。
+
+**待上机（v140 判据）**：
+- `SELECTOR WALK build … graphs=N graph-names="…"`：`graph-names` 里应能看到装备子图（`weapequip` 或同义名字）；若仍是 `Master_Behavior | Behavior00 | MT_RootBehavior`，则说明运行时 `activeNodes` 不含装备子图，问题在子图发现而非名字过滤，需改走 `hkbBehaviorReferenceGenerator` 的 `behavior` 指针。
+- 钉锤 equip：`SELECTOR WALK query type=4 phase=equip candidates>0 first='Animations\Mac_Equip.hkx'`，`ANIMATION QUERY` 行 `bases=` 以 `Mac_Equip.hkx` 开头，`ANIMATION PANEL` 接受 Smooth Mac 分支（`status=replacement`）。
+- 斧/匕首 equip 不回归：`Axe_Equip.hkx` / `Dag_Equip.hkx` 开头；unequip 仍全部正常（v139 已成立）。
+- 进存档不卡死、切钉锤不崩（v138/v139 回归项）。

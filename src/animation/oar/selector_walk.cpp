@@ -243,18 +243,44 @@ namespace oar
             return graphs;
         }
 
-        [[nodiscard]] bool is_linked_equipment_graph(GraphIdentity const& graph)
+        // The build line names every walked graph. A graph whose behaviour/root names are not
+        // readable still contributes its identity, so an unexpectedly small set is visible.
+        [[nodiscard]] std::string graph_name_list(std::vector<GraphIdentity> const& graphs)
         {
-            const std::string_view name = havok_name(graph.behavior->name);
-            const std::string_view root_name = graph.root ? node_name(graph.root) : std::string_view{};
-            return name == "WeapEquip.hkb" || root_name == "WeapEquip" || root_name == "WeapEquipRoot";
+            std::string names;
+            for (GraphIdentity const& graph : graphs)
+            {
+                if (!names.empty()) names += " | ";
+                std::string_view text = havok_name(graph.behavior->name);
+                if (text.empty()) text = graph.root ? node_name(graph.root) : std::string_view{};
+                names += text.empty() ? "?" : std::string(text);
+            }
+            return names;
         }
 
+        // Every graph reachable from the main graph's active-node list is walked. The earlier
+        // name gate (WeapEquip.hkb / root WeapEquip) skipped the real equipment subgraph: the
+        // per-type equip selectors live in the linked weapequip behaviour, whose behaviour name
+        // and root node are not spelled WeapEquip, so the equip query returned zero candidates
+        // while the unequip selector (inlined in the main graph) resolved (v139 run).
         void find_selectors(GraphIdentity const& graph, std::size_t graph_index, std::vector<Selector>& selectors)
         {
-            if (!graph.root || !graph.data) return;
+            // A graph with no root, no data or no iRightHandType in its own variable table is
+            // still reached; report it so a skipped graph cannot be mistaken for an empty walk.
+            if (!graph.root || !graph.data)
+            {
+                if (animation::detailed_animation_trace())
+                    logger::info("SELECTOR WALK skip graph={} reason=missing-root-or-data", static_cast<void const*>(graph.behavior));
+                return;
+            }
             const std::int32_t variable = right_hand_type_variable(*graph.data);
-            if (variable < 0) return;
+            if (variable < 0)
+            {
+                if (animation::detailed_animation_trace())
+                    logger::info("SELECTOR WALK skip graph={} root='{}' reason=no-iRightHandType",
+                        static_cast<void const*>(graph.behavior), node_name(graph.root));
+                return;
+            }
 
             struct Step
             {
@@ -267,12 +293,19 @@ namespace oar
             std::unordered_set<void const*> seen{ graph.root };
             std::deque<Step> pending{ { graph.root, node_name(graph.root), {}, 0 } };
             std::array<std::size_t, static_cast<std::size_t>(SelectorRole::e_none)> selector_counts{};
+            // Per-kind census: the v139 run reported only visited/edges, and a silently skipped
+            // subgraph looked identical to a walked-but-empty one. Keep the kind breakdown so the
+            // next verdict can tell traversal truncation from a graph that was never walked.
+            std::array<std::size_t, static_cast<std::size_t>(GeneratorKind::e_leaf)> kind_counts{};
+            std::size_t other_nodes = 0;
             std::size_t edges_left = Max_Graph_Edges;
             while (!pending.empty())
             {
                 const Step step = pending.front();
                 pending.pop_front();
                 const GeneratorKind kind = generator_kind(step.node);
+                if (kind == GeneratorKind::e_leaf) ++other_nodes;
+                else ++kind_counts[static_cast<std::size_t>(kind)];
                 SelectorRole role = selector_role(step.name);
                 if (role == SelectorRole::e_none) role = selector_role(step.state_name);
                 if (role != SelectorRole::e_none && binds_right_hand_type(step.node, kind, variable))
@@ -305,8 +338,15 @@ namespace oar
             {
                 std::size_t found = 0;
                 for (std::size_t count : selector_counts) found += count;
-                logger::info("SELECTOR WALK graph={} visited={} edges={} selectors={}",
-                    static_cast<void const*>(graph.behavior), seen.size(), Max_Graph_Edges - edges_left, found);
+                logger::info("SELECTOR WALK graph={} behavior='{}' root='{}' visited={} edges={} sm={} msg={} blend={} modgen={} clip={} other={} selectors={}",
+                    static_cast<void const*>(graph.behavior), havok_name(graph.behavior->name), node_name(graph.root),
+                    seen.size(), Max_Graph_Edges - edges_left,
+                    kind_counts[static_cast<std::size_t>(GeneratorKind::e_state_machine)],
+                    kind_counts[static_cast<std::size_t>(GeneratorKind::e_manual_selector)],
+                    kind_counts[static_cast<std::size_t>(GeneratorKind::e_blender)],
+                    kind_counts[static_cast<std::size_t>(GeneratorKind::e_modifier)],
+                    kind_counts[static_cast<std::size_t>(GeneratorKind::e_clip)],
+                    other_nodes, found);
             }
         }
 
@@ -320,14 +360,14 @@ namespace oar
             const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
             Inventory result{ std::move(graphs), {}, {} };
             for (std::size_t index = 1; index < result.graphs.size(); ++index)
-                if (is_linked_equipment_graph(result.graphs[index]))
-                    find_selectors(result.graphs[index], index, result.selectors);
+                find_selectors(result.graphs[index], index, result.selectors);
             find_selectors(result.graphs.front(), 0, result.selectors);
             std::ranges::stable_sort(result.selectors, {}, &Selector::role);
 
             if (animation::detailed_animation_trace())
-                logger::info("SELECTOR WALK build graph={} graphs={} selectors={} elapsed_ms={:.3f}",
-                    static_cast<void const*>(&behavior), result.graphs.size(), result.selectors.size(),
+                logger::info("SELECTOR WALK build graph={} graphs={} graph-names=\"{}\" selectors={} elapsed_ms={:.3f}",
+                    static_cast<void const*>(&behavior), result.graphs.size(), graph_name_list(result.graphs),
+                    result.selectors.size(),
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
             std::erase_if(cache, [&](Inventory const& existing) { return existing.graphs.front().behavior == &behavior; });
             if (cache.size() == 4) cache.erase(cache.begin());
