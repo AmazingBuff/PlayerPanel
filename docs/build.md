@@ -3203,3 +3203,52 @@ SELECTOR WALK detail role=… kind=sm  name='…' vtable=0x… var=35 currentSta
 | CharacterPanel.pdb | 57,262,592 | `0B3DDD5191C6025A196F848A8562893598A54C786624DC731A20EE87A887B43D` |
 
 **部署（2026-12-01 00:52；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v150-direction-word-20261201/CharacterPanel-pre.{dll,pdb,ini}`（DLL `0F08620E…` = v149）。安装位换 v150 DLL/PDB；INI 保持 `5716965F…` 未动。
+
+## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
+
+> 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。
+
+### 问题
+
+面板预览需要知道"给定武器类型，原角色行为图会选哪个装备 clip"，拿这个名去 OAR 求值得到与世界一致的替换。v138 之前用策略表猜名（对钉锤是错的 `1HM_EquipMace`）。
+
+### 结论：选名没有独立环节，只存在于图运行中
+
+选名的完整链条（全部有静态反汇编 + 运行时实证）：
+
+| 环节 | 状态 | 证据 |
+| --- | --- | --- |
+| ① 变量绑定（`iRightHandType` 写变量表） | **活**（引擎持续写） | v149 明细行 `value=` 跟随换装 4→3→2（钉锤→斧→匕首） |
+| ② 绑定写入选名成员（`selectedGeneratorIndex`/`startStateId`） | **从未发生**（在从不步进的图上） | v149：SM `currentStateID`/`+0x102` 恒 0，MSG `selected` 恒 0，而 `value=` 在变 |
+| ③ Update 按索引选节点 | 只在图步进时发生 | `hkbStateMachine::Update`=`0xAD82C0` 反汇编：读已存 `+0x102`（`shr 1` 去脏位）→ `states[index]` → 递归；无解算逻辑 |
+| ④ 读名字 | 纯字段读取 | `hkbClipGenerator::animationName`=`+0x48`；`PreviewClip` 同偏移伪造载体佐证 |
+
+**"绑定在 Activate 时灌值"假设被证伪**；"存在可截获/可调用的选名查询函数"被证伪（`+0x58` 全 Havok 区唯一 32 位直接写是构造器 `0xA83897`；`0xADF120` 只写不算；MSG/SM 选名例程均与图运行态纠缠）。**选名 = 图运行的副作用**，截获点只有图步进本身或其结果。
+
+### 静态基线（反汇编确认，供后续引用）
+
+- `hkbStateMachine` 真实 vtable = **`0x1964250`**（运行时 `0x7ff76d974250` ASLR 对上）；`Offsets_VTABLE.h` 里的值**不是地址**（clip 头 `0x17a5bd8` → 实测 `0x1963E78`），是重定位 ID 量级的相对值。
+- `hkbStateMachine::Update` = `0xAD82C0`，**冷热代码拆分**（`.pdata` 仅 41 字节，实体跨段）——只按 `.pdata` 边界的反汇编必然截断。
+- `+0x102` = state 索引（bit0 脏标志）；`+0x80` = `currentStateID`；写入点 `0xADF120` `mov [rcx+0x80], edx`（stateId 由参数传入）。
+- 该镜像 **RTTI 不可用**（TypeDescriptor 存在但 0 引用），vtable 定位只能靠运行时读。
+- 运行时选择器真名：`WeapRightReplace_ForceEquipMSG` / `Weap_Equip_MSG` / `WeapForceEquip_LocomotionMSG`（msg，var=12，count=13）+ `WeapUnequipTypeBehavior`（sm，var=35）——与 dump 模板名不同。
+
+### 面板拿准确名的两条路（后续工作）
+
+1. **克隆图驱动（正解）**：面板查询时在克隆图上写 `iRightHandType` + 跑一次 `EngineUpdateWrapper`/`GenerationEntry`（`IndependentGraph=inject` 已验证的全部机制），从克隆 activeNodes 读选中的 clip 名。与引擎完全同源。
+2. **世界激活记录（旁证）**：`ClipActivateWatch`（v145，INI `[Experiment] ClipActivateWatch`）挂在 `hkbClipGenerator::Activate`（vtable slot 04 = RVA `0xACD750`，ID 59252），记录世界图真实激活的 clip 名。相位方向判别已修到词级（`stem.contains("unequip")`——"equip" 永不包含 "unequip"）。
+
+### 本线已关闭的缺陷（8 轮）
+
+| 轮 | 缺陷 |
+| --- | --- |
+| v138a | 绑定方向筛反（dump `type=0`=kGet，代码只收 kSet） |
+| v138b/c/d | 装备子树在 `hkbBehaviorReferenceGenerator` 引用里；modgen 当叶子截断 |
+| v138e | 每节点 ~5 次 VirtualQuery → 进存档卡死 |
+| v138f | 预算耗尽 + 选择器触顶 + 种子 78219 → 切钉锤崩溃 |
+| v139 | 自加的子图名白名单挡掉装备子图 |
+| v140/v141 | `activeNodes` 无子图 → BFR `+0x50` 路线（布局经 C-G5-TRANS v5 审计） |
+| v142 | `Max_Linked_Graphs=16` 挤掉已接受的 WeapEquipBFR → v143 放开到 64，**钉锤 equip 关闭**（用户目视确认） |
+| v147–v150 | 观测侧相位过滤两轮子串陷阱（"unequip" ⊃ "equip"；`Mac_Unequip` 的 `un` 在词中） |
+
+当前部署 **v150**（`747D251C…`，INI `ClipActivateWatch=true` + `DetailedAnimationTrace=true`），离线测试 3+7+10 全过。v150 待验项：`adopt=true` 清零。
