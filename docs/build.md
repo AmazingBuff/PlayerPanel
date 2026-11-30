@@ -2975,3 +2975,19 @@ build\transition_probe_test.exe
 **注意一处判据偏差**：v140–v142 三轮判据写的是"`graph-names` 里出现 `weapequip.hkb`"，实际运行时该行为图的名字是 **`WeapEquip.hkb`**（root `WeapEquipRoot`）——dump 文件名与运行时行为图名不同。v141 引入的 `is_linked_equipment_graph()` 白名单匹配的正是 `WeapEquip.hkb`（本来是对的），当时失败的真实原因是 `activeNodes` 里没有它，而非名字。判据应以运行时 `graph-names` 为准。
 
 **至此 v138 走读线闭合**：`f8d86c6` 建立走读 → 六轮定位（kSet/kGet 方向 → 子图引用 → modgen 分派 → 探针性能 → 有界化 → 子图名筛选 → 节点预算 → 联动图配额）→ v143 达成。走读现为装备名查询的主路径，v137 typed base 与策略表保留兜底。
+
+### 走读策略离线回归测试（2026-11-30）
+
+v143 关闭钉锤 equip 后补的回归网。走读本身读活的行为图、无法离线跑，但把这轮八个失败轮次里**做过错的判断**抽成了纯策略头 [selector_walk_policy.h](../src/animation/oar/selector_walk_policy.h)，供离线钉住：
+
+| 例 | 钉住的内容 | 失败时意味着 |
+| --- | --- | --- |
+| `equip_state_is_an_equipment_route` | `Weap_Equip_State` / `WeapEquipRoot` 等 12 个优先路由名 | 装备子树不再被优先访问，equip 查询回到空 |
+| `selector_roles_match_the_audited_names` | 四个选择器名的角色判定 + 角色名本身也是路由 | 某相位的图内分支失效，回落策略表 |
+| `phase_filter_separates_equip_from_unequip` | equip/unequip 相位互斥过滤 | 拔刀查询取到收刀 clip（v139 的症状） |
+| `candidates_are_phase_matched_deduplicated_and_capped` | 去重 + `Max_Candidates=16` 上限 | 重复候选挤掉真实替换；或种子膨胀（v138 五测崩溃） |
+| `linked_graph_cap_exceeds_the_observed_reference_count` | `Min_Linked_Graphs ≥ 32` 且 > 19 | v142 的 `WeapEquipBFR accepted=true` 却未走读 |
+| `typed_hand_types_are_the_three_one_handed_codes` | 只对 type 2/3/4 走读 | 走读对无分支的武器族做无谓查询 |
+| `canonical_keys_are_lowercase_and_backslashed` | 小写 + 反斜杠的键口径，含 `/` 路径的已知行为 | 键不匹配 → 缓存查不到（v137 教训） |
+
+**实现**：策略从 `selector_walk.cpp` 的匿名命名空间迁出（`selector_role` / `equipment_route` / 候选过滤 / 上限常量），`selector_walk.cpp` 改为 `using walk_policy::…` 与常量引用，行为不变。**测试**：[tests/selector_walk_policy_test.cpp](../tests/selector_walk_policy_test.cpp) **7 例**，MSVC `/W4 /WX` exit 0。与既有 mapping 3 例、torch/shield 7 例一并全过（3+7+7）。主工程重新构建 exit 0，仅既有 D9025。

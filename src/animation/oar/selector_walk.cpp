@@ -4,6 +4,7 @@
 #include "animation/oar/selector_walk.h"
 
 #include "animation/oar/base_animation_cache.h"
+#include "animation/oar/selector_walk_policy.h"
 #include "animation/settings.h"
 #include "base/def.h"
 
@@ -47,32 +48,28 @@ namespace oar
         constexpr std::size_t Behavior_Reference_Behavior_Offset = 0x50;
 
         constexpr std::size_t Max_Active_Nodes = 16384;
-        // 0_master's template tree is ~10万 nodes (v138 census: visited=103059 with the old
-        // budget). The per-graph cap must cover it, or the traversal stops before the later
-        // subtrees — Weap_Equip_State sits past 90k nodes in the dump and was never reached at
-        // 8192 (v140/v141 runs stopped at ~7754). Edges are cheap; nodes drive the deque.
+        // 0_master's template tree runs past 100k nodes (v138 census: visited=103059). The
+        // per-graph cap must cover it, or the traversal stops before the later subtrees —
+        // Weap_Equip_State sits past line 9000 of an 114k-line dump and was never reached at
+        // 8192 (v140/v141 both stopped at ~7754, which proved natural exhaustion only after
+        // the cap was lifted in v142). Edges are cheap; nodes drive the deque.
         constexpr std::size_t Max_Graph_Nodes = 262144;
         constexpr std::size_t Max_Graph_Edges = 524288;
-        // Every linked behaviour the main graph references is walked. The dump carries 19 REF
-        // targets in 0_Master alone; capping at 16 dropped weapequip.hkx even though its
-        // WeapEquipBFR reference was found and accepted (v142 run: accepted=true, never walked).
-        constexpr std::size_t Max_Linked_Graphs = 64;
+        // v143: the walk expanded 23 graphs; 0_Master alone references 19 behaviours. The cap
+        // started at 16 and silently dropped WeapEquip.hkb while its reference reported
+        // accepted=true (v142 run), which is the bug this number exists to prevent.
+        constexpr std::size_t Max_Linked_Graphs = walk_policy::Min_Linked_Graphs * 2;
         constexpr std::size_t Max_Generator_Children = 512;
         constexpr std::size_t Max_Depth = 32;
         constexpr std::size_t Max_Selectors_Per_Role = 8;
         constexpr std::size_t Max_Collection_Nodes = 512;
-        constexpr std::size_t Max_Candidates = 16;
+        constexpr std::size_t Max_Candidates = walk_policy::Max_Candidates;
         constexpr std::size_t Clip_Name_Bytes = 256;
         constexpr std::size_t Weapon_Type_Count = RE::WEAPON_TYPE::kTotal;
 
         enum class GeneratorKind : std::uint8_t
         {
             e_state_machine, e_manual_selector, e_blender, e_modifier, e_clip, e_behavior_reference, e_leaf
-        };
-
-        enum class SelectorRole : std::uint8_t
-        {
-            e_force_equip, e_standing_equip, e_locomotion_equip, e_unequip, e_none
         };
 
         template <class T>
@@ -167,25 +164,9 @@ namespace oar
             }
         }
 
-        [[nodiscard]] SelectorRole selector_role(std::string_view name)
-        {
-            if (name == "WeapRightReplaceDefault_ForceEquipState") return SelectorRole::e_force_equip;
-            if (name == "Weap_EquipDefaultState") return SelectorRole::e_standing_equip;
-            if (name == "WeapForceEquip_Locomotion3rdP") return SelectorRole::e_locomotion_equip;
-            if (name == "WeapDefault_Unequip") return SelectorRole::e_unequip;
-            return SelectorRole::e_none;
-        }
-
-        [[nodiscard]] bool equipment_route(std::string_view name)
-        {
-            return selector_role(name) != SelectorRole::e_none ||
-                name == "RootModifierGenerator" || name == "RootBoneSwitch_MSG" ||
-                name == "DualWieldShieldBoneRootMSG" || name == "1st3rdPerson_MSG" ||
-                name == "RootBehaviorGraph" || name == "Default_State" ||
-                name == "Weap_Equip_State" || name == "Weap_Unequip_State" ||
-                name == "Weap_UnequipRoot" || name == "WeapEquip_StandingState" ||
-                name == "WeapEquip" || name == "WeapEquipRoot";
-        }
+        using walk_policy::equipment_route;
+        using walk_policy::selector_role;
+        using walk_policy::SelectorRole;
 
         [[nodiscard]] std::int32_t right_hand_type_variable(RE::hkbBehaviorGraphData const& data)
         {
@@ -449,14 +430,8 @@ namespace oar
             char const* const end = static_cast<char const*>(std::memchr(text, '\0', Clip_Name_Bytes));
             if (!end || end == text) return;
             const std::string_view name(text, end);
-            std::string key = canonical_animation_path(name);
-            const std::string_view filename = std::string_view(key).substr(key.find_last_of('\\') + 1);
-            if (!filename.ends_with(".hkx") || !filename.contains("equip") ||
-                filename.contains("unequip") != query.unequip ||
-                std::ranges::find(query.keys, key) != query.keys.end())
-                return;
-            query.names.emplace_back(name);
-            query.keys.push_back(std::move(key));
+            const std::string key = canonical_animation_path(name);
+            (void)walk_policy::append_candidate(query.names, query.keys, name, key, query.unequip);
         }
 
         void collect_clips(void const* node, std::size_t depth, std::int32_t variable,
@@ -489,7 +464,7 @@ namespace oar
 
     std::vector<std::string> selector_equip_bases(RE::hkbBehaviorGraph const& behavior, int weapon_type, bool unequip)
     {
-        if (!one_handed_typed_base(weapon_type, unequip)) return {};
+        if (!walk_policy::typed_hand_type(weapon_type) || !one_handed_typed_base(weapon_type, unequip)) return {};
         Inventory& walked = inventory(behavior);
         const std::size_t slot = static_cast<std::size_t>(weapon_type) * 2 + static_cast<std::size_t>(unequip);
         std::optional<std::vector<std::string>>& cached = walked.queries[slot];
