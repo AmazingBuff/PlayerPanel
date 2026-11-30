@@ -114,6 +114,11 @@ namespace animation
     [[nodiscard]] bool transition_subgraph_probe();
     // C-G5-TRANS v6: candidate-only equipment parent chain, default off.
     [[nodiscard]] bool transition_parent_chain_probe();
+    // 2026-11-30, default off: read-only observation of hkbClipGenerator::Activate. Records
+    // every activation's behaviour and clip name so the panel can compare the selector walk's
+    // prediction with the clip the engine actually plays. The detour calls the original first
+    // and writes nothing; OAR's own hook on the same slot keeps deciding the replacement.
+    [[nodiscard]] bool clip_activate_watch();
     // C-G5-CHAIN v1 (2026-11-21, default off): idle-settle three-way comparison at the two F7
     // display checkpoints — each side's poseLocal against a direct SamplePartialTracks of that
     // side's active clip at that side's own localTime, plus a bounded active-node census of

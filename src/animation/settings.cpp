@@ -38,6 +38,7 @@ namespace
     bool g_transition_state_probe = false;
     bool g_transition_subgraph_probe = false;
     bool g_transition_parent_chain_probe = false;
+    bool g_clip_activate_watch = false;
 bool g_idle_chain_probe = false;
 bool g_g6_ledger = false;
 bool g_domain_sync = false;
@@ -91,6 +92,7 @@ void load_settings()
     g_transition_state_probe = ini.GetBoolValue("Experiment", "TransitionStateProbe", false);
     g_transition_subgraph_probe = ini.GetBoolValue("Experiment", "TransitionSubgraphProbe", false);
     g_transition_parent_chain_probe = ini.GetBoolValue("Experiment", "TransitionParentChainProbe", false);
+    g_clip_activate_watch = ini.GetBoolValue("Experiment", "ClipActivateWatch", false);
     g_idle_chain_probe = ini.GetBoolValue("Experiment", "IdleChainProbe", false);
     g_g6_ledger = ini.GetBoolValue("Experiment", "G6Ledger", false);
     g_domain_sync = ini.GetBoolValue("Experiment", "CandidateDomainSync", false);
@@ -137,6 +139,8 @@ void load_settings()
     logger::info("EXPERIMENT setting TransitionSubgraphProbe={}", g_transition_subgraph_probe);
     if (g_transition_parent_chain_probe)
         logger::info("EXPERIMENT setting TransitionParentChainProbe=true");
+    if (g_clip_activate_watch)
+        logger::info("EXPERIMENT setting ClipActivateWatch=true");
     if (g_idle_chain_probe)
         logger::info("EXPERIMENT setting IdleChainProbe=true");
     if (g_g6_ledger)
@@ -165,6 +169,7 @@ bool setup_audit() { return g_setup_audit; }
 bool transition_state_probe() { return g_transition_state_probe; }
 bool transition_subgraph_probe() { return g_transition_subgraph_probe; }
 bool transition_parent_chain_probe() { return g_transition_parent_chain_probe; }
+bool clip_activate_watch() { return g_clip_activate_watch; }
 bool idle_chain_probe() { return g_idle_chain_probe; }
 behavior_graph::IndependentGraphMode independent_graph_setting() { return g_independent_graph; }
 bool display_pose() { return g_display_pose; }

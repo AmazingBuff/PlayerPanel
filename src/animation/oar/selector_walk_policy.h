@@ -95,5 +95,32 @@ namespace oar::walk_policy
     {
         return weapon_type == 2 || weapon_type == 3 || weapon_type == 4;
     }
+
+    // Comparing the walk's prediction with the clip the engine actually activated.
+    // not_comparable covers the cases where equality would be meaningless: no prediction,
+    // no observed activation, or two different clips whose names happen to canonicalise the
+    // same way is fine — the distinction that matters is "both named a clip".
+    enum class ActivationMatch
+    {
+        e_equal, e_mismatch, e_not_comparable
+    };
+
+    // Both inputs must be canonical (lowercase, backslashes) — callers run them through
+    // canonical_animation_path first, like the base-animation cache does.
+    [[nodiscard]] constexpr ActivationMatch compare_activation(
+        std::string_view predicted_key, std::string_view activated_key)
+    {
+        if (predicted_key.empty() || activated_key.empty()) return ActivationMatch::e_not_comparable;
+        return predicted_key == activated_key ? ActivationMatch::e_equal : ActivationMatch::e_mismatch;
+    }
+
+    // Whether a mismatch is grounds for the panel to take the engine's name instead of its
+    // own prediction. Only a real mismatch qualifies: not_comparable must never rewrite the
+    // query, because that would replace a correct typed base with whatever clip happened to
+    // activate last (an idle, a locomotion variant, another weapon's branch).
+    [[nodiscard]] constexpr bool adopt_engine_name(ActivationMatch match)
+    {
+        return match == ActivationMatch::e_mismatch;
+    }
 }
 PLUGIN_NAMESPACE_END

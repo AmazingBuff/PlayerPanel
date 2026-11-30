@@ -131,6 +131,29 @@ namespace
         // Case matters to the policy: the caller lowercases through canonical_animation_path.
         assert(!candidate_matches("Animations\\Mac_Equip.hkx", false));
     }
+    // The activation comparison. Both sides are canonical keys at this layer, and the only
+    // outcome that may rewrite the panel's query is a genuine mismatch between two named clips.
+    void activation_comparison_separates_match_mismatch_and_absence()
+    {
+        assert(compare_activation("animations\\mac_equip.hkx", "animations\\mac_equip.hkx") == ActivationMatch::e_equal);
+        assert(compare_activation("animations\\mac_equip.hkx", "animations\\axe_equip.hkx") == ActivationMatch::e_mismatch);
+        // No prediction (the walk found nothing) is not evidence the engine is wrong.
+        assert(compare_activation("", "animations\\mac_equip.hkx") == ActivationMatch::e_not_comparable);
+        // No observed activation yet is not evidence either.
+        assert(compare_activation("animations\\mac_equip.hkx", "") == ActivationMatch::e_not_comparable);
+        assert(compare_activation("", "") == ActivationMatch::e_not_comparable);
+    }
+
+    // Adopting the engine's name is the only behaviour change the observation introduces, so
+    // it must be gated on a real mismatch. Adopting on not_comparable would replace a correct
+    // typed base with whatever clip happened to activate last — an idle, a locomotion variant,
+    // or another weapon's branch — which is strictly worse than the walk's own answer.
+    void engine_name_is_adopted_only_on_a_real_mismatch()
+    {
+        assert(adopt_engine_name(ActivationMatch::e_mismatch));
+        assert(!adopt_engine_name(ActivationMatch::e_equal));
+        assert(!adopt_engine_name(ActivationMatch::e_not_comparable));
+    }
 }
 
 int main()
@@ -142,5 +165,7 @@ int main()
     linked_graph_cap_exceeds_the_observed_reference_count();
     typed_hand_types_are_the_three_one_handed_codes();
     canonical_keys_are_lowercase_and_backslashed();
-    std::puts("Selector walk policy: 7 cases PASS");
+    activation_comparison_separates_match_mismatch_and_absence();
+    engine_name_is_adopted_only_on_a_real_mismatch();
+    std::puts("Selector walk policy: 9 cases PASS");
 }

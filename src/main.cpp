@@ -9,6 +9,7 @@
 #include "render/studio/light.h"
 #include "input/input.h"
 #include "animation/oar/hooks.h"
+#include "animation/oar/clip_activate.h"
 #include "animation/dac/session.h"
 #include "animation/behavior_graph/g6_ledger.h"
 #include "animation/behavior_graph/probe_liveness.h"
@@ -47,6 +48,16 @@ namespace
         case SKSE::MessagingInterface::kDataLoaded:
             PLUGIN_NAMESPACE::animation::load_settings();
             PLUGIN_NAMESPACE::animation::behavior_graph::install_probe_liveness();
+            // Installed after load_settings because the key gates whether activations are
+            // recorded; the detour itself is harmless and stays dormant when the key is off.
+            if (PLUGIN_NAMESPACE::animation::clip_activate_watch())
+            {
+                std::string error;
+                if (PLUGIN_NAMESPACE::oar::clip_activate::install(&error))
+                    logger::info("CLIP ACTIVATE watch installed (hkbClipGenerator::Activate)");
+                else
+                    logger::warn("CLIP ACTIVATE watch unavailable: {}", error);
+            }
             PLUGIN_NAMESPACE::dac::install();
             (void)PLUGIN_NAMESPACE::ShaderManager::instance().compile();
             PLUGIN_NAMESPACE::Renderer::install();

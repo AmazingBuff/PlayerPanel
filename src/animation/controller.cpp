@@ -13,8 +13,10 @@
 #include "animation/pose.h"
 #include "animation/pose_write.h"
 #include "animation/oar/hooks.h"
+#include "animation/oar/clip_activate.h"
 #include "animation/oar/preview_clip.h"
 #include "animation/oar/selector_walk.h"
+#include "animation/oar/selector_walk_policy.h"
 #include "animation/sequence.h"
 #include "animation/event_clock.h"
 #include "animation/dac/session.h"
@@ -1035,9 +1037,37 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
             if (RE::hkbBehaviorGraph* const behavior = state.graph->characterInstance.behaviorGraph.get())
                 walked = oar::selector_equip_bases(*behavior, weapon_type, unequip);
         }
+        // Compare the walk's prediction with the clip the engine actually activated on this
+        // graph. A mismatch means the graph's own selection disagrees with the name the walk
+        // derived, so adopt the engine's name ahead of everything else and let the panel play
+        // what the world plays. not_comparable leaves the query untouched. The observation is
+        // read-only: the detour calls the original and records, it never rewrites a clip.
+        // Declared before bases because bases holds a view into it.
+        std::string engine_activated;
         std::vector<std::string_view> bases;
         bases.reserve(walked.size() + 8);
-        for (std::string const& name : walked) bases.push_back(name);
+        if (oar::clip_activate::installed())
+        {
+            const RE::hkbBehaviorGraph* const query_graph = state.graph->characterInstance.behaviorGraph.get();
+            const std::string_view predicted = walked.empty() ? std::string_view{} : std::string_view(walked.front());
+            for (oar::clip_activate::Activation const& activation : oar::clip_activate::drain())
+            {
+                if (activation.graph != query_graph || activation.name.empty()) continue;
+                const oar::clip_activate::Match match = oar::clip_activate::compare(predicted, activation.name);
+                const bool adopt = oar::walk_policy::adopt_engine_name(match);
+                if (adopt || animation::detailed_animation_trace())
+                    logger::info("CLIP ACTIVATE actor={:08x} predicted='{}' activated='{}' match={} adopt={}",
+                        state.actor_id, predicted, activation.name, oar::clip_activate::match_name(match), adopt);
+                if (adopt)
+                {
+                    engine_activated = activation.name;
+                    break;
+                }
+            }
+        }
+        if (!engine_activated.empty()) bases.push_back(engine_activated);
+        for (std::string const& name : walked)
+            if (name != engine_activated) bases.push_back(name);
         if (form == WeaponForm::kOneHanded)
         {
             if (const auto typed = one_handed_typed_base(weapon_type, unequip))

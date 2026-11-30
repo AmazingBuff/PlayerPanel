@@ -1,0 +1,171 @@
+//
+// Native clip activation observation (2026-11-30). See clip_activate.h for the contract.
+//
+#include "animation/oar/clip_activate.h"
+
+#include "animation/oar/base_animation_cache.h"
+#include "animation/oar/selector_walk_policy.h"
+#include "animation/settings.h"
+#include "base/def.h"
+
+#include "RE/H/hkbBehaviorGraph.h"
+#include "RE/H/hkbClipGenerator.h"
+#include "RE/H/hkbContext.h"
+
+#include <Windows.h>
+#include <detours/detours.h>
+
+#include <algorithm>
+#include <cstring>
+
+PLUGIN_NAMESPACE_BEGIN
+namespace oar::clip_activate
+{
+    namespace
+    {
+        // Skyrim AE 1.6.1170 hkbClipGenerator vtable slot 04. The address library carries the
+        // function as ID 59252 (RVA 0xACD750); the offline audit confirmed both resolve to the
+        // same site (docs/diagnostics/g5-clip-clock-20261120). The slot is read from the live
+        // vtable rather than assumed, so a runtime whose layout differs simply fails to install.
+        constexpr std::size_t Activate_Slot = 4;
+        constexpr std::size_t Activation_Cap = 256;
+        constexpr std::size_t Clip_Name_Bytes = 256;
+
+        using Activate_t = void (*)(RE::hkbClipGenerator*, RE::hkbContext const&);
+
+        Activate_t s_original = nullptr;
+        HMODULE s_owner = nullptr;
+        std::vector<Activation> s_pending;
+        std::size_t s_dropped = 0;
+        bool s_installed = false;
+
+        bool readable(void const* object, std::size_t size)
+        {
+            const std::uintptr_t start = reinterpret_cast<std::uintptr_t>(object);
+            if (!start || start > std::numeric_limits<std::uintptr_t>::max() - size) return false;
+            const std::uintptr_t end = start + size;
+            std::uintptr_t cursor = start;
+            while (cursor < end)
+            {
+                MEMORY_BASIC_INFORMATION info{};
+                if (!VirtualQuery(reinterpret_cast<void const*>(cursor), &info, sizeof(info)) ||
+                    info.State != MEM_COMMIT || (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0)
+                    return false;
+                cursor = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
+            }
+            return true;
+        }
+
+        void record(RE::hkbClipGenerator* clip, RE::hkbContext const& context)
+        {
+            if (!clip) return;
+            if (s_pending.size() == Activation_Cap)
+            {
+                s_pending.erase(s_pending.begin());
+                ++s_dropped;
+            }
+            s_pending.push_back({ clip, context_graph(&context), clip_name(*clip) });
+        }
+
+        void activate_thunk(RE::hkbClipGenerator* clip, RE::hkbContext const& context)
+        {
+            // Call the original first: OAR's own detour on this slot decides the replacement
+            // inside its call, so the name is only final once the chain returns.
+            Activate_t const original = s_original;
+            if (original) original(clip, context);
+            if (animation::clip_activate_watch()) record(clip, context);
+        }
+    }
+
+    RE::hkbBehaviorGraph* context_graph(void const* context)
+    {
+        auto const* const typed = static_cast<RE::hkbContext const*>(context);
+        return typed ? typed->behavior : nullptr;
+    }
+
+    std::string clip_name(RE::hkbClipGenerator const& clip)
+    {
+        char const* const text = clip.animationName.c_str();
+        if (!text || !readable(text, Clip_Name_Bytes)) return {};
+        char const* const end = static_cast<char const*>(std::memchr(text, '\0', Clip_Name_Bytes));
+        if (!end || end == text) return {};
+        return { text, end };
+    }
+
+    Match compare(std::string_view predicted, std::string_view activated)
+    {
+        const std::string predicted_key = predicted.empty() ? std::string{} : canonical_animation_path(predicted);
+        const std::string activated_key = activated.empty() ? std::string{} : canonical_animation_path(activated);
+        return walk_policy::compare_activation(predicted_key, activated_key);
+    }
+
+    bool install(std::string* error)
+    {
+        if (s_installed) return true;
+        // The vtable lives in the game executable; a null entry or an unreadable slot means
+        // this runtime does not expose the site, which is not an error worth failing startup.
+        void** const vtable = []() -> void**
+        {
+            const std::uintptr_t address = RE::VTABLE_hkbClipGenerator[0].address();
+            return readable(reinterpret_cast<void const*>(address), sizeof(void*) * (Activate_Slot + 1))
+                ? reinterpret_cast<void**>(address) : nullptr;
+        }();
+        if (!vtable || !readable(vtable[Activate_Slot], 1))
+        {
+            if (error) *error = "hkbClipGenerator vtable slot 04 is unavailable";
+            return false;
+        }
+        s_original = reinterpret_cast<Activate_t>(vtable[Activate_Slot]);
+        if (!s_original)
+        {
+            if (error) *error = "hkbClipGenerator::Activate is null";
+            return false;
+        }
+
+        LONG result = DetourTransactionBegin();
+        if (result == NO_ERROR) result = DetourUpdateThread(GetCurrentThread());
+        if (result == NO_ERROR)
+            result = DetourAttach(reinterpret_cast<PVOID*>(&s_original), reinterpret_cast<PVOID>(&activate_thunk));
+        if (result != NO_ERROR)
+        {
+            DetourTransactionAbort();
+            s_original = nullptr;
+            if (error) *error = "clip activate hook transaction failed (" + std::to_string(result) + ")";
+            return false;
+        }
+        result = DetourTransactionCommit();
+        if (result != NO_ERROR)
+        {
+            s_original = nullptr;
+            if (error) *error = "clip activate hook commit failed (" + std::to_string(result) + ")";
+            return false;
+        }
+        s_installed = true;
+        return true;
+    }
+
+    void remove()
+    {
+        if (!s_installed) return;
+        DetourTransactionBegin();
+        DetourUpdateThread(GetCurrentThread());
+        DetourDetach(reinterpret_cast<PVOID*>(&s_original), reinterpret_cast<PVOID>(&activate_thunk));
+        DetourTransactionCommit();
+        s_installed = false;
+        s_original = nullptr;
+        s_pending.clear();
+        s_dropped = 0;
+    }
+
+    bool installed() { return s_installed; }
+
+    std::vector<Activation> drain()
+    {
+        std::vector<Activation> taken = std::move(s_pending);
+        s_pending.clear();
+        return taken;
+    }
+
+    std::size_t dropped() { return s_dropped; }
+}
+PLUGIN_NAMESPACE_END

@@ -3028,3 +3028,21 @@ v143 关闭钉锤 equip 后补的回归网。走读本身读活的行为图、�
 `ANIMATION QUERY` 的 `bases=` 均为走读名在前（钉锤 `Mac_Equip.hkx|1HM_EquipMace.hkx|…`，斧 `Axe_Equip.hkx|…`，匕首 `Dag_Equip.hkx|…`），v137 typed base 与策略表按设计降为兜底。
 
 **v138–v144 走读线至此闭合**：策略已抽出到 [selector_walk_policy.h](../src/animation/oar/selector_walk_policy.h) 并由 [7 例离线测试](../tests/selector_walk_policy_test.cpp) 钉住；v144 为纯重构版且实机验证通过，可作为后续开发的基线。
+
+### v145 clip 激活观测与走读对账（2026-11-30；已构建、已部署，待上机）
+
+**动机**：v143/v144 关闭了钉锤 equip，但验证的只是"面板动作看起来对"。走读给出的是**预测**名，从未与引擎**实际激活**的 clip 对账过。本轮回补这条因果链，并把不一致时的处理从"看起来对"变成"取引擎值"。
+
+**实现**：
+- 新增 [clip_activate.{h,cpp}](../src/animation/oar/clip_activate.h)——只读 detour 挂在 `hkbClipGenerator` 虚表第 4 槽（`Activate`，地址库 ID 59252 / RVA `0xACD750`，AE 1.6.1170 离线审计一致）。**先调原函数再读**：OAR 在同一个槽上有自己的 hook 并在其调用栈内决定替换，因此读到的 `animationName` 是 OAR 处理后的值——正是引擎实际播放的名字。环形缓冲 256 条，超额丢弃并计数；`hkbContext::behavior` 作为图身份，用来区分 puppet 图与世界图。
+- [selector_walk_policy.h](../src/animation/oar/selector_walk_policy.h) 增 `ActivationMatch`（equal/mismatch/not_comparable）与 `adopt_engine_name()`：**只有真实 mismatch 才采纳引擎名**。空侧（走读没找到 / 尚未观测到激活）一律 not_comparable——否则会把正确的 typed base 换成恰好最后激活的 clip（idle、locomotion 变体、别的武器分支），比走读自身的答案更差。
+- controller 的 equip/unequip 查询路径：drain 观测 → 与 `walked.front()` 比对 → mismatch 时把引擎名插到 `bases` 最前，其余候选照旧随后；打 `CLIP ACTIVATE actor=… predicted='…' activated='…' match=… adopt=…` 行（mismatch 无条件记，equal/not_comparable 仅在 `DetailedAnimationTrace` 下记）。
+- INI 新键 `[Experiment] ClipActivateWatch`（默认 false）。默认关闭时不安装 detour，行为与 v144 完全一致。
+
+**离线测试**：`tests/selector_walk_policy_test.cpp` 7 → **9 例**（新增 `activation_comparison_separates_match_mismatch_and_absence`、`engine_name_is_adopted_only_on_a_real_mismatch`）。3+7+9 全过。
+
+**待上机（v145 判据）**：
+- 默认档（`ClipActivateWatch=false`）行为必须与 v144 完全一致——这是本轮的回归底线，走读 census 与 `bases=` 应与 v144 逐位相同。
+- 打开 `ClipActivateWatch=true` 后，日志应出现 `CLIP ACTIVATE watch installed (hkbClipGenerator::Activate)`。若报 `unavailable`，记录原因（槽不可读 / detour 失败），说明该运行时布局不符。
+- 打开后钉锤/斧/匕首拔收：每次装备查询应伴随 `CLIP ACTIVATE … match=equal`（走读预测与引擎一致）**或** `match=mismatch adopt=true`（不一致并被修正）。两种结果都算本轮成功——本轮要的是**看清**，不是一定相等。
+- 若大量 `match=not-comparable`，说明观测没抓到装备 clip（可能 Activate 未在该帧触发，或 OAR 走了别的路径），记待补证。
