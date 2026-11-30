@@ -340,6 +340,8 @@
 
 ### Fixed
 
+- Avoid repeated behavior-graph scans during save loading and inventory weapon changes.
+
 - Fix paused inventory previews treating dispelled DAC markers as present when selecting an idle.
 
 - **Compare the low three hex digits of a Smooth marker token (2026-11-25)**: the first C-WORLD deployment tested `value & 0xFFFFFF == 0x801`, but the runtime token is six digits (`mag_start on` arrives as e.g. `243801`), so every sampled row reported `start-on=false`. [world_phase_probe.cpp](src/animation/world_phase_probe.cpp) now masks `0xFFF`; the raw `markers='…'` strings were retained, so the same log could be re-read offline without a new session (`34d099e`).

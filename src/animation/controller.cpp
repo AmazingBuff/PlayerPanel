@@ -1023,16 +1023,14 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
             form = transition.form;
             unequip = transition.kind == ActionKind::e_unequip;
         }
-        // The behaviour graph's own per-type selection (v138 walk) leads the query: the engine
-        // resolves a clip by indexing its variable-bound selectors with the hand-type code, and
-        // the walk mirrors that read (docs/diagnostics/selector-walk-v138-20261129). The policy
-        // typed base and the generic bases stay as fallbacks for graphs without the selectors.
+        // The right-hand graph branch describes a right-hand weapon change. Left-only
+        // transitions still use the typed and generic policy bases.
         const RE::FormID weapon_id = unequip ? previous_hands[0] : observation.hands[0];
         const RE::TESObjectWEAP* const weapon =
             weapon_id ? RE::TESForm::LookupByID<RE::TESObjectWEAP>(weapon_id) : nullptr;
         const int weapon_type = weapon ? static_cast<int>(weapon->GetWeaponType()) : -1;
         std::vector<std::string> walked;
-        if (weapon_type >= 0 && state.graph)
+        if (form == WeaponForm::kOneHanded && weapon_type >= 0 && previous_hands[0] != observation.hands[0])
         {
             if (RE::hkbBehaviorGraph* const behavior = state.graph->characterInstance.behaviorGraph.get())
                 walked = oar::selector_equip_bases(*behavior, weapon_type, unequip);
@@ -1077,30 +1075,23 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     {
         const ActionPrototype action = retained_transition->stage.action;
         const ChoiceReason reason = retained_transition == loading.get() ? retained_transition->reason : ChoiceReason::e_refresh;
-        std::vector<std::string_view> bases = panel_transition_bases(action.form, action.kind == ActionKind::e_unequip);
+        const bool unequip = action.kind == ActionKind::e_unequip;
+        std::vector<std::string_view> bases = panel_transition_bases(action.form, unequip);
         if (action.form == WeaponForm::kOneHanded)
         {
-            // Same walk-led order as the request path, so an effect refresh cannot drift to
-            // another pack than the original resolution picked.
-            const RE::FormID weapon_id = action.kind == ActionKind::e_unequip ? previous_hands[0] : observation.hands[0];
+            const RE::FormID weapon_id = unequip ? previous_hands[0] : observation.hands[0];
             const RE::TESObjectWEAP* const weapon =
                 weapon_id ? RE::TESForm::LookupByID<RE::TESObjectWEAP>(weapon_id) : nullptr;
             const int weapon_type = weapon ? static_cast<int>(weapon->GetWeaponType()) : -1;
-            std::vector<std::string> walked;
-            if (weapon_type >= 0 && state.graph)
-            {
-                if (RE::hkbBehaviorGraph* const behavior = state.graph->characterInstance.behaviorGraph.get())
-                    walked = oar::selector_equip_bases(*behavior, weapon_type, action.kind == ActionKind::e_unequip);
-            }
-            bases.clear();
-            bases.reserve(walked.size() + 8);
-            for (std::string const& name : walked) bases.push_back(name);
-            if (const auto typed = one_handed_typed_base(weapon_type, action.kind == ActionKind::e_unequip))
+            if (const auto typed = one_handed_typed_base(weapon_type, unequip))
                 if (std::ranges::find(bases, *typed) == bases.end())
-                    bases.push_back(*typed);
-            for (std::string_view base : panel_transition_bases(action.form, action.kind == ActionKind::e_unequip))
-                if (std::ranges::find(bases, base) == bases.end())
-                    bases.push_back(base);
+                    bases.insert(bases.begin(), *typed);
+        }
+        const std::string_view resolved_base = retained_transition->stage.clip.base_name;
+        if (!resolved_base.empty())
+        {
+            std::erase(bases, resolved_base);
+            bases.insert(bases.begin(), resolved_base);
         }
         state.queue(source, bases, action,
             *retained_transition->transition_preview, reason, retained_transition->direct, false, loading.get());

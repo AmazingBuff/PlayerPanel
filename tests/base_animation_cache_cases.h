@@ -17,12 +17,16 @@ namespace tests
         names[0] = "Animations\\DynamicAnimationReplacer\\Pack\\MT_Idle.hkx";
         names[1] = "Actors\\Character\\Animations\\Female\\2hw_idle.hkx";
         names[2] = "Animations\\Female\\MT_Idle.hkx";
+        names[3] = "Actors\\Character\\Animations\\Female\\Mac_Equip.hkx";
+        names[4] = "Animations\\OpenAnimationReplacer\\Pack\\Late_Equip.hkx";
         for (std::string_view name : panel_base_animation_names())
         {
             if (oar::canonical_animation_path(name) != "animations\\2hw_idle.hkx") names.emplace_back(name);
         }
         const std::size_t standing_index = names.size();
         names.emplace_back("ANIMATIONS/MT_IDLE.HKX");
+        const std::size_t mace_index = names.size();
+        names.emplace_back("Animations\\Mac_Equip.hkx");
         std::size_t reads = 0;
         const auto read = [&](std::size_t index) -> std::string_view { ++reads; return names[index]; };
         const oar::AnimationTableIdentity identity{ &names, names.data(), names.size() };
@@ -41,8 +45,23 @@ namespace tests
         oar::QuerySession next_menu;
         const oar::BaseAnimationCache::Preparation warm = next_menu.projects().prepare(identity, read);
         const bool reused = !warm.initialized && reads == names.size() && warm.project->find(standing)->index == mt->index;
+        const std::size_t fixed_count = warm.project->requested();
+        const std::array<std::string_view, 4> graph_bases{
+            "Animations\\Late_Equip.hkx", "ANIMATIONS/MAC_EQUIP.HKX", "animations\\mac_equip.hkx", standing.front()
+        };
+        const oar::BaseAnimationCache::Preparation graph = next_menu.projects().prepare(identity, read, graph_bases);
+        const std::optional<oar::BaseAnimation> mace = graph.project->find(graph_bases);
+        const bool extended = !graph.initialized && graph.project->requested() == fixed_count + 2 &&
+            mace && mace->index == mace_index && reads == 2 * names.size();
+        const std::array<std::string_view, 3> repeated{
+            "animations/late_equip.hkx", "animations\\mac_equip.hkx", standing.front()
+        };
+        const oar::BaseAnimationCache::Preparation again = next_menu.projects().prepare(identity, read, repeated);
+        const std::optional<oar::BaseAnimation> cached_mace = again.project->find(repeated);
+        const bool graph_reused = !again.initialized && cached_mace && cached_mace->index == mace_index &&
+            again.project->requested() == fixed_count + 2 && reads == 2 * names.size();
         oar::QuerySession::invalidate_projects();
-        return resolved && reused;
+        return resolved && reused && extended && graph_reused;
     }
 
     inline bool project_replacement_and_load_reset_refresh_sparse_indices()

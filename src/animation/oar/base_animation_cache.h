@@ -6,11 +6,14 @@
 
 #include "animation/action.h"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 PLUGIN_NAMESPACE_BEGIN
 namespace oar
@@ -42,26 +45,17 @@ namespace oar
     {
     public:
         explicit BaseAnimationProject(AnimationTableIdentity identity,
-            std::span<std::string_view const> extra = {}) : m_identity(identity)
+            std::span<std::string_view const> candidates = {}) : m_identity(identity), m_fixed_count(0)
         {
-            // The graph-walk seed extension (selector_walk) is per-graph: the behaviour's own
-            // per-type clip names join the policy seeds, because an unseeded name can never
-            // resolve — the v137 lesson applied to per-graph data.
             for (std::string_view name : panel_base_animation_names())
-                append(name);
-            for (std::string_view name : extra)
-                append(name);
+            {
+                std::string key = canonical_animation_path(name);
+                if (std::ranges::find(m_entries, key, &Entry::key) == m_entries.end())
+                    m_entries.push_back({ std::move(key), {}, {} });
+            }
+            m_fixed_count = m_entries.size();
+            append_candidates(candidates);
         }
-
-    private:
-        void append(std::string_view name)
-        {
-            std::string key = canonical_animation_path(name);
-            if (std::ranges::find(m_entries, key, &Entry::key) == m_entries.end())
-                m_entries.push_back({ std::move(key), {}, {} });
-        }
-
-    public:
 
         [[nodiscard]] AnimationTableIdentity identity() const { return m_identity; }
         [[nodiscard]] std::size_t requested() const { return m_entries.size(); }
@@ -89,6 +83,57 @@ namespace oar
         template <class F>
         void resolve(F&& read)
         {
+            resolve_entries(m_entries, read);
+        }
+
+        template <class F>
+        void resolve_candidates(std::span<std::string_view const> candidates, F&& read)
+        {
+            const std::size_t first_new = append_candidates(candidates);
+            if (first_new < m_entries.size())
+                resolve_entries(std::span{ m_entries }.subspan(first_new), read);
+        }
+
+    private:
+        struct Entry
+        {
+            std::string key;
+            std::optional<BaseAnimation> exact;
+            std::optional<BaseAnimation> fallback;
+        };
+
+        std::size_t append_candidates(std::span<std::string_view const> candidates)
+        {
+            if (candidates.empty()) return m_entries.size();
+            std::vector<std::string> extra;
+            const std::span<Entry const> fixed = std::span{ m_entries }.first(m_fixed_count);
+            for (std::string_view name : candidates)
+            {
+                if (name.empty()) continue;
+                std::string key = canonical_animation_path(name);
+                if (std::ranges::find(fixed, key, &Entry::key) != fixed.end() ||
+                    std::ranges::find(extra, key) != extra.end())
+                    continue;
+                extra.push_back(std::move(key));
+                if (extra.size() == Max_Dynamic_Bases) break;
+            }
+            const std::size_t missing = static_cast<std::size_t>(std::ranges::count_if(extra, [&](std::string const& key)
+            {
+                return std::ranges::find(m_entries, key, &Entry::key) == m_entries.end();
+            }));
+            if (m_entries.size() - m_fixed_count + missing > Max_Dynamic_Bases)
+                m_entries.resize(m_fixed_count);
+
+            const std::size_t first_new = m_entries.size();
+            for (std::string& key : extra)
+                if (std::ranges::find(m_entries, key, &Entry::key) == m_entries.end())
+                    m_entries.push_back({ std::move(key), {}, {} });
+            return first_new;
+        }
+
+        template <class F>
+        void resolve_entries(std::span<Entry> entries, F& read)
+        {
             for (std::size_t index = 0; index < m_identity.count; ++index)
             {
                 const std::string_view name = read(index);
@@ -101,8 +146,8 @@ namespace oar
                 }
                 std::string_view path(storage.data(), name.size());
                 if (path.contains("openanimationreplacer") || path.contains("dynamicanimationreplacer")) continue;
-                const auto exact = std::ranges::find(m_entries, path, &Entry::key);
-                if (exact != m_entries.end() && !exact->exact)
+                const auto exact = std::ranges::find(entries, path, &Entry::key);
+                if (exact != entries.end() && !exact->exact)
                 {
                     exact->exact = BaseAnimation{ static_cast<std::uint16_t>(index), std::string(name) };
                     exact->fallback.reset();
@@ -118,7 +163,7 @@ namespace oar
                         path = { storage.data(), path.size() - (end - begin) };
                     }
                 }
-                for (Entry& entry : m_entries)
+                for (Entry& entry : entries)
                 {
                     if (entry.exact || entry.fallback) continue;
                     if (path == entry.key || (path.size() > entry.key.size() && path.ends_with(entry.key) &&
@@ -128,14 +173,9 @@ namespace oar
             }
         }
 
-    private:
-        struct Entry
-        {
-            std::string key;
-            std::optional<BaseAnimation> exact;
-            std::optional<BaseAnimation> fallback;
-        };
+        static constexpr std::size_t Max_Dynamic_Bases = 64;
         AnimationTableIdentity m_identity;
+        std::size_t m_fixed_count;
         std::vector<Entry> m_entries;
     };
 
@@ -148,22 +188,23 @@ namespace oar
             bool initialized;
         };
 
-        template <class F, class E>
-        [[nodiscard]] Preparation prepare(AnimationTableIdentity identity, F&& read, E&& extra_names)
+        template <class F>
+        [[nodiscard]] Preparation prepare(AnimationTableIdentity identity, F&& read,
+            std::span<std::string_view const> candidates = {})
         {
             const auto found = std::ranges::find(m_projects, identity, &BaseAnimationProject::identity);
-            if (found != m_projects.end()) return { &*found, false };
+            if (found != m_projects.end())
+            {
+                found->resolve_candidates(candidates, read);
+                return { &*found, false };
+            }
             std::erase_if(m_projects, [&](BaseAnimationProject const& project)
             {
                 return project.identity().owner == identity.owner || project.identity().data == identity.data;
             });
             if (m_projects.size() == Max_Projects) m_projects.erase(m_projects.begin());
-            // The walk seeds are only needed for a fresh project; the callback keeps cached
-            // queries from re-collecting them.
-            const std::vector<std::string> extra = extra_names();
-            std::vector<std::string_view> extra_views(extra.begin(), extra.end());
-            BaseAnimationProject& project = m_projects.emplace_back(identity, extra_views);
-            project.resolve(std::forward<F>(read));
+            BaseAnimationProject& project = m_projects.emplace_back(identity, candidates);
+            project.resolve(read);
             return { &project, true };
         }
 

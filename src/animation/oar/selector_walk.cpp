@@ -2,51 +2,79 @@
 // Created by AmazingBuff on 2026/11/29.
 //
 #include "animation/oar/selector_walk.h"
+
+#include "animation/oar/base_animation_cache.h"
+#include "animation/settings.h"
 #include "base/def.h"
 
-#include "RE/B/BShkbAnimationGraph.h"
 #include "RE/H/hkbBehaviorGraph.h"
 #include "RE/H/hkbBehaviorGraphData.h"
 #include "RE/H/hkbClipGenerator.h"
-#include "RE/H/hkbNode.h"
 #include "RE/H/hkbNodeInfo.h"
-#include "RE/H/hkbVariableBindingSet.h"
+#include "RE/T/TESObjectWEAP.h"
 
+#include <Windows.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstring>
+#include <deque>
+#include <functional>
 #include <limits>
+#include <optional>
+#include <span>
+#include <unordered_set>
 
 PLUGIN_NAMESPACE_BEGIN
 namespace oar
 {
     namespace
     {
-        // Audited layouts (docs/diagnostics/g5-transition-probe-v5-20261119/hkx/stateinfo_layout_audit.md).
-        constexpr std::size_t Bindable_Binding_Set_Offset = 0x10;   // hkbBindable::variableBindingSet
-        constexpr std::size_t Node_Name_Offset = 0x38;              // hkbNode::name (the author path)
-        constexpr std::size_t StateMachine_States_Offset = 0x90;    // hkArray<StateInfo*>
+        // StateInfo/ManualSelector layouts are audited in docs/diagnostics. Blender and
+        // ModifierGenerator edges use the layouts already read by transition_probe.cpp.
+        constexpr std::size_t StateMachine_States_Offset = 0x90;
         constexpr std::size_t StateInfo_Generator_Offset = 0x58;
-        constexpr std::size_t StateInfo_State_Id_Offset = 0x68;
-        constexpr std::size_t Selector_Generators_Offset = 0x48;    // ManualSelector + Blender arrays
-        constexpr std::size_t Clip_Animation_Name_Offset = 0x48;    // hkbClipGenerator::animationName
-        constexpr std::size_t Modifier_Generator_Child_Offset = 0x50;  // hkbModifierGenerator::childGenerator (modifier at 0x48)
-        constexpr std::size_t Binding_Set_Bindings_Offset = 0x10;   // hkbVariableBindingSet::bindings
-        constexpr std::size_t Binding_Variable_Index_Offset = 0x1C;
-        constexpr std::size_t Binding_Mode_Offset = 0x21;           // kSet = 1: variable -> member
+        constexpr std::size_t StateInfo_Name_Offset = 0x60;
+        constexpr std::size_t StateInfo_Id_Offset = 0x68;
+        constexpr std::size_t ManualSelector_Generators_Offset = 0x48;
+        constexpr std::size_t Blender_Children_Offset = 0x60;
+        constexpr std::size_t Blender_Child_Generator_Offset = 0x30;
+        constexpr std::size_t Modifier_Child_Offset = 0x50;
 
-        constexpr std::size_t Max_Depth = 24;
-        // 0_master carries thousands of nodes (the offline dump enumerated 1277 state machines
-        // alone); the budget must cover the whole template tree or the equip subtree is cut off.
-        constexpr std::size_t Max_Nodes = 262144;
-        constexpr std::size_t Max_Selectors = 256;
-        // hkx strings live in a packed blob; one window probe per string keeps the walk off the
-        // per-character VirtualQuery cost that froze the load.
-        constexpr std::size_t String_Probe_Bytes = 256;
+        constexpr std::size_t Max_Active_Nodes = 16384;
+        constexpr std::size_t Max_Graph_Nodes = 8192;
+        constexpr std::size_t Max_Graph_Edges = 32768;
+        constexpr std::size_t Max_Generator_Children = 512;
+        constexpr std::size_t Max_Depth = 32;
+        constexpr std::size_t Max_Selectors_Per_Role = 8;
+        constexpr std::size_t Max_Collection_Nodes = 512;
+        constexpr std::size_t Max_Candidates = 16;
+        constexpr std::size_t Clip_Name_Bytes = 256;
+        constexpr std::size_t Weapon_Type_Count = RE::WEAPON_TYPE::kTotal;
+
+        enum class GeneratorKind : std::uint8_t
+        {
+            e_state_machine, e_manual_selector, e_blender, e_modifier, e_clip, e_leaf
+        };
+
+        enum class SelectorRole : std::uint8_t
+        {
+            e_force_equip, e_standing_equip, e_locomotion_equip, e_unequip, e_none
+        };
+
+        template <class T>
+        T read_at(void const* object, std::size_t offset)
+        {
+            T value;
+            std::memcpy(&value, static_cast<unsigned char const*>(object) + offset, sizeof(T));
+            return value;
+        }
 
         bool readable(void const* object, std::size_t size)
         {
-            if (!object || size > 16 * 1024 * 1024) return false;
             std::uintptr_t cursor = reinterpret_cast<std::uintptr_t>(object);
-            if (cursor > std::numeric_limits<std::uintptr_t>::max() - size) return false;
+            if (!cursor || cursor > std::numeric_limits<std::uintptr_t>::max() - size) return false;
             const std::uintptr_t end = cursor + size;
             while (cursor < end)
             {
@@ -54,463 +82,339 @@ namespace oar
                 if (!VirtualQuery(reinterpret_cast<void const*>(cursor), &info, sizeof(info)) ||
                     info.State != MEM_COMMIT || (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0)
                     return false;
-                const std::uintptr_t next = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
-                cursor = next < end ? next : end;
+                cursor = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
             }
             return true;
         }
 
-        template <class T>
-        T read_at(void const* object, std::size_t offset)
+        [[nodiscard]] GeneratorKind generator_kind(void const* node)
         {
-            T value;
-            std::memcpy(&value, static_cast<const unsigned char*>(object) + offset, sizeof(T));
-            return value;
+            static const std::array<std::uintptr_t, 5> s_vtables{
+                RE::VTABLE_hkbStateMachine[0].address(), RE::VTABLE_hkbManualSelectorGenerator[0].address(),
+                RE::VTABLE_hkbBlenderGenerator[0].address(), RE::VTABLE_hkbModifierGenerator[0].address(),
+                RE::VTABLE_hkbClipGenerator[0].address()
+            };
+            const std::uintptr_t vtable = read_at<std::uintptr_t>(node, 0);
+            return static_cast<GeneratorKind>(std::ranges::find(s_vtables, vtable) - s_vtables.begin());
         }
 
-        struct ArrayView
+        [[nodiscard]] std::string_view havok_name(RE::hkStringPtr const& name)
         {
-            void const* data = nullptr;
-            std::int32_t size = 0;
+            char const* const text = name.c_str();
+            return text ? std::string_view(text) : std::string_view{};
+        }
+
+        [[nodiscard]] std::string_view node_name(void const* node)
+        {
+            return havok_name(static_cast<RE::hkbNode const*>(node)->name);
+        }
+
+        struct GeneratorChild
+        {
+            void const* node;
+            void const* state_info;
+            std::size_t index;
         };
 
-        // CommonLib hkArray: data pointer, size, capacityAndFlags. Audited offsets — a null
-        // check suffices; probing every array read made the load-time walk hang on the
-        // per-call VirtualQuery cost.
-        [[nodiscard]] bool read_array(void const* node, std::size_t offset, ArrayView& out)
+        template <class Visit>
+        void visit_children(void const* node, GeneratorKind kind, Visit&& visit)
         {
-            if (!node) return false;
-            const void* data = read_at<void const*>(node, offset);
-            const std::int32_t size = read_at<std::int32_t>(node, offset + 0x08);
-            if (size < 0 || size > Max_Nodes || !data) return false;
-            out = { data, size };
-            return true;
+            if (kind == GeneratorKind::e_modifier)
+            {
+                void const* const child = read_at<void const*>(node, Modifier_Child_Offset);
+                if (readable(child, sizeof(RE::hkbNode)) && generator_kind(child) != GeneratorKind::e_leaf)
+                    visit(GeneratorChild{ child, nullptr, 0 });
+                return;
+            }
+
+            std::size_t offset;
+            switch (kind)
+            {
+            case GeneratorKind::e_state_machine:   offset = StateMachine_States_Offset; break;
+            case GeneratorKind::e_manual_selector: offset = ManualSelector_Generators_Offset; break;
+            case GeneratorKind::e_blender:         offset = Blender_Children_Offset; break;
+            default: return;
+            }
+            void const* const* const entries = read_at<void const* const*>(node, offset);
+            const std::int32_t count = read_at<std::int32_t>(node, offset + sizeof(entries));
+            if (!entries || count <= 0 || static_cast<std::size_t>(count) > Max_Generator_Children) return;
+
+            for (std::size_t index = 0; index < static_cast<std::size_t>(count); ++index)
+            {
+                void const* const entry = entries[index];
+                if (!entry) continue;
+                GeneratorChild child{ entry, nullptr, index };
+                if (kind == GeneratorKind::e_state_machine)
+                {
+                    child.node = read_at<void const*>(entry, StateInfo_Generator_Offset);
+                    child.state_info = entry;
+                }
+                else if (kind == GeneratorKind::e_blender)
+                    child.node = read_at<void const*>(entry, Blender_Child_Generator_Offset);
+                if (child.node && !visit(child)) return;
+            }
         }
 
-        [[nodiscard]] std::string read_hk_string(void const* object, std::size_t offset)
+        [[nodiscard]] SelectorRole selector_role(std::string_view name)
         {
-            if (!readable(object, offset + 8)) return {};
-            char const* text = read_at<char const*>(object, offset);
-            if (!text || !readable(text, String_Probe_Bytes)) return {};
-            // One window probe per string — probing per character hung the load-time walk.
-            std::string result;
-            for (std::size_t i = 0; i < String_Probe_Bytes - 1 && text[i] != '\0'; ++i)
-                result.push_back(text[i]);
-            return result;
+            if (name == "WeapRightReplaceDefault_ForceEquipState") return SelectorRole::e_force_equip;
+            if (name == "Weap_EquipDefaultState") return SelectorRole::e_standing_equip;
+            if (name == "WeapForceEquip_Locomotion3rdP") return SelectorRole::e_locomotion_equip;
+            if (name == "WeapDefault_Unequip") return SelectorRole::e_unequip;
+            return SelectorRole::e_none;
         }
 
-        // Callers pass pointers reached through audited structures (graph root, states, selector
-        // arrays, probed modifier children) - the vtable read is plain, no VirtualQuery: a probe
-        // per visited node hung the load-time walk at millions of syscalls.
-        [[nodiscard]] bool vtable_is(void const* node, REL::VariantID const& id)
+        [[nodiscard]] bool equipment_route(std::string_view name)
         {
-            if (!node) return false;
-            void const* vftable = read_at<void const*>(node, 0);
-            return vftable != nullptr && reinterpret_cast<std::uintptr_t>(vftable) == id.address();
+            return selector_role(name) != SelectorRole::e_none ||
+                name == "RootModifierGenerator" || name == "RootBoneSwitch_MSG" ||
+                name == "DualWieldShieldBoneRootMSG" || name == "1st3rdPerson_MSG" ||
+                name == "RootBehaviorGraph" || name == "Default_State" ||
+                name == "Weap_Equip_State" || name == "Weap_Unequip_State" ||
+                name == "Weap_UnequipRoot" || name == "WeapEquip_StandingState" ||
+                name == "WeapEquip" || name == "WeapEquipRoot";
         }
 
-        [[nodiscard]] bool is_state_machine(void const* node)
+        [[nodiscard]] std::int32_t right_hand_type_variable(RE::hkbBehaviorGraphData const& data)
         {
-            return vtable_is(node, RE::VTABLE_hkbStateMachine[0]);
+            if (!data.stringData || !data.stringData->variableNames.data()) return -1;
+            const RE::hkArray<RE::hkStringPtr>& names = data.stringData->variableNames;
+            for (std::int32_t index = 0; index < names.size(); ++index)
+                if (havok_name(names[index]) == "iRightHandType") return index;
+            return -1;
         }
 
-        [[nodiscard]] bool is_manual_selector(void const* node)
+        [[nodiscard]] bool binds_right_hand_type(void const* node, GeneratorKind kind, std::int32_t variable)
         {
-            return vtable_is(node, RE::VTABLE_hkbManualSelectorGenerator[0]);
+            if (kind != GeneratorKind::e_state_machine && kind != GeneratorKind::e_manual_selector) return false;
+            RE::hkbVariableBindingSet const* const set = static_cast<RE::hkbNode const*>(node)->variableBindingSet.get();
+            if (!set || !set->bindings.data() || set->bindings.size() <= 0) return false;
+            for (const RE::hkbVariableBindingSet::Binding& binding : set->bindings)
+                if (binding.variableIndex == variable && binding.bindingMode == RE::hkbVariableBindingSet::BindingMode::kGet)
+                    return true;
+            return false;
         }
 
-        [[nodiscard]] bool is_blender(void const* node)
+        struct GraphIdentity
         {
-            return vtable_is(node, RE::VTABLE_hkbBlenderGenerator[0]);
-        }
-
-        // Root-level safety wrappers: the main graph's states chain through modifier generators
-        // (RootModifierGenerator & co.) before reaching the routing selectors.
-        [[nodiscard]] bool is_modifier_generator(void const* node)
-        {
-            return vtable_is(node, RE::VTABLE_hkbModifierGenerator[0]);
-        }
-
-        [[nodiscard]] bool is_clip(void const* node)
-        {
-            return vtable_is(node, RE::VTABLE_hkbClipGenerator[0]);
-        }
-
-        [[nodiscard]] std::string lower_ascii(std::string_view text)
-        {
-            std::string result;
-            result.reserve(text.size());
-            for (char character : text)
-                result.push_back(static_cast<char>(character >= 'A' && character <= 'Z' ? character - 'A' + 'a' : character));
-            return result;
-        }
-
-        [[nodiscard]] bool hand_variable(std::string const& lower_name)
-        {
-            return lower_name.find("handtype") != std::string::npos ||
-                   lower_name.find("handequipped") != std::string::npos;
-        }
-
-        // Bounded per-node trace: the runtime tree must match the author dump (state machines ->
-        // states -> manual selectors / blenders -> clips); when the census diverges, the names
-        // and raw vtables show exactly where the walk leaves the author structure.
-        constexpr std::size_t Trace_Nodes = 24;
-        thread_local std::size_t trace_budget = Trace_Nodes;
-
-        void trace_node(void const* node, std::size_t depth)
-        {
-            if (trace_budget == 0) return;
-            --trace_budget;
-            std::string tag = "other";
-            if (is_clip(node)) tag = "clip";
-            else if (is_state_machine(node)) tag = "sm";
-            else if (is_manual_selector(node)) tag = "msg";
-            else if (is_blender(node)) tag = "blend";
-            else if (is_modifier_generator(node)) tag = "modgen";
-            void const* vftable = node ? read_at<void const*>(node, 0) : nullptr;
-            logger::info("SELECTOR WALK trace depth={} tag={} name='{}' vftable={:#x}",
-                depth, tag, read_hk_string(node, Node_Name_Offset),
-                reinterpret_cast<std::uintptr_t>(vftable));
-        }
+            RE::hkbBehaviorGraph const* behavior;
+            RE::hkbBehaviorGraphData const* data;
+            RE::hkbGenerator const* root;
+            bool operator==(GraphIdentity const&) const = default;
+        };
 
         struct Selector
         {
-            void const* node = nullptr;
-            std::int32_t var_index = -1;
-            std::string var_name;
-            bool state_machine = false;
-            std::string node_name;
+            void const* node;
+            std::size_t graph_index;
+            std::int32_t variable;
+            SelectorRole role;
         };
 
         struct Inventory
         {
-            const void* behavior = nullptr;
-            const void* data = nullptr;
-            std::vector<void const*> subgraphs;
-            std::vector<Selector> right_hand;
-            std::vector<Selector> left_hand;
-            std::vector<std::string> seeds;
+            std::vector<GraphIdentity> graphs;
+            std::vector<Selector> selectors;
+            std::array<std::optional<std::vector<std::string>>, Weapon_Type_Count * 2> queries;
         };
 
-        void collect_clips(void const* generator, std::size_t depth, std::size_t& budget,
-            std::vector<std::string>& out)
+        [[nodiscard]] std::vector<Inventory>& inventory_cache()
         {
-            if (generator == nullptr || depth >= Max_Depth || budget == 0) return;
-            --budget;
-            if (is_clip(generator))
-            {
-                std::string name = read_hk_string(generator, Clip_Animation_Name_Offset);
-                if (!name.empty()) out.push_back(std::move(name));
-                return;
-            }
-            if (is_modifier_generator(generator))
-            {
-                collect_clips(read_at<void const*>(generator, Modifier_Generator_Child_Offset), depth + 1, budget, out);
-                return;
-            }
-            ArrayView children;
-            if (is_state_machine(generator))
-            {
-                if (read_array(generator, StateMachine_States_Offset, children))
-                {
-                    auto const* entries = static_cast<void const* const*>(children.data);
-                    for (std::int32_t i = 0; i < children.size; ++i)
-                    {
-                        // StateInfo* element: the generator reference sits at +0x58.
-                        void const* state = entries[i];
-                        if (!state) continue;
-                        collect_clips(read_at<void const*>(state, StateInfo_Generator_Offset), depth + 1, budget, out);
-                    }
-                }
-                return;
-            }
-            if (is_manual_selector(generator) || is_blender(generator))
-            {
-                if (read_array(generator, Selector_Generators_Offset, children))
-                {
-                    auto const* entries = static_cast<void const* const*>(children.data);
-                    for (std::int32_t i = 0; i < children.size; ++i)
-                        collect_clips(entries[i], depth + 1, budget, out);
-                }
-            }
+            static std::vector<Inventory> s_cache;
+            return s_cache;
         }
 
-        [[nodiscard]] std::string variable_name(RE::hkbBehaviorGraph const& behavior, std::int32_t index)
+        [[nodiscard]] std::vector<GraphIdentity> graph_identities(RE::hkbBehaviorGraph const& behavior)
         {
-            RE::hkbBehaviorGraphData const* const data = behavior.data.get();
-            if (!data || !data->stringData || index < 0) return {};
-            auto const& names = data->stringData->variableNames;
-            if (index >= names.size() || !names.data()) return {};
-            char const* text = names.data()[index].c_str();
-            return text ? std::string(text) : std::string{};
-        }
-
-        // A selector is a node whose variable binding set writes a hand-type/equipped variable
-        // into startStateID (state machine) or selectedGeneratorIndex (manual selector). The
-        // bound variable's name is the authoritative filter — structural variables (i1stPerson,
-        // iIsInSneak, iDynamicGripMode ...) never match and stay out of the inventory. The
-        // binding direction and member offset are deliberately not filtered: the dump shows
-        // these bindings carry kGet (variable -> member), and the runtime Binding layout's
-        // memberOffset semantics are not audited.
-        [[nodiscard]] std::int32_t bound_hand_variable(RE::hkbVariableBindingSet const& set,
-            RE::hkbBehaviorGraph const& behavior)
-        {
-            if (set.bindings.size() <= 0 || !set.bindings.data()) return -1;
-            auto const* bindings = set.bindings.data();
-            for (std::int32_t i = 0; i < set.bindings.size(); ++i)
+            std::vector<GraphIdentity> graphs{ { &behavior, behavior.data.get(), behavior.rootGenerator.get() } };
+            RE::NodeList const* const active = behavior.activeNodes;
+            if (!active || !active->data() || active->size() <= 0) return graphs;
+            std::unordered_set<RE::hkbBehaviorGraph const*> seen;
+            std::vector<RE::hkbBehaviorGraph const*> linked;
+            const std::size_t count = std::min(Max_Active_Nodes, static_cast<std::size_t>(active->size()));
+            for (std::size_t index = 0; index < count; ++index)
             {
-                RE::hkbVariableBindingSet::Binding const& binding = bindings[i];
-                if (binding.variableIndex < 0) continue;
-                const std::string name = lower_ascii(variable_name(behavior, binding.variableIndex));
-                if (hand_variable(name)) return binding.variableIndex;
+                RE::hkbBehaviorGraph const* const owner = active->data()[index].behavior;
+                if (owner && owner != &behavior && seen.insert(owner).second) linked.push_back(owner);
             }
-            return -1;
-        }
-
-        struct WalkStats
-        {
-            std::size_t visited = 0;
-            std::size_t state_machines = 0;
-            std::size_t manual_selectors = 0;
-            std::size_t blenders = 0;
-            std::size_t clips = 0;
-            std::size_t modifier_generators = 0;
-            std::size_t others = 0;
-        };
-
-        void walk_node(void const* node, std::size_t depth, RE::hkbBehaviorGraph& behavior,
-            std::size_t& budget, Inventory& out, WalkStats& stats)
-        {
-            if (node == nullptr || depth >= Max_Depth || budget == 0 ||
-                out.right_hand.size() + out.left_hand.size() >= Max_Selectors)
-                return;
-            --budget;
-            ++stats.visited;
-            trace_node(node, depth);
-            if (is_clip(node))
-            {
-                ++stats.clips;
-                return;
-            }
-            const bool state_machine = is_state_machine(node);
-            const bool manual = is_manual_selector(node);
-            const bool blender = !state_machine && !manual && is_blender(node);
-            const bool modifier = !state_machine && !manual && !blender && is_modifier_generator(node);
-            if (state_machine) ++stats.state_machines;
-            else if (manual) ++stats.manual_selectors;
-            else if (blender) ++stats.blenders;
-            else if (modifier) ++stats.modifier_generators;
-            else ++stats.others;
-            if (state_machine || manual)
-            {
-                RE::hkbVariableBindingSet const* const set =
-                    read_at<RE::hkbVariableBindingSet const*>(node, Bindable_Binding_Set_Offset);
-                if (set && set->bindings.size() > 0 && set->bindings.data())
-                {
-                    const std::int32_t variable = bound_hand_variable(*set, behavior);
-                    if (variable >= 0)
-                    {
-                        Selector selector{ node, variable, variable_name(behavior, variable), state_machine,
-                            read_hk_string(node, Node_Name_Offset) };
-                        (lower_ascii(selector.var_name).find("righthand") != std::string::npos
-                                ? out.right_hand
-                                : out.left_hand)
-                            .push_back(std::move(selector));
-                    }
-                }
-            }
-            ArrayView children;
-            if (modifier)
-            {
-                // The unaudited childGenerator offset is the one pointer the walk dereferences
-                // without an audited structure behind it - probe it once, here.
-                void const* child = read_at<void const*>(node, Modifier_Generator_Child_Offset);
-                if (!child || !readable(child, 8)) return;
-                // Discovery only: the seed clips for a modifier-wrapped selector are collected
-                // from the selector node itself.
-                walk_node(child, depth + 1, behavior, budget, out, stats);
-                return;
-            }
-            if (state_machine && read_array(node, StateMachine_States_Offset, children))
-            {
-                auto const* entries = static_cast<void const* const*>(children.data);
-                for (std::int32_t i = 0; i < children.size; ++i)
-                {
-                    void const* state = entries[i];
-                    if (!state) continue;
-                    walk_node(read_at<void const*>(state, StateInfo_Generator_Offset), depth + 1, behavior, budget, out, stats);
-                }
-            }
-            else if ((manual || blender) && read_array(node, Selector_Generators_Offset, children))
-            {
-                auto const* entries = static_cast<void const* const*>(children.data);
-                for (std::int32_t i = 0; i < children.size; ++i)
-                    walk_node(entries[i], depth + 1, behavior, budget, out, stats);
-            }
-        }
-
-        // Linked behaviours: the equip subtree lives in its own graph (behaviors\weapequip.hkx),
-        // reached through hkbBehaviorReferenceGenerator nodes the walker cannot recurse into.
-        // The main graph's active-node table keeps one record per constructed node across the
-        // character's linked behaviours (hkbNodeInfo: owning graph +0x60, template +0x50,
-        // clone +0x58), and the loaded sub-behaviour graph objects themselves appear as records
-        // (the G-series census observed WeapEquip.hkb as a record) — so both routes yield the
-        // sub-behaviour graph instances whose template trees the walker then walks like the
-        // main one. Fresh loads before the first equip may not have constructed them yet; the
-        // walk then returns an empty list and the policy bases cover until they exist.
-        [[nodiscard]] std::vector<RE::hkbBehaviorGraph*> linked_behaviour_graphs(RE::hkbBehaviorGraph& behavior)
-        {
-            // Pure scan: every record's owning-graph field is an audited offset, no probing -
-            // this runs on every inventory call and probed vtables hung the load.
-            std::vector<RE::hkbBehaviorGraph*> graphs;
-            if (!behavior.activeNodes) return graphs;
-            ArrayView records;
-            if (!read_array(behavior.activeNodes, 0, records)) return graphs;
-            auto const* infos = static_cast<RE::hkbNodeInfo const*>(records.data);
-            for (std::int32_t i = 0; i < records.size; ++i)
-            {
-                RE::hkbBehaviorGraph* const owner = infos[i].behavior;
-                if (owner == nullptr || owner == &behavior) continue;
-                bool known = false;
-                for (auto const* known_graph : graphs)
-                    known = known || known_graph == owner;
-                if (!known) graphs.push_back(owner);
-            }
+            std::ranges::sort(linked, std::less<RE::hkbBehaviorGraph const*>{});
+            for (RE::hkbBehaviorGraph const* graph : linked)
+                graphs.push_back({ graph, graph->data.get(), graph->rootGenerator.get() });
             return graphs;
         }
 
-        [[nodiscard]] Inventory const& inventory(RE::hkbBehaviorGraph& behavior)
+        [[nodiscard]] bool is_linked_equipment_graph(GraphIdentity const& graph)
         {
-            static std::vector<Inventory> cache;
-            RE::hkbBehaviorGraphData const* const data = behavior.data.get();
-            if (!data) { static const Inventory empty; return empty; }
-            const std::vector<RE::hkbBehaviorGraph*> linked = linked_behaviour_graphs(behavior);
-            for (Inventory const& cached : cache)
-            {
-                if (cached.behavior != &behavior || cached.data != data) continue;
-                if (cached.subgraphs.size() != linked.size()) continue;
-                bool same = true;
-                for (std::size_t i = 0; i < linked.size() && same; ++i)
-                    same = cached.subgraphs[i] == linked[i];
-                if (same) return cached;
-            }
+            const std::string_view name = havok_name(graph.behavior->name);
+            const std::string_view root_name = graph.root ? node_name(graph.root) : std::string_view{};
+            return name == "WeapEquip.hkb" || root_name == "WeapEquip" || root_name == "WeapEquipRoot";
+        }
 
-            Inventory out;
-            out.behavior = &behavior;
-            out.data = data;
-            std::size_t visited_total = 0;
-            std::size_t seeds_before_graph = 0;
-            const auto walk_one = [&](RE::hkbBehaviorGraph& graph)
+        void find_selectors(GraphIdentity const& graph, std::size_t graph_index, std::vector<Selector>& selectors)
+        {
+            if (!graph.root || !graph.data) return;
+            const std::int32_t variable = right_hand_type_variable(*graph.data);
+            if (variable < 0) return;
+
+            struct Step
             {
-                for (void const* const walked : out.subgraphs)
-                    if (walked == &graph) return;
-                out.subgraphs.push_back(&graph);
-                WalkStats stats;
-                std::size_t budget = Max_Nodes;
-                trace_budget = Trace_Nodes;
-                walk_node(graph.rootGenerator.get(), 0, graph, budget, out, stats);
-                for (std::size_t i = seeds_before_graph; i < out.right_hand.size(); ++i)
-                    collect_clips(out.right_hand[i].node, 0, budget, out.seeds);
-                for (std::size_t i = seeds_before_graph; i < out.left_hand.size(); ++i)
-                    collect_clips(out.left_hand[i].node, 0, budget, out.seeds);
-                seeds_before_graph = out.seeds.size();
-                visited_total += stats.visited;
-                logger::info(
-                    "SELECTOR WALK graph={} visited={} sm={} msg={} blend={} modgen={} clip={} other={} budget-left={}",
-                    static_cast<void const*>(&graph), stats.visited, stats.state_machines,
-                    stats.manual_selectors, stats.blenders, stats.modifier_generators, stats.clips, stats.others, budget);
+                void const* node;
+                std::string_view name;
+                std::string_view state_name;
+                std::size_t depth;
             };
-            walk_one(behavior);
-            for (RE::hkbBehaviorGraph* graph : linked) walk_one(*graph);
-            std::string selector_trace;
-            for (Selector const& selector : out.right_hand)
-                selector_trace += " R[" + selector.var_name + "@" +
-                    (selector.node_name.empty() ? "?" : selector.node_name.substr(0, 72)) + "]";
-            for (Selector const& selector : out.left_hand)
-                selector_trace += " L[" + selector.var_name + "@" +
-                    (selector.node_name.empty() ? "?" : selector.node_name.substr(0, 72)) + "]";
-            logger::info(
-                "SELECTOR WALK build graph={} graphs={} visited={} selectors={} right={} left={} seeds={}",
-                static_cast<void const*>(&behavior), out.subgraphs.size(), visited_total,
-                out.right_hand.size() + out.left_hand.size(), out.right_hand.size(), out.left_hand.size(),
-                out.seeds.size());
-            if (!selector_trace.empty())
-                logger::info("SELECTOR WALK selectors:{}", selector_trace);
-            if (cache.size() >= 4) cache.erase(cache.begin());
-            cache.push_back(std::move(out));
-            return cache.back();
-        }
 
-        void append_unique(std::vector<std::string>& out, std::string&& name)
-        {
-            if (name.empty()) return;
-            for (std::string const& existing : out)
-                if (existing == name) return;
-            out.push_back(std::move(name));
-        }
-
-        void collect_under(void const* node, bool state_machine, int weapon_type,
-            std::size_t& budget, std::vector<std::string>& out)
-        {
-            // The engine-selected candidate: the state machine state whose id equals the type
-            // code, or the manual selector array element at that index; every clip beneath it
-            // is a variant of the same typed clip and joins the ordered list.
-            if (weapon_type < 0) return;
-            if (state_machine)
+            std::unordered_set<void const*> seen{ graph.root };
+            std::deque<Step> pending{ { graph.root, node_name(graph.root), {}, 0 } };
+            std::array<std::size_t, static_cast<std::size_t>(SelectorRole::e_none)> selector_counts{};
+            std::size_t edges_left = Max_Graph_Edges;
+            while (!pending.empty())
             {
-                ArrayView states;
-                if (!read_array(node, StateMachine_States_Offset, states)) return;
-                auto const* entries = static_cast<std::int32_t const* const*>(states.data);
-                for (std::int32_t i = 0; i < states.size; ++i)
+                const Step step = pending.front();
+                pending.pop_front();
+                const GeneratorKind kind = generator_kind(step.node);
+                SelectorRole role = selector_role(step.name);
+                if (role == SelectorRole::e_none) role = selector_role(step.state_name);
+                if (role != SelectorRole::e_none && binds_right_hand_type(step.node, kind, variable))
                 {
-                    void const* const* slot = reinterpret_cast<void const* const*>(entries + i * 2);
-                    void const* state = *slot;
-                    if (!state) continue;
-                    if (read_at<std::int32_t>(state, StateInfo_State_Id_Offset) != weapon_type) continue;
-                    collect_clips(read_at<void const*>(state, StateInfo_Generator_Offset), 0, budget, out);
-                    return;
+                    std::size_t& count = selector_counts[static_cast<std::size_t>(role)];
+                    if (count < Max_Selectors_Per_Role)
+                    {
+                        selectors.push_back({ step.node, graph_index, variable, role });
+                        ++count;
+                    }
                 }
+                if (step.depth + 1 == Max_Depth || seen.size() == Max_Graph_Nodes || edges_left == 0) continue;
+                visit_children(step.node, kind, [&](GeneratorChild const& child)
+                {
+                    --edges_left;
+                    if (seen.insert(child.node).second)
+                    {
+                        const std::string_view state_name = child.state_info ? havok_name(
+                            *reinterpret_cast<RE::hkStringPtr const*>(
+                                static_cast<unsigned char const*>(child.state_info) + StateInfo_Name_Offset)) : std::string_view{};
+                        const std::string_view name = node_name(child.node);
+                        const Step next{ child.node, name, state_name, step.depth + 1 };
+                        if (equipment_route(state_name) || equipment_route(name)) pending.push_front(next);
+                        else pending.push_back(next);
+                    }
+                    return seen.size() < Max_Graph_Nodes && edges_left > 0;
+                });
+            }
+            if (animation::detailed_animation_trace())
+            {
+                std::size_t found = 0;
+                for (std::size_t count : selector_counts) found += count;
+                logger::info("SELECTOR WALK graph={} visited={} edges={} selectors={}",
+                    static_cast<void const*>(graph.behavior), seen.size(), Max_Graph_Edges - edges_left, found);
+            }
+        }
+
+        [[nodiscard]] Inventory& inventory(RE::hkbBehaviorGraph const& behavior)
+        {
+            std::vector<GraphIdentity> graphs = graph_identities(behavior);
+            std::vector<Inventory>& cache = inventory_cache();
+            for (Inventory& cached : cache)
+                if (cached.graphs == graphs) return cached;
+
+            const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+            Inventory result{ std::move(graphs), {}, {} };
+            for (std::size_t index = 1; index < result.graphs.size(); ++index)
+                if (is_linked_equipment_graph(result.graphs[index]))
+                    find_selectors(result.graphs[index], index, result.selectors);
+            find_selectors(result.graphs.front(), 0, result.selectors);
+            std::ranges::stable_sort(result.selectors, {}, &Selector::role);
+
+            if (animation::detailed_animation_trace())
+                logger::info("SELECTOR WALK build graph={} graphs={} selectors={} elapsed_ms={:.3f}",
+                    static_cast<void const*>(&behavior), result.graphs.size(), result.selectors.size(),
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+            std::erase_if(cache, [&](Inventory const& existing) { return existing.graphs.front().behavior == &behavior; });
+            if (cache.size() == 4) cache.erase(cache.begin());
+            return cache.emplace_back(std::move(result));
+        }
+
+        struct ClipQuery
+        {
+            int weapon_type;
+            bool unequip;
+            std::vector<std::string> names;
+            std::vector<std::string> keys;
+        };
+
+        void append_clip(RE::hkbClipGenerator const& clip, ClipQuery& query)
+        {
+            char const* const text = clip.animationName.c_str();
+            if (!readable(text, Clip_Name_Bytes)) return;
+            char const* const end = static_cast<char const*>(std::memchr(text, '\0', Clip_Name_Bytes));
+            if (!end || end == text) return;
+            const std::string_view name(text, end);
+            std::string key = canonical_animation_path(name);
+            const std::string_view filename = std::string_view(key).substr(key.find_last_of('\\') + 1);
+            if (!filename.ends_with(".hkx") || !filename.contains("equip") ||
+                filename.contains("unequip") != query.unequip ||
+                std::ranges::find(query.keys, key) != query.keys.end())
+                return;
+            query.names.emplace_back(name);
+            query.keys.push_back(std::move(key));
+        }
+
+        void collect_clips(void const* node, std::size_t depth, std::int32_t variable,
+            std::unordered_set<void const*>& seen, ClipQuery& query)
+        {
+            if (depth == Max_Depth || seen.size() == Max_Collection_Nodes ||
+                query.names.size() == Max_Candidates || !seen.insert(node).second)
+                return;
+            const GeneratorKind kind = generator_kind(node);
+            if (kind == GeneratorKind::e_clip)
+            {
+                append_clip(*static_cast<RE::hkbClipGenerator const*>(node), query);
                 return;
             }
-            ArrayView generators;
-            if (!read_array(node, Selector_Generators_Offset, generators)) return;
-            if (weapon_type >= generators.size) return;
-            auto const* entries = static_cast<void const* const*>(generators.data);
-            collect_clips(entries[weapon_type], 0, budget, out);
+
+            const bool select_type = binds_right_hand_type(node, kind, variable);
+            visit_children(node, kind, [&](GeneratorChild const& child)
+            {
+                if (select_type)
+                {
+                    const int type = child.state_info ? read_at<std::int32_t>(child.state_info, StateInfo_Id_Offset)
+                                                     : static_cast<int>(child.index);
+                    if (type != query.weapon_type) return true;
+                }
+                collect_clips(child.node, depth + 1, variable, seen, query);
+                return !select_type && seen.size() < Max_Collection_Nodes && query.names.size() < Max_Candidates;
+            });
         }
     }
 
-    std::vector<std::string> selector_equip_bases(RE::hkbBehaviorGraph& behavior, int weapon_type, bool unequip)
+    std::vector<std::string> selector_equip_bases(RE::hkbBehaviorGraph const& behavior, int weapon_type, bool unequip)
     {
-        Inventory const& walked = inventory(behavior);
-        if (walked.right_hand.empty()) return {};
-        const std::string phase = unequip ? "unequip" : "equip";
-        std::vector<std::string> bases;
-        std::size_t budget = Max_Nodes;
-        for (Selector const& selector : walked.right_hand)
+        if (!one_handed_typed_base(weapon_type, unequip)) return {};
+        Inventory& walked = inventory(behavior);
+        const std::size_t slot = static_cast<std::size_t>(weapon_type) * 2 + static_cast<std::size_t>(unequip);
+        std::optional<std::vector<std::string>>& cached = walked.queries[slot];
+        if (!cached)
         {
-            const bool selector_phase_unequip =
-                lower_ascii(selector.node_name).find("unequip") != std::string::npos;
-            if (selector_phase_unequip != unequip) continue;
-            collect_under(selector.node, selector.state_machine, weapon_type, budget, bases);
+            ClipQuery query{ weapon_type, unequip, {}, {} };
+            std::vector<std::unordered_set<void const*>> seen(walked.graphs.size());
+            for (Selector const& selector : walked.selectors)
+            {
+                if ((selector.role == SelectorRole::e_unequip) != unequip) continue;
+                collect_clips(selector.node, 0, selector.variable, seen[selector.graph_index], query);
+                if (query.names.size() == Max_Candidates) break;
+            }
+            cached = std::move(query.names);
         }
-        for (Selector const& selector : walked.right_hand)
-        {
-            const bool selector_phase_unequip =
-                lower_ascii(selector.node_name).find("unequip") != std::string::npos;
-            if (selector_phase_unequip == unequip) continue;
-            collect_under(selector.node, selector.state_machine, weapon_type, budget, bases);
-        }
-        for (std::string const& seed : walked.seeds)
-            append_unique(bases, std::string(seed));
-        logger::info("SELECTOR WALK query type={} phase={} resolved={} candidates={}",
-            weapon_type, phase, bases.size(), walked.seeds.size());
-        return bases;
+        if (animation::detailed_animation_trace())
+            logger::info("SELECTOR WALK query type={} phase={} candidates={} first='{}'",
+                weapon_type, unequip ? "unequip" : "equip", cached->size(),
+                cached->empty() ? std::string_view{} : std::string_view(cached->front()));
+        return *cached;
     }
 
-    std::vector<std::string> selector_seed_names(RE::hkbBehaviorGraph& behavior)
+    void invalidate_selector_inventory()
     {
-        return inventory(behavior).seeds;
+        inventory_cache().clear();
     }
 }
 PLUGIN_NAMESPACE_END
