@@ -2952,3 +2952,26 @@ build\transition_probe_test.exe
 | CharacterPanel.pdb | 57,221,120 | `E0F2ABA92593836C311B28B1785B33B3472E0CB5922BBB7016C231BB463202FF` |
 
 **部署（2026-11-30 22:56；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v143-linked-graph-cap-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `6DCE0A20…` = v142）。安装位换 v143 DLL/PDB，逐位核对一致（DLL `A606CC10…`、INI `E92EB7E4…` 未动）。
+
+### v143 判读：**钉锤 equip 关闭**（2026-11-30，用户目视确认）
+
+日志 [v143](diagnostics/CharacterPanel-v143-linked-graph-cap-20261130.log)（1,394,536 B，SHA-256 `6382186d…`）。**用户确认面板内钉锤拔刀动作与世界一致**，v138 起追了六轮的 equip 分歧就此关闭。
+
+| 指标 | v142 | v143 |
+| --- | --- | ---: |
+| `WeapEquip.hkb` 在图列表 | ✗ | **✓** |
+| `graphs` | 16 | **23** |
+| `dropped` | （无字段） | **0** |
+| `selectors` | 1 | **4** |
+| 钉锤 equip | `candidates=0` | **`candidates=1 first='Animations\Mac_Equip.hkx'`** |
+| 斧 equip | `candidates=0` | **`candidates=1 first='Animations\Axe_Equip.hkx'`** |
+
+**装备子树 census**：`graph=0x1cbb5082070 behavior='WeapEquip.hkb' root='WeapEquipRoot' visited=82 edges=242 sm=15 msg=15 blend=18 modgen=0 clip=33 bfr=1 other=0 selectors=3` —— 3 个选择器 + 主图内联的 `WeapDefault_Unequip` = 4，与 `build selectors=4` 自洽。主图 `visited=7754 bfr=17` 与 v141/v142 逐位相同，确认放开节点预算后遍历自然结束、无截断。
+
+**查询与接受链**：
+- `ANIMATION QUERY … pending-action=equip … bases='Animations\Mac_Equip.hkx|Animations\1HM_EquipMace.hkx|Animations\1HM_Equip.hkx|Animations\1hm_equip.hkx'`（走读名在前，v137 策略表降为兜底）
+- `ANIMATION PANEL … original='Animations\mac_equip.hkx' … logical='…Smooth Moveset - Mace\Mace Equip Base\Mac_equip.hkx' status=replacement`
+
+**注意一处判据偏差**：v140–v142 三轮判据写的是"`graph-names` 里出现 `weapequip.hkb`"，实际运行时该行为图的名字是 **`WeapEquip.hkb`**（root `WeapEquipRoot`）——dump 文件名与运行时行为图名不同。v141 引入的 `is_linked_equipment_graph()` 白名单匹配的正是 `WeapEquip.hkb`（本来是对的），当时失败的真实原因是 `activeNodes` 里没有它，而非名字。判据应以运行时 `graph-names` 为准。
+
+**至此 v138 走读线闭合**：`f8d86c6` 建立走读 → 六轮定位（kSet/kGet 方向 → 子图引用 → modgen 分派 → 探针性能 → 有界化 → 子图名筛选 → 节点预算 → 联动图配额）→ v143 达成。走读现为装备名查询的主路径，v137 typed base 与策略表保留兜底。
