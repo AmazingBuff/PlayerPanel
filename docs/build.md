@@ -3057,3 +3057,10 @@ v143 关闭钉锤 equip 后补的回归网。走读本身读活的行为图、�
 **部署（2026-11-30 23:28；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v145-clip-activate-watch-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `87E2CF1F…` = v144；INI `E92EB7E4…` 日常档）。安装位换 v145 DLL/PDB，INI **只插入新键及其注释**，其余与 v144 逐字节相同（`diff` 仅 175a176,181）。运行 INI 现为 `8FAD76C9…`。
 
 **部署过程修正**：首次部署误将仓库 `config/CharacterPanel.ini` 整份覆盖到安装位，导致日常档的 `DetailedAnimationTrace` 从 `true` 掉到 `false`（会让走读 census 消失、干扰判读）。已从备份恢复并在原文件上仅插入新键，`diff` 确认无其他改动。**教训**：安装位 INI 是运行配置，与仓库默认档不同步，不得整份覆盖。
+
+> **2026-11-30 上机判读（v145 默认档，`ClipActivateWatch=false`）**：**回归底线成立——零影响**。日志 [v145-default](diagnostics/CharacterPanel-v145-default-watch-off-20261130.log)。身份 `…v145-clip-activate-watch-20261130-ef9addce60-…`。三项对账：
+> 1. **`CLIP ACTIVATE` 行数 = 0**——默认档下 detour 未安装，观测模块完全静默。
+> 2. **逐图 census 与 v144 `diff` 为空**——`WeapEquip.hkb` 仍为 `visited=82 edges=242 sm=15 msg=15 blend=18 modgen=0 clip=33 bfr=1 other=0 selectors=3`，其余 22 张图与 skip 行逐位相同。
+> 3. **`graphs=23 dropped=0 selectors=4`** 两轮一致；三武器族 `bases=` 首名与 `ANIMATION PANEL` 接受行一致（`Mac_Equip` / `Axe_Equip` / `Dag_Equip`，各自 unequip 对应）。
+>
+> 结论：v145 新增的 hook 代码在关闭态下对既有功能零影响，可作为打开观测的干净基线。**下一步 = `ClipActivateWatch=true` 的观测轮**。
