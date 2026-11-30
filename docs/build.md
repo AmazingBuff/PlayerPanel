@@ -2943,3 +2943,12 @@ build\transition_probe_test.exe
 - 钉锤 equip：`SELECTOR WALK query type=4 phase=equip candidates>0 first='Animations\Mac_Equip.hkx'`；`ANIMATION QUERY` 的 `bases=` 以 `Mac_Equip.hkx` 开头；`ANIMATION PANEL` 接受 Smooth Mac（`status=replacement`）。
 - 斧/匕首 equip 同样应有 candidates；unequip 不回归。
 - `elapsed_ms` 观察是否因多走若干子图而明显上升；进存档不卡死。
+
+**构建（2026-11-30 22:56，干净树 HEAD `6dbecce`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-v143-linked-graph-cap-20261130-6dbecceb54-cl94faaed0c6-20261130T145521Z`。离线测试 3+7 全过。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,104,320 | `A606CC108D4F3250AF34ED977B4E869BB6D34ABF33AD85067D3167C1E38B5AED` |
+| CharacterPanel.pdb | 57,221,120 | `E0F2ABA92593836C311B28B1785B33B3472E0CB5922BBB7016C231BB463202FF` |
+
+**部署（2026-11-30 22:56；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v143-linked-graph-cap-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `6DCE0A20…` = v142）。安装位换 v143 DLL/PDB，逐位核对一致（DLL `A606CC10…`、INI `E92EB7E4…` 未动）。
