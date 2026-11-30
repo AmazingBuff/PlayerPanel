@@ -3147,3 +3147,12 @@ SELECTOR WALK detail role=… kind=sm  name='…' vtable=0x… var=35 currentSta
 - 进存档不崩（防护修复的回归项）。
 - 匕首 equip 查询不得再出现 `activated='Animations\Mac_Unequip.hkx'`——相位过滤修好后，环里残留的 unequip 名在 equip 方向会被拒，预期回到 `observed=none`（世界没激活过匕首 equip clip）或正确的同族名。
 - 明细行照常输出 48 条量级；`selected=0` 恒定结论待复核（若面板查询时绑定的写入口在别处触发过，可能出现非 0 值）。
+
+**构建（2026-12-01 00:34，干净树 HEAD `937dd9b`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-v148-phase-word-boundary-20261201-937dd9b779-cl94faaed0c6-20261130T163439Z`。离线测试 3+7+10 全过。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,113,024 | `51BF9E065D7F15CE9F15657F6C6FE283AF2FF0B73816AA14630154778CBF9692` |
+| CharacterPanel.pdb | 57,253,888 | `6D5C08D6E5CD69376F98C1FA6DB2757EDAB8ED3C4C726891BA42C6C2FD67A724` |
+
+**部署（2026-12-01 00:34；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v148-phase-word-boundary-20261201/CharacterPanel-pre.{dll,pdb,ini}`（DLL `10E95092…` = v147）。安装位换 v148 DLL/PDB；INI 保持 `5716965F…`（`ClipActivateWatch=true` + `DetailedAnimationTrace=true`）未改动。
