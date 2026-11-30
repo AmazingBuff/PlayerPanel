@@ -3000,3 +3000,31 @@ v143 关闭钉锤 equip 后补的回归网。走读本身读活的行为图、�
 | CharacterPanel.pdb | 57,225,216 | `EE904434D2D2D799968A4C96DD2E66100F7D49855A3380DE77B660522F214A36` |
 
 **部署（2026-11-30 23:05；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v144-walk-policy-refactor-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `A606CC10…` = v143，已实机验证钉锤 equip 正常）。安装位换 v144 DLL/PDB，逐位核对一致（DLL `87E2CF1F…`、INI `E92EB7E4…` 未动）。**注意**：v144 为重构版，仅离线验证过；若实机出现与 v143 不一致的装备行为，回退到 `dist/v144-walk-policy-refactor-20261130/CharacterPanel-pre.dll`（v143）即可。
+
+### v144 判读：重构无行为变化，三武器族全通（2026-11-30，用户实机确认）
+
+日志 [v144](diagnostics/CharacterPanel-v144-walk-policy-refactor-20261130.log)（1,367,805 B）。**用户确认钉锤/斧/匕首拔收均与游戏一致**，v144 与 v143 的走读输出逐项一致。
+
+**离线对账**（去时间戳与指针后比对两轮全部 `SELECTOR WALK graph=/skip/build` 行）：
+
+| 项 | 结果 |
+| --- | --- |
+| 逐图 census 行（`graph=… behavior='…' root='…' visited=… sm=… …`） | **完全一致**（`diff` 空） |
+| `WeapEquip.hkb` census | `visited=82 edges=242 sm=15 msg=15 blend=18 clip=33 bfr=1 selectors=3`，两轮逐字段相同 |
+| `dropped` | 均为 0 |
+| `selectors` | 均为 4 |
+| `elapsed_ms` | 2105.852 / 2087.337，与 v143 的 2119.870 / 2101.056 同量级 |
+
+**唯一差异**：v143 有 4 次 `graphs=22`、2 次 `graphs=23`；v144 全部 8 次 `graphs=23`。差的那张是 **`IdleBehavior.hkb`**（`MT_State` 下的闲置行为，与装备无关）——属 `activeNodes` 在面板打开瞬间的挂载时机差异，两轮各自内部也不一致（v143 自己就 22/23 混出），非重构引入。
+
+**三武器族完整证据**：
+
+| 武器 | equip 查询首名 | unequip 查询首名 | 面板接受 |
+| --- | --- | --- | --- |
+| 钉锤 type=4 | `Animations\Mac_Equip.hkx` | `Animations\Mac_Unequip.hkx` | `original='Animations\mac_equip.hkx'` ✓ |
+| 斧 type=3 | `Animations\Axe_Equip.hkx` | `Animations\Axe_Unequip.hkx` | `original='Animations\axe_equip.hkx'` ✓ |
+| 匕首 type=2 | `Animations\Dag_Equip.hkx` ×2 | `Animations\Dag_Unequip.hkx` ×2 | `original='Animations\dag_equip.hkx'` ×2 ✓ |
+
+`ANIMATION QUERY` 的 `bases=` 均为走读名在前（钉锤 `Mac_Equip.hkx|1HM_EquipMace.hkx|…`，斧 `Axe_Equip.hkx|…`，匕首 `Dag_Equip.hkx|…`），v137 typed base 与策略表按设计降为兜底。
+
+**v138–v144 走读线至此闭合**：策略已抽出到 [selector_walk_policy.h](../src/animation/oar/selector_walk_policy.h) 并由 [7 例离线测试](../tests/selector_walk_policy_test.cpp) 钉住；v144 为纯重构版且实机验证通过，可作为后续开发的基线。
