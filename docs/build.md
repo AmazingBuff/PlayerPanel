@@ -2929,3 +2929,17 @@ build\transition_probe_test.exe
 | CharacterPanel.pdb | 57,217,024 | `7673D36B909B6EA75A559C6DA73566597D696623322AF15D3A5CAD94710B547C` |
 
 **部署（2026-11-30 22:48；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v142-walk-budget-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `23631ECD…` = v141）。安装位换 v142 DLL/PDB，逐位核对一致（DLL `6DCE0A20…`、INI `E92EB7E4…` 未动）。
+
+> **2026-11-30 上机判读（v142 `e1e4e13044`）**：**决定性证据到手——`WeapEquipBFR` 被找到并采纳，但没被走读**。日志 [v142](diagnostics/CharacterPanel-v142-walk-budget-20261130.log)。放开节点预算后主图仍是 `visited=7754 edges=8068 bfr=17 other=62`，与 v141 **逐位相同**——v141 的"节点上限截断"判断被证伪，遍历是自然结束的。逐条 BFR 追踪直接给出答案：`SELECTOR WALK bfr name='WeapEquipBFR' referenced=0x1a5b5082070 vtable-match=true accepted=true`（共 17–19 条 BFR 全部 `accepted=true`），但 `build graphs=16` 且 `graph-names` 里**没有 weapequip**——`Max_Linked_Graphs=16` 只容得下主图 + 15 张，而主图引用数（dump 19 个 REF）超过这个额度，`weapequip` 排在队列后段被挤掉。`bfr` 计数与 `accepted=true` 证明发现与指针解析都正确，缺的只是展开配额。
+
+### v143 放开联动图配额 + 丢弃计数（2026-11-30；已构建、已部署，待上机）
+
+**实现**：[selector_walk.cpp](../src/animation/oar/selector_walk.cpp) 两处——
+1. **`Max_Linked_Graphs` 16 → 64**。依据：dump 的 `0_Master` 单独就有 19 个 REF 目标，加上被引用图自身的 BFR（`1HM_Behavior.hkb` 一个就 `bfr=9`）会更多；16 从 v141 引进时是按当时观察到的 3 图规模估的。展开循环改为**不因达上限而提前退出**，超额时计数并在 `build` 行报 `dropped=`。
+2. **`build` 行加 `dropped=`**：达上限丢弃的图数直接可见，避免再出现"引用被采纳却悄悄没走"这种只能靠数图名反推的情况。
+
+**待上机（v143 判据）**：
+- `graph-names` 里**出现 `weapequip.hkb`**（决定性）；`dropped=0`。
+- 钉锤 equip：`SELECTOR WALK query type=4 phase=equip candidates>0 first='Animations\Mac_Equip.hkx'`；`ANIMATION QUERY` 的 `bases=` 以 `Mac_Equip.hkx` 开头；`ANIMATION PANEL` 接受 Smooth Mac（`status=replacement`）。
+- 斧/匕首 equip 同样应有 candidates；unequip 不回归。
+- `elapsed_ms` 观察是否因多走若干子图而明显上升；进存档不卡死。

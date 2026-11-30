@@ -53,7 +53,10 @@ namespace oar
         // 8192 (v140/v141 runs stopped at ~7754). Edges are cheap; nodes drive the deque.
         constexpr std::size_t Max_Graph_Nodes = 262144;
         constexpr std::size_t Max_Graph_Edges = 524288;
-        constexpr std::size_t Max_Linked_Graphs = 16;
+        // Every linked behaviour the main graph references is walked. The dump carries 19 REF
+        // targets in 0_Master alone; capping at 16 dropped weapequip.hkx even though its
+        // WeapEquipBFR reference was found and accepted (v142 run: accepted=true, never walked).
+        constexpr std::size_t Max_Linked_Graphs = 64;
         constexpr std::size_t Max_Generator_Children = 512;
         constexpr std::size_t Max_Depth = 32;
         constexpr std::size_t Max_Selectors_Per_Role = 8;
@@ -401,23 +404,29 @@ namespace oar
             std::unordered_set<void const*> walked{ static_cast<void const*>(&behavior) };
             for (GraphIdentity const& graph : result.graphs)
                 walked.insert(graph.behavior);
-            while (!pending.empty() && result.graphs.size() < Max_Linked_Graphs)
+            std::size_t dropped = 0;
+            while (!pending.empty())
             {
-                void const* const next = pending.back();
-                pending.pop_back();
+                void const* const next = pending.front();
+                pending.erase(pending.begin());
                 if (!walked.insert(next).second) continue;
                 RE::hkbBehaviorGraph const* const linked = static_cast<RE::hkbBehaviorGraph const*>(next);
                 const RE::hkbBehaviorGraphData* const data = linked->data.get();
                 const RE::hkbGenerator* const root = linked->rootGenerator.get();
                 if (!data || !root) continue;
+                if (result.graphs.size() == Max_Linked_Graphs)
+                {
+                    ++dropped;
+                    continue;
+                }
                 result.graphs.push_back({ linked, data, root });
                 find_selectors(result.graphs.back(), result.graphs.size() - 1, result.selectors, &pending);
             }
             std::ranges::stable_sort(result.selectors, {}, &Selector::role);
 
             if (animation::detailed_animation_trace())
-                logger::info("SELECTOR WALK build graph={} graphs={} graph-names=\"{}\" selectors={} elapsed_ms={:.3f}",
-                    static_cast<void const*>(&behavior), result.graphs.size(), graph_name_list(result.graphs),
+                logger::info("SELECTOR WALK build graph={} graphs={} dropped={} graph-names=\"{}\" selectors={} elapsed_ms={:.3f}",
+                    static_cast<void const*>(&behavior), result.graphs.size(), dropped, graph_name_list(result.graphs),
                     result.selectors.size(),
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
             std::erase_if(cache, [&](Inventory const& existing) { return existing.graphs.front().behavior == &behavior; });
