@@ -2920,3 +2920,12 @@ build\transition_probe_test.exe
 - 钉锤 equip：`SELECTOR WALK query type=4 phase=equip candidates>0 first='Animations\Mac_Equip.hkx'`；`ANIMATION QUERY` 行 `bases=` 以 `Mac_Equip.hkx` 开头；`ANIMATION PANEL` 接受 Smooth Mac 分支。
 - 斧/匕首 equip 同样应有 candidates；unequip 不回归。
 - 进存档不卡死（v139 的 1801 ms、v141 的 2057 ms 是 8192 预算下的成本；放开到 262144 后 `elapsed_ms` 会上升，需确认仍在秒级且不冻载入）。若载入明显变慢，把 `Max_Graph_Nodes` 降到能覆盖装备子树的最小值（用 `bfr` 计数与 `graph-names` 是否含 weapequip 作判据）。
+
+**构建（2026-11-30 22:48，干净树 HEAD `e1e4e13`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-v142-walk-budget-20261130-e1e4e13044-cl94faaed0c6-20261130T144716Z`。离线测试 3+7 全过。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,104,320 | `6DCE0A207A674BC3DE1167C1DB9A270B503EE2BE82D1EA998B0BEB3304E97CD0` |
+| CharacterPanel.pdb | 57,217,024 | `7673D36B909B6EA75A559C6DA73566597D696623322AF15D3A5CAD94710B547C` |
+
+**部署（2026-11-30 22:48；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v142-walk-budget-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `23631ECD…` = v141）。安装位换 v142 DLL/PDB，逐位核对一致（DLL `6DCE0A20…`、INI `E92EB7E4…` 未动）。
