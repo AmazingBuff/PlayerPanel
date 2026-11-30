@@ -41,10 +41,15 @@ namespace oar
         constexpr std::size_t Blender_Children_Offset = 0x60;
         constexpr std::size_t Blender_Child_Generator_Offset = 0x30;
         constexpr std::size_t Modifier_Child_Offset = 0x50;
+        // C-G5-TRANS v5 AE 1.6.1170 offline layout audit (2026-11-19), reused here:
+        // hkbBehaviorReferenceGenerator is 0x58 bytes with behaviorName at +0x48 and the
+        // referenced hkbBehaviorGraph at +0x50 (transition_probe.cpp reads the same pair).
+        constexpr std::size_t Behavior_Reference_Behavior_Offset = 0x50;
 
         constexpr std::size_t Max_Active_Nodes = 16384;
         constexpr std::size_t Max_Graph_Nodes = 8192;
         constexpr std::size_t Max_Graph_Edges = 32768;
+        constexpr std::size_t Max_Linked_Graphs = 16;
         constexpr std::size_t Max_Generator_Children = 512;
         constexpr std::size_t Max_Depth = 32;
         constexpr std::size_t Max_Selectors_Per_Role = 8;
@@ -55,7 +60,7 @@ namespace oar
 
         enum class GeneratorKind : std::uint8_t
         {
-            e_state_machine, e_manual_selector, e_blender, e_modifier, e_clip, e_leaf
+            e_state_machine, e_manual_selector, e_blender, e_modifier, e_clip, e_behavior_reference, e_leaf
         };
 
         enum class SelectorRole : std::uint8_t
@@ -89,10 +94,10 @@ namespace oar
 
         [[nodiscard]] GeneratorKind generator_kind(void const* node)
         {
-            static const std::array<std::uintptr_t, 5> s_vtables{
+            static const std::array<std::uintptr_t, 6> s_vtables{
                 RE::VTABLE_hkbStateMachine[0].address(), RE::VTABLE_hkbManualSelectorGenerator[0].address(),
                 RE::VTABLE_hkbBlenderGenerator[0].address(), RE::VTABLE_hkbModifierGenerator[0].address(),
-                RE::VTABLE_hkbClipGenerator[0].address()
+                RE::VTABLE_hkbClipGenerator[0].address(), RE::VTABLE_hkbBehaviorReferenceGenerator[0].address()
             };
             const std::uintptr_t vtable = read_at<std::uintptr_t>(node, 0);
             return static_cast<GeneratorKind>(std::ranges::find(s_vtables, vtable) - s_vtables.begin());
@@ -263,7 +268,8 @@ namespace oar
         // per-type equip selectors live in the linked weapequip behaviour, whose behaviour name
         // and root node are not spelled WeapEquip, so the equip query returned zero candidates
         // while the unequip selector (inlined in the main graph) resolved (v139 run).
-        void find_selectors(GraphIdentity const& graph, std::size_t graph_index, std::vector<Selector>& selectors)
+        void find_selectors(GraphIdentity const& graph, std::size_t graph_index, std::vector<Selector>& selectors,
+            std::vector<void const*>* referenced_graphs = nullptr)
         {
             // A graph with no root, no data or no iRightHandType in its own variable table is
             // still reached; report it so a skipped graph cannot be mistaken for an empty walk.
@@ -296,7 +302,7 @@ namespace oar
             // Per-kind census: the v139 run reported only visited/edges, and a silently skipped
             // subgraph looked identical to a walked-but-empty one. Keep the kind breakdown so the
             // next verdict can tell traversal truncation from a graph that was never walked.
-            std::array<std::size_t, static_cast<std::size_t>(GeneratorKind::e_leaf)> kind_counts{};
+            std::array<std::size_t, static_cast<std::size_t>(GeneratorKind::e_leaf) + 1> kind_counts{};
             std::size_t other_nodes = 0;
             std::size_t edges_left = Max_Graph_Edges;
             while (!pending.empty())
@@ -318,6 +324,18 @@ namespace oar
                     }
                 }
                 if (step.depth + 1 == Max_Depth || seen.size() == Max_Graph_Nodes || edges_left == 0) continue;
+                // A behavior reference is a linked graph, not a child generator: follow the
+                // audited +0x50 pointer and record the graph so the caller can walk it with its
+                // own variable table. This is the route to weapequip.hkx, which the main graph's
+                // activeNodes list does not contain (v140 run).
+                if (kind == GeneratorKind::e_behavior_reference)
+                {
+                    void const* const referenced = read_at<void const*>(step.node, Behavior_Reference_Behavior_Offset);
+                    if (readable(referenced, sizeof(RE::hkbBehaviorGraph)) && referenced_graphs)
+                        if (std::ranges::find(*referenced_graphs, referenced) == referenced_graphs->end())
+                            referenced_graphs->push_back(referenced);
+                    continue;
+                }
                 visit_children(step.node, kind, [&](GeneratorChild const& child)
                 {
                     --edges_left;
@@ -338,7 +356,7 @@ namespace oar
             {
                 std::size_t found = 0;
                 for (std::size_t count : selector_counts) found += count;
-                logger::info("SELECTOR WALK graph={} behavior='{}' root='{}' visited={} edges={} sm={} msg={} blend={} modgen={} clip={} other={} selectors={}",
+                logger::info("SELECTOR WALK graph={} behavior='{}' root='{}' visited={} edges={} sm={} msg={} blend={} modgen={} clip={} bfr={} other={} selectors={}",
                     static_cast<void const*>(graph.behavior), havok_name(graph.behavior->name), node_name(graph.root),
                     seen.size(), Max_Graph_Edges - edges_left,
                     kind_counts[static_cast<std::size_t>(GeneratorKind::e_state_machine)],
@@ -346,6 +364,7 @@ namespace oar
                     kind_counts[static_cast<std::size_t>(GeneratorKind::e_blender)],
                     kind_counts[static_cast<std::size_t>(GeneratorKind::e_modifier)],
                     kind_counts[static_cast<std::size_t>(GeneratorKind::e_clip)],
+                    kind_counts[static_cast<std::size_t>(GeneratorKind::e_behavior_reference)],
                     other_nodes, found);
             }
         }
@@ -361,7 +380,28 @@ namespace oar
             Inventory result{ std::move(graphs), {}, {} };
             for (std::size_t index = 1; index < result.graphs.size(); ++index)
                 find_selectors(result.graphs[index], index, result.selectors);
-            find_selectors(result.graphs.front(), 0, result.selectors);
+            // The active-node list is not the only route into a linked behaviour: weapequip.hkx
+            // arrives through hkbBehaviorReferenceGenerator and never appears in it (v140 run).
+            // Walk the main graph, collect the graphs its references point at, then walk those,
+            // repeating until no new graph appears. Each graph owns its variable table, so the
+            // hand-type variable is resolved per graph.
+            std::vector<void const*> pending;
+            find_selectors(result.graphs.front(), 0, result.selectors, &pending);
+            std::unordered_set<void const*> walked{ static_cast<void const*>(&behavior) };
+            for (GraphIdentity const& graph : result.graphs)
+                walked.insert(graph.behavior);
+            while (!pending.empty() && result.graphs.size() < Max_Linked_Graphs)
+            {
+                void const* const next = pending.back();
+                pending.pop_back();
+                if (!walked.insert(next).second) continue;
+                RE::hkbBehaviorGraph const* const linked = static_cast<RE::hkbBehaviorGraph const*>(next);
+                const RE::hkbBehaviorGraphData* const data = linked->data.get();
+                const RE::hkbGenerator* const root = linked->rootGenerator.get();
+                if (!data || !root) continue;
+                result.graphs.push_back({ linked, data, root });
+                find_selectors(result.graphs.back(), result.graphs.size() - 1, result.selectors, &pending);
+            }
             std::ranges::stable_sort(result.selectors, {}, &Selector::role);
 
             if (animation::detailed_animation_trace())

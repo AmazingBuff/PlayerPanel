@@ -2884,3 +2884,16 @@ build\transition_probe_test.exe
 **部署（2026-11-30 22:25；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v140-walk-all-graphs-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `B4432432…` = v139；INI `E92EB7E4…` 日常档，未改动）。安装位换 v140 DLL/PDB，逐位核对一致（DLL `E17EDD15…`、PDB `F484888E…`、INI `E92EB7E4…` 不变）。
 
 **v140 判据补充（对上文"待上机"的关键一项）**：若 `graph-names` 里仍只有 `Master_Behavior | Behavior00 | MT_RootBehavior` 而没有装备子图，则说明运行时 `activeNodes` 根本不装载 `weapequip`——`hkbBehaviorReferenceGenerator` 的 `behavior` 指针（vtable `VTABLE_hkbBehaviorReferenceGenerator`，审计外布局）才是子图入口，届时要改子图发现而不是名字过滤。
+
+> **2026-11-30 上机判读（v140 `968d0229cb`）**：**equip 仍空，但暴露出真正的瓶颈**。日志 [v140](diagnostics/CharacterPanel-v140-walk-all-graphs-20261130.log)。清点健康（`behavior='0_Master.hkb' root='Master_Behavior' visited=7751 sm=133 msg=36 blend=34 modgen=3714 clip=3758 other=76 selectors=1`，与 v138 五测同量级），但 **`graphs=1 graph-names="0_Master.hkb"`**——`activeNodes` 这次一个子图都没给。对比 v139 的 `graphs=3`（`Master_Behavior`/`Behavior00`/`MT_RootBehavior`），同一份逻辑两次运行发现数不同，且那 3 张图里同样**没有** weapequip。结论：`activeNodes` 不是进入装备子图的可靠路径，`weapequip.hkx` 是通过 `hkbBehaviorReferenceGenerator` 引用的（dump `0_master_v3.txt:9227` `REF … -> behaviors\weapequip.hkx`）。
+
+### v141 走 BFR 引用进入装备子图（2026-11-30；已构建、已部署，待上机）
+
+**实现**：[selector_walk.cpp](../src/animation/oar/selector_walk.cpp) 增加 `GeneratorKind::e_behavior_reference`（第 6 个 vtable，`VTABLE_hkbBehaviorReferenceGenerator`），走读遇到该节点时按 **C-G5-TRANS v5 已审计布局**读 `+0x50`（`transition_probe.cpp` 读同一对偏移：`+0x48` behaviorName、`+0x50` 行为图），把被引用的 `hkbBehaviorGraph` 收进待走读队列；主图走完后逐个展开，直到不再出现新图（`Max_Linked_Graphs=16` 封顶），每张图**用自己的变量表**解析 `iRightHandType`。`activeNodes` 路线保留（先走），BFR 是补充路线而非替换。清点行新增 `bfr=` 计数，`build` 行的 `graph-names` 会列出展开后的全部图名。
+
+**待上机（v141 判据，这是决定性一轮）**：
+- `SELECTOR WALK build … graphs=N graph-names="…"`：`graph-names` 里应出现 `weapequip`（或多张图，且某张的 `root` 下有 `WeapRightReplace_ForceEquipRoot`）。主图 census 的 `bfr=` 应 > 0。
+- 钉锤 equip：`SELECTOR WALK query type=4 phase=equip candidates>0 first='Animations\Mac_Equip.hkx'`；`ANIMATION QUERY` 行 `bases=` 以 `Mac_Equip.hkx` 开头；`ANIMATION PANEL` 接受 Smooth Mac 分支（`status=replacement`）。
+- 斧/匕首 equip 同样应有 candidates；unequip 全部不回归。
+- 进存档不卡死（BFR 展开每次只跟着已审计的 +0x50 走一次，且用 `walked` 集防环）；`elapsed_ms` 应仍为秒级以内。
+- 若 `bfr=0` 且图仍只有 `0_Master.hkb`，说明装备子图既不在 `activeNodes` 也没有 BFR 挂在主图模板树上——那条路只能从**克隆实例**（`nodeClone`）而非模板（`nodeTemplate`）取，需要再改取值来源。
