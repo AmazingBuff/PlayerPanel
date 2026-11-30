@@ -127,6 +127,45 @@ cmake --build --preset Release
 
 No older driver or game/API call is executed by these cases. The [latest comparison procedure](diagnostics/display-issues-2026-10-22.md#7-2026-10-22-低开销映射日志跟进) distinguishes construction timing from disk/FPS and keeps API-empty, fallback, paused-world and visual limits explicit. Synchronize policy/controller/hooks, settings/config, public-header provenance, focused test, canonical docs, [SceneGraph](scene-graph.md), README and Changelog.
 
+<a id="native-clip-activation-test"></a>
+
+## 原生 clip 激活取名验证（2026-11-30）
+
+首轮用单手剑的标准站立拔出来验证 `hkbClipGenerator::Activate` 能否稳定观察到行为图实际选中的基础动画名。对照同一把剑的首次拔出和收剑后再次拔出。当前已完成离线核对，实机结果待记录。
+
+### 离线核对
+
+- Skyrim AE 1.6.1170 的本地镜像和地址库一致指向 `hkbClipGenerator` 虚表 `0x1963E78`。第 4 槽 `Activate` 指向 RVA `0xACD750`，与地址库 ID `59252` 一致。 [镜像身份](../asset/README.md) · [虚表审计](diagnostics/g5-clip-clock-20261120/README.md)
+- OAR 3.1.6 已挂接第 4 槽。`AnimationLogEntry` 在替换处理后仍从 clip 的 `animationName` 字段读取原始名称，并把替换路径写进另一个字段。OAR 用 `animationBindingIndex` 应用替换。首轮直接用这条现有 hook 和动画日志取证。 [OAR 虚表接入](https://github.com/ersh1/OpenAnimationReplacer/blob/0c1c8b38a5323b9e26df41ff9d10ce801b984a45/src/Hooks.h#L21-L27) · [日志的名称与路径](https://github.com/ersh1/OpenAnimationReplacer/blob/0c1c8b38a5323b9e26df41ff9d10ce801b984a45/src/AnimationLog.cpp#L11-L50) · [替换绑定索引](https://github.com/ersh1/OpenAnimationReplacer/blob/0c1c8b38a5323b9e26df41ff9d10ce801b984a45/src/ActiveClip.cpp#L117-L121)
+- 历史 F7 样本和面板接受记录中都能找到 `Axe_Equip.hkx` 和 `Axe_Unequip.hkx`，可参照它们识别基础名字段。首轮用同一次拔剑的 OAR 和 F7 记录配对。 [历史 F7 样本](diagnostics/CharacterPanel-v135-f7-world-pose-20261128.log#L1190) · [历史面板样本](diagnostics/CharacterPanel-v137-axe-final-20261129.log#L320)
+
+### 上机步骤
+
+1. 使用当前 v139 工件，记录 `CharacterPanel.log` 里的完整 `SCENEGRAPH BUILD` 行和 OAR 版本。本轮离线基线为 Skyrim AE 1.6.1170 和 OAR 3.1.6。
+2. 在已部署的 [CharacterPanel.ini](../config/CharacterPanel.ini) 中设置以下诊断项，然后重启游戏。
+
+   ```ini
+   [Experiment]
+   IndependentGraph=off
+   SourceTimeline=on
+   SourcePoseCapture=true
+   SamplingLiveness=off
+   ```
+
+3. 在 OAR 主界面选中玩家引用 `00000014`，打开 **Animation Log** 并清空日志过滤。把 **Activate log mode** 和 **Echo log mode** 都设为 **All**，启用 **Only log current project** 和 **Write to log file**。保持 Animation Log 窗口开启，退出 OAR 主界面，回到游戏操作。 [OAR 日志设置](https://github.com/ersh1/OpenAnimationReplacer/blob/0c1c8b38a5323b9e26df41ff9d10ce801b984a45/src/UI/UIMain.cpp#L493-L522) · [日志窗口的记录开关](https://github.com/ersh1/OpenAnimationReplacer/blob/0c1c8b38a5323b9e26df41ff9d10ce801b984a45/src/UI/UIAnimationLog.cpp#L50-L58)
+4. 固定同一把右手单手剑、副手和模组配置。用第三人称，在地面站定、未潜行且武器已收起时，在背包外按 F7。等待 `SOURCE TIMELINE window-open` 后拔剑，收回并站定，再次拔剑。两次都放进 F7 的 20 秒窗口内，或在第二次拔出前另开一轮 F7。若源时间线列出多张图，核对采样的第三人称项目与 OAR 行里的 `Project`。需要指定项目时，设置 `SourceTimelineGraph` 后重启。 [F7 入口](../src/input/input.cpp#L40-L50)
+5. 保留同一会话的 `OpenAnimationReplacer.log` 和 `CharacterPanel.log`，以及两次拔剑的大致时刻、武器和副手。OAR 取 `AnimationLogEntry: Activated` 或 `Activated (Replaced)` 行引号内的原始 `animationName`，同时保留对应 `Echo` 行。F7 对照 `SOURCE TIMELINE pose-snapshot clip name=` 或 `clock-sample` 的文件名。F7 只记录文件名，需要区分同名路径时，可在该 clip 仍活跃时补取 `ANIMATION WORLD original=` 的完整路径。取证结束后恢复本轮改动的日志设置。 [OAR 日志格式](https://github.com/ersh1/OpenAnimationReplacer/blob/0c1c8b38a5323b9e26df41ff9d10ce801b984a45/src/AnimationLog.cpp#L63-L93) · [F7 文件名读取](../src/animation/behavior_graph/source_timeline.cpp#L291-L298) · [完整路径快照](../src/animation/oar/hooks.cpp#L1326-L1350)
+
+### 判读与入口选择
+
+| 同一次拔剑的日志 | 判读 |
+| --- | --- |
+| 首次和重复拔出均有 `Activated` 行，且与各自 F7 采到的基础名一致 | `Activate` 在本轮两次拔剑中都能看到目标 clip。用它作为下一轮取证入口。 |
+| F7 采到了拔剑 clip，但同一时点缺少 `Activated` 行 | 先核对引用、项目、过滤和是否命中 OAR 的新建记录条件。OAR 仅在新建 `ActiveClip` 且其未处在过渡时写这类行。若对应 clip 出现在 `Echo` 行，把 `StartEcho` 列为重复场景的补充候选。 |
+| 时间、项目或 clip 对不上，或者一侧缺少有效样本 | 记录为待补证。对齐同一次动作的时间窗和项目后再比较。 |
+
+[OAR 的 Activate 与 Echo 入口](https://github.com/ersh1/OpenAnimationReplacer/blob/0c1c8b38a5323b9e26df41ff9d10ce801b984a45/src/Hooks.cpp#L38-L118)说明了记录的条件。若缺行原因仍不清楚，先做原生入口的只读调用计数，再决定是否补挂 `StartEcho` 或追到选择器。本轮判定覆盖实际发生的单手剑拔出。原角色尚未执行站立动作时，照样要求立即返回站立基础名，需要另验能接收指定状态的原生查询入口。
+
 ## Correlated rejection evidence (2026-10-22)
 
 With `DetailedAnimationTrace=true`, `QueryRequest::diagnostic_request` enters only `QueryFrame` logging. It is excluded from channel, clip-key hashing, Random state and accepted history. Every candidate rejection/suppression row identifies actor/request/base/clip key; [controller input records](animation.md#correlating-reported-issues) provide attempted bases, source versus projected hands/drawn state, action/reason and effect revision.

@@ -2,6 +2,8 @@
 
 ## 待上机测试
 
+- [ ] **原生 clip 激活取名（2026-11-30）**。用 OAR 现有 `Activate` hook 和 PlayerPanel 的 F7 采样，对照同一把单手剑站立时的首次及重复拔出。按 [上机步骤与判读](../oar-hooks.md#native-clip-activation-test) 保留同一会话的两个日志。
+
 > **2026-11-28 v132 复测注记**。v131 上机（[日志](CharacterPanel-v131-handoff-20261128.log)）后修复两项并部署 v132（`2523fdb`，身份见 [build.md](../build.md#v132-scale-section-20261128-已构建已部署待上机)）：①弓 equip 的 scale 段裁剪（预期 `reason=scale-track-section … transform-tracks=97 skipped=145`，接受 Gunslicer 资产而非回退 base）；②火把卸到空手的左臂 0.3 s 混合下限（`POSE SAMPLE blend=0.3000`）。以下弓 Equip 项的回退判据按 v132 语义改写，其余照旧。
 
 <a id="equipment-model-handoff"></a>
