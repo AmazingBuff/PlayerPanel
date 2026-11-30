@@ -3046,3 +3046,14 @@ v143 关闭钉锤 equip 后补的回归网。走读本身读活的行为图、�
 - 打开 `ClipActivateWatch=true` 后，日志应出现 `CLIP ACTIVATE watch installed (hkbClipGenerator::Activate)`。若报 `unavailable`，记录原因（槽不可读 / detour 失败），说明该运行时布局不符。
 - 打开后钉锤/斧/匕首拔收：每次装备查询应伴随 `CLIP ACTIVATE … match=equal`（走读预测与引擎一致）**或** `match=mismatch adopt=true`（不一致并被修正）。两种结果都算本轮成功——本轮要的是**看清**，不是一定相等。
 - 若大量 `match=not-comparable`，说明观测没抓到装备 clip（可能 Activate 未在该帧触发，或 OAR 走了别的路径），记待补证。
+
+**构建（2026-11-30 23:28，干净树 HEAD `ef9addc`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-v145-clip-activate-watch-20261130-ef9addce60-cl94faaed0c6-20261130T152725Z`。离线测试 **3+7+9 全过**。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,112,512 | `29D7D654E4FC83B815E6D159328B1BC440F62C387BC3EB98D9F6C6C0081A6B87` |
+| CharacterPanel.pdb | 57,241,600 | `478B91DF69954A64E18706B6D6A7D7AEC29A02E929C27B96B1B40ED0584F5317` |
+
+**部署（2026-11-30 23:28；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v145-clip-activate-watch-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `87E2CF1F…` = v144；INI `E92EB7E4…` 日常档）。安装位换 v145 DLL/PDB，INI **只插入新键及其注释**，其余与 v144 逐字节相同（`diff` 仅 175a176,181）。运行 INI 现为 `8FAD76C9…`。
+
+**部署过程修正**：首次部署误将仓库 `config/CharacterPanel.ini` 整份覆盖到安装位，导致日常档的 `DetailedAnimationTrace` 从 `true` 掉到 `false`（会让走读 census 消失、干扰判读）。已从备份恢复并在原文件上仅插入新键，`diff` 确认无其他改动。**教训**：安装位 INI 是运行配置，与仓库默认档不同步，不得整份覆盖。
