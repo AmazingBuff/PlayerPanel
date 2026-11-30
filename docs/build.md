@@ -3170,3 +3170,12 @@ SELECTOR WALK detail role=… kind=sm  name='…' vtable=0x… var=35 currentSta
 - 世界里拔收武器后再看：如果绑定是激活时执行，值会停留在最后装备的武器码上。
 
 **离线测试**：3+7+10 全过。
+
+**构建（2026-12-01 00:45，干净树 HEAD `4fb15a9`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-v149-binding-value-proof-20261201-4fb15a9510-cl94faaed0c6-20261130T164521Z`。离线测试 3+7+10 全过。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,113,536 | `0F08620E54D11CF6BF79635A655A1440E176F5179068EBEEA1710BE49C6C0025` |
+| CharacterPanel.pdb | 57,258,496 | `F29AD53BB47D5265D31C4BBE150A83D9CB3DDBD34BD9FF5ADDCBD58EB727637A` |
+
+**部署（2026-12-01 00:45；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v149-binding-value-proof-20261201/CharacterPanel-pre.{dll,pdb,ini}`（DLL `51BF9E06…` = v148）。安装位换 v149 DLL/PDB；INI 保持 `5716965F…` 未动。
