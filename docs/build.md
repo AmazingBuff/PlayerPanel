@@ -2897,3 +2897,12 @@ build\transition_probe_test.exe
 - 斧/匕首 equip 同样应有 candidates；unequip 全部不回归。
 - 进存档不卡死（BFR 展开每次只跟着已审计的 +0x50 走一次，且用 `walked` 集防环）；`elapsed_ms` 应仍为秒级以内。
 - 若 `bfr=0` 且图仍只有 `0_Master.hkb`，说明装备子图既不在 `activeNodes` 也没有 BFR 挂在主图模板树上——那条路只能从**克隆实例**（`nodeClone`）而非模板（`nodeTemplate`）取，需要再改取值来源。
+
+**构建（2026-11-30 22:40，干净树 HEAD `25137fb`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-v141-bfr-linked-graph-20261130-25137fb57f-cl94faaed0c6-20261130T143951Z`。离线测试 3+7 全过。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,103,808 | `23631ECDC5071A2392C14ACD4DD85A8854FF040FFD2E33905052F591B85C73F1` |
+| CharacterPanel.pdb | 57,212,928 | `DD9B451888AF63AF8CB01F1DB6E4EFE5C2EC6CA0C5A5BE787C3BFACAF705FC79` |
+
+**部署（2026-11-30 22:40；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v141-bfr-linked-graph-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `E17EDD15…` = v140）。安装位换 v141 DLL/PDB，逐位核对一致（DLL `23631ECD…`、INI `E92EB7E4…` 未动）。
