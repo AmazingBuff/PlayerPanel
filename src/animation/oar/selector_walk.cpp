@@ -274,10 +274,19 @@ namespace oar
         // 0x1964250 at runtime, not the 0x17a5fb0 the header suggests), and this image's RTTI
         // table has no usable references, so the runtime pointer is the reliable identity.
         void log_selector_detail(void const* node, GeneratorKind kind, SelectorRole role,
-            std::int32_t variable, std::string_view name)
+            std::int32_t variable, std::string_view name,
+            std::uintptr_t value_words, std::int32_t word_count)
         {
             if (!animation::detailed_animation_trace()) return;
             const std::uintptr_t vtable = read_at<std::uintptr_t>(node, 0);
+            // The binding's live effect is the whole question: the variable value and the
+            // selector's index member come from the same activation write. Printing both makes
+            // "binding copies the variable into the index member" checkable in one log line.
+            const std::int32_t variable_value =
+                variable >= 0 && value_words && variable < word_count
+                    ? read_at<std::int32_t>(reinterpret_cast<void const*>(value_words),
+                        sizeof(std::int32_t) * static_cast<std::size_t>(variable))
+                    : 0;
             // ManualSelectorGenerator keeps its generator array at +0x48 and the selected index
             // at +0x58; StateMachine keeps states at +0x90 and resolves through +0x102.
             if (kind == GeneratorKind::e_manual_selector)
@@ -295,16 +304,16 @@ namespace oar
                     void const* const picked = read_at<void const*>(generators, static_cast<std::size_t>(selected) * sizeof(void*));
                     if (picked && readable(picked, sizeof(void*))) picked_name = node_name(picked);
                 }
-                logger::info("SELECTOR WALK detail role={} kind=msg name='{}' vtable={:#x} var={} count={} selected={} picked='{}'",
-                    static_cast<int>(role), name, vtable, variable, count, selected, picked_name);
+                logger::info("SELECTOR WALK detail role={} kind=msg name='{}' vtable={:#x} var={} value={} count={} selected={} picked='{}'",
+                    static_cast<int>(role), name, vtable, variable, variable_value, count, selected, picked_name);
                 return;
             }
             if (kind == GeneratorKind::e_state_machine)
             {
                 const std::int32_t current = read_at<std::int32_t>(node, StateMachine_Current_Offset);
                 const std::uint16_t packed = read_at<std::uint16_t>(node, StateMachine_Index_Offset);
-                logger::info("SELECTOR WALK detail role={} kind=sm name='{}' vtable={:#x} var={} currentStateID={} index-field={:#x} decoded={}",
-                    static_cast<int>(role), name, vtable, variable, current, packed, packed >> 1);
+                logger::info("SELECTOR WALK detail role={} kind=sm name='{}' vtable={:#x} var={} value={} currentStateID={} index-field={:#x} decoded={}",
+                    static_cast<int>(role), name, vtable, variable, variable_value, current, packed, packed >> 1);
             }
         }
 
@@ -361,7 +370,12 @@ namespace oar
                     {
                         selectors.push_back({ step.node, graph_index, variable, role });
                         ++count;
-                        log_selector_detail(step.node, kind, role, variable, step.name);
+                        // variableValueSet+0x10 is the audited word-array pointer and +0x18 the
+                        // word count (transition_probe.cpp reads the same pair).
+                        const RE::hkbVariableValueSet* const values = graph.behavior->variableValueSet.get();
+                        log_selector_detail(step.node, kind, role, variable, step.name,
+                            values ? read_at<std::uintptr_t>(values, 0x10) : 0,
+                            values ? read_at<std::int32_t>(values, 0x18) : 0);
                     }
                 }
                 if (step.depth + 1 == Max_Depth || seen.size() == Max_Graph_Nodes || edges_left == 0) continue;

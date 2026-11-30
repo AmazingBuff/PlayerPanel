@@ -3156,3 +3156,17 @@ SELECTOR WALK detail role=… kind=sm  name='…' vtable=0x… var=35 currentSta
 | CharacterPanel.pdb | 57,253,888 | `6D5C08D6E5CD69376F98C1FA6DB2757EDAB8ED3C4C726891BA42C6C2FD67A724` |
 
 **部署（2026-12-01 00:34；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v148-phase-word-boundary-20261201/CharacterPanel-pre.{dll,pdb,ini}`（DLL `10E95092…` = v147）。安装位换 v148 DLL/PDB；INI 保持 `5716965F…`（`ClipActivateWatch=true` + `DetailedAnimationTrace=true`）未改动。
+
+### v149 明细行加变量值——闭环绑定写入验证（2026-12-01；已构建、已部署，待上机）
+
+**目的（回到主线：找装备选名环节）**：选名三环节中 ②（Update 索引）③（读 +0x48 字段）已有静态+运行证据，唯独 **① 绑定写入**（`iRightHandType → selectedGeneratorIndex`）没有运行时实证。静态定位绑定执行函数未果（+0x58 的 32 位直接写在全 Havok 区仅 1 处且是构造器 `0xA83897`；`Binding+0x10/0x1C` 的访问点逐一排除：56944=变量拷贝展开、57031=析构清理、57039=事件队列、56965/57040/57044 边界外）——绑定写走 `memberOffset` 寄存器间接寻址，特征搜索不可靠。
+
+**改用运行时闭环**：绑定若真的把变量值拷进索引成员，那么**同一时刻**读到的 `变量值` 与 `selected` 必然相等。v147 明细行只打了 `selected`，没打变量值，无法验证。v149 在明细行加 `value=`（`iRightHandType` 的运行时值，经已审计的 `variableValueSet+0x10` 词数组读出，与 `transition_probe.cpp` 同口径）。
+
+**判读（下一轮上机即可闭环）**：
+- `value=4 selected=4` → 绑定写入实证成立，环节 ① 落定：**绑定=变量值→索引成员的拷贝**，走读复现的就是它。
+- `value=4 selected=0` → 绑定未执行（图未激活或激活时 `needsValueAtActivation` 未触发），选名环节比预想更晚（在 Activate 之后的首次 Update）。
+- `value=X selected=X`（X≠0..12）→ 索引成员语义不是"数组下标"，需要重审 MSG 布局。
+- 世界里拔收武器后再看：如果绑定是激活时执行，值会停留在最后装备的武器码上。
+
+**离线测试**：3+7+10 全过。
