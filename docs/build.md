@@ -3084,3 +3084,12 @@ v143 关闭钉锤 equip 后补的回归网。走读本身读活的行为图、�
 - **在世界里拔收武器**（不是面板内），让世界图真正激活装备 clip；随后打开面板做同类装备切换，查询时应能读到那条世界激活。
 - 预期日志：`CLIP ACTIVATE actor=… phase=equip predicted='Animations\Mac_Equip.hkx' activated='…' match=equal|mismatch adopt=…`。
 - 若仍是 `observed=none`：说明世界图的装备 clip 在本次会话从未经 `Activate`（可能一直是复用同一 clip 实例），需改在**面板关闭时的世界拔收瞬间**打印，而不是等面板查询时回溯。
+
+**构建（2026-11-30 23:42，干净树 HEAD `2e1d23b`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-v146-world-graph-observe-20261130-2e1d23b826-cl94faaed0c6-20261130T154205Z`。离线测试 **3+7+10 全过**。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,112,512 | `B84088F081BD7CB4F436F85380F42FDE4C9E5AE07B86F08B208EC8C9B6CCC059` |
+| CharacterPanel.pdb | 57,245,696 | `46BC5CE4478143791CEDB660ACE355E46DF52F5B1C7BD2ACA347145C8B21FF8C` |
+
+**部署（2026-11-30 23:42；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v146-world-graph-observe-20261130/CharacterPanel-pre.{dll,pdb,ini}`（DLL `29D7D654…` = v145）。安装位换 v146 DLL/PDB；INI **保持 `ClipActivateWatch=true` 不动**（`5716965F…`，与 v145 观测轮同一份），使下一轮直接进入观测状态。
