@@ -3194,3 +3194,12 @@ SELECTOR WALK detail role=… kind=sm  name='…' vtable=0x… var=35 currentSta
 - `adopt=true` 不应再出现（观测环里只剩 idle/locomotion 等 equip 方向不相关的激活，全部被方向+家族双重过滤拒绝）。
 - 世界拔收一轮钉锤→斧→匕首后，`observed=` 应能读到**同族同相**的正确激活名（若世界图确实在面板外激活了装备 clip）。
 - 明细行结论复现：SM `value=` 跟武器、索引成员恒 0（绑定不写成员的结论应稳定重现）。
+
+**构建（2026-12-01 00:52，干净树 HEAD `3d85393`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-v150-direction-word-20261201-3d853938ed-cl94faaed0c6-20261130T165249Z`。离线测试 3+7+10 全过。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,113,536 | `747D251CF6F0DFCE0310C365DD906471F23C8425A0ED3BE58B25BAAE5C365E66` |
+| CharacterPanel.pdb | 57,262,592 | `0B3DDD5191C6025A196F848A8562893598A54C786624DC731A20EE87A887B43D` |
+
+**部署（2026-12-01 00:52；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v150-direction-word-20261201/CharacterPanel-pre.{dll,pdb,ini}`（DLL `0F08620E…` = v149）。安装位换 v150 DLL/PDB；INI 保持 `5716965F…` 未动。
