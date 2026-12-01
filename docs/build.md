@@ -3252,7 +3252,11 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 | CharacterPanel.dll | 2,143,744 | `36D019B0F4C49FDC6C9F46450D83F8732EA8C0C77A2C09E96B2C83B66B514BD3` |
 | CharacterPanel.pdb | 57,798,656 | `45FBB542C8BD519F9440F803D916F431442C78A30BC34E1991A5262EF547647F` |
 
-**状态**：已构建，**未部署、未上机**。安装位现为 v150（崩溃前的已知良好组合）。修复后装载/激活/取名/teardown 是否走通全部未验。
+**状态**：已构建、已部署，**未上机**。修复后装载/激活/取名/teardown 是否走通全部未验。
+
+**部署（2026-12-01 22:50；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v152-load-recipe-20261201/CharacterPanel-pre.{dll,pdb,ini}`（DLL `747D251C…`、PDB `0B3DDD51…`、INI `5716965F…`，均为 v150）。安装位换 v152 DLL/PDB（`36D019B0…` / `45FBB542…`）；INI **只在 `ClipActivateWatch=true` 之后插入新键及其注释**，其余逐字节不变（`diff` 仅 `181a182,186`）。运行 INI 现为 `D0D438D5…`，实验键状态：`PanelClipProjection=true`、`ClipActivateWatch=true`、`DetailedAnimationTrace=true`、`DisplayPose=false`、`IndependentGraph=off`。
+
+**回退**：恢复 `CharacterPanel-pre.*` 三件套并重启即可回到 v150。
 
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
