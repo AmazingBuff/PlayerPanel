@@ -3258,6 +3258,23 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 
 **回退**：恢复 `CharacterPanel-pre.*` 三件套并重启即可回到 v150。
 
+> **2026-12-01 22:50 上机判读（v152）：不再崩溃，但装载全被拒。** 日志 [v152](diagnostics/CharacterPanel-v152-projection-fallback-20261201.log)，零新 crash 文件。投影共 4 行：`hooks=installed` + **3 次 `outcome=fallback reason=project-load-unavailable detail='DefaultFemale'`**。对比 v151 只有 `hooks=installed` 一行（崩在函数首条日志之前）——**58341 崩溃点已彻底移除，63555 构造路径实测安全**。但 `63585` 装载被拒：v152 只试 `stringData->behaviorPath+projectName` 与裸 `projectName`，而源工程 `stringData` 行为路径为空、`projectName` 是无扩展名 `DefaultFemale`，两个候选退化成同一字符串。同轮 `ANIMATION QUERY/PANEL` 全部正常回落既有选择器（`1hm_idle`/`1hm_unequip` 均 `status=replacement`），实验失败未影响面板动画。判读全文 [v152 fallback README](../diagnostics/v152-projection-fallback-20261201/README.md)。**`ActivateCharacter`(58453)/`UpdateGraph`(58329)/`DeactivateGraph`(58331) 与 clip 收集链仍完全未验**——一次都没走到。
+
+### v153 装载候选改为 race 字段序列（2026-12-01；已构建、已部署）
+
+**实现**（`45ab223`）：完整复刻 2026-10-24 loader 审计登记的候选顺序——`race->behaviorGraphs[sex].model` → `behaviorGraphProjectNames[sex]` → `rootBehaviorGraphNames[sex]` → `stringData->behaviorPath+projectName`，去重、上限 4、任一接受即停。新增 `phase=paths`（sex / behavior-path / project-name / 候选数）与逐次 `phase=load-try i/N source=… outcome=…` 诊断行，下一轮若仍失败可直接看出哪个字段为空、哪个候选被拒。
+
+**构建（2026-12-01 22:51，干净树 HEAD `45ab223`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-panel-clip-projection-v153-race-paths-20261201-45ab223656-cl94faaed0c6-20261201T145158Z`。离线测试 10+7+3+2 全过。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,148,864 | `A7B90D19FBD471E1A1DE2FEE9E9FF0C38482DFC72CA0D3B09A580089A1608660` |
+| CharacterPanel.pdb | 57,798,656 | `9876C0C33AF71D79000992DDB1D4A7E644C11CD2220DC4C9827A3D30388789F7` |
+
+**部署（2026-12-01 22:53；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v153-race-paths-20261201/CharacterPanel-pre.{dll,pdb,ini}`（= v152：`36D019B0…` / `45FBB542…` / `D0D438D5…`）。安装位换 v153 DLL/PDB；**INI 未改动**（实验键已就位，`diff` 为空）。
+
+**回退**：恢复 `dist/v153-race-paths-20261201/CharacterPanel-pre.*` 回 v152，或 `dist/v152-load-recipe-20261201/CharacterPanel-pre.*` 回 v150。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。
