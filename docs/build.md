@@ -3204,6 +3204,41 @@ SELECTOR WALK detail role=… kind=sm  name='…' vtable=0x… var=35 currentSta
 
 **部署（2026-12-01 00:52；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v150-direction-word-20261201/CharacterPanel-pre.{dll,pdb,ini}`（DLL `0F08620E…` = v149）。安装位换 v150 DLL/PDB；INI 保持 `5716965F…` 未动。
 
+### v151 站立装备 clip 投影实验（2026-12-01；已构建，未部署）
+
+**实现**：`535aa92`。从 [截面快照](#装备选名环节调查结案快照2026-12-01v143v150) 的"两条路"里选了**第 1 条（克隆图驱动）**并落地为可关闭实验：
+
+- `src/animation/behavior_graph/panel_clip_projection.cpp`（533 行）新增 `standing_equip_base()`：深克隆源图（`CloneGraph` ID 58341）→ 构造私有 `hkbCharacter`/setup/eventQueue/worldFromModel → 激活（`ActivateCharacter` 58453）→ 写六个输入变量（sneak=0、locomotion=0、`iRightHandType`、右侧 equipped、左侧两词）→ 派发 `WeapEquip`（58377）→ 最多 3 次 `UpdateGraph`（58329）→ 沿 active parent path 收集**唯一**站立装备 clip 名。任一环节不成立即 `outcome=fallback` 回到既有选择器。
+- `src/animation/oar/clip_activate.cpp` 扩展出 `ProjectionScope` 与私有 character 守卫，保证世界调用仍走原链、逐流回调不被私有实例截胡。
+- `AnimationController::request` 的入场条件（`controller.cpp:1039`）限定：实验开 + 有前次观测 + 非 unequip + `kOneHanded` + 右手 form 变化 + 类型落在 `kOneHandSword..kOneHandMace` + `UI::GameIsPaused()`。
+- 开关 `[Experiment] PanelClipProjection`（默认 `false`），仓库 INI 已加键。
+- 新策略头 `panel_clip_projection_policy.h`（`UniqueBase`：重名归一、异名置 ambiguous → 强制 fallback）与 engine-free 测试 `tests/panel_clip_projection_test.cpp`（2 例）。
+
+**构建（2026-12-01 22:18，干净树 HEAD `535aa92`，submodule `94faaed0`）**：`cmake --preset Release -DCHARACTER_PANEL_BUILD_LABEL=panel-clip-projection-20261201` + `cmake --build --preset Release`，均 exit 0，无 `+dirty`，无新告警（仅既有 D9025 `/Ob2`→`/Ob3`）。身份 `CharacterPanel-scenegraph-panel-clip-projection-20261201-535aa9225a-cl94faaed0c6-20261201T141830Z`。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,143,232 | `D59AB494422A109857D956D017FD34429717E0B68EA3D569218BE2CDE6E8A19F` |
+| CharacterPanel.pdb | 57,798,656 | `5B43F84A64F96C4FDAC88669B18D5840BA519C7961E3BA67F0E26CE36D449120` |
+
+**离线测试（本次新跑，MSVC 14.52 `cl /std:c++latest /W4 /WX /utf-8`，四组全过）**：`selector_walk_policy_test` **10** 例、`torch_shield_policy_test` **7** 例、`animation_mapping_test` **3** 例、`panel_clip_projection_test` **2** 例（新增，首次编译）。脚本 `build/offline-v151/run_tests.bat`，命令行如下（`/utf-8` 必需：源码含中文注释，缺省代码页 936 下 `C4819` 在 `/WX` 下为错误）：
+
+```batch
+call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
+for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_test panel_clip_projection_test) do (
+  cl /nologo /std:c++latest /utf-8 /EHsc /W4 /WX /I src "tests\%D.cpp" /Fobuild\offline-v151\%D.obj /Febuild\offline-v151\%D.exe
+  build\offline-v151\%D.exe
+)
+```
+
+**状态**：已构建、已部署，**未上机**。
+
+**部署（2026-12-01 22:26；Skyrim/SKSE 未运行）**：部署前三件套备份 `dist/v151-panel-clip-projection-20261201/CharacterPanel-pre.{dll,pdb,ini}`（DLL `747D251CF6F0DFCE0310C365DD906471F23C8425A0ED3BE58B25BAAE5C365E66` = v150、PDB `0B3DDD51…` = v150、INI `5716965F…` = v150 观测档）。安装位换 v151 DLL/PDB（`D59AB494…` / `5B43F84A…`）；INI **只在 `ClipActivateWatch=true` 之后插入新键及其注释**，其余逐字节不变（`diff` 仅 `181a182,184`）。运行 INI 现为 `226B5F2E…`，实验键状态：`PanelClipProjection=true`、`ClipActivateWatch=true`、`DetailedAnimationTrace=true`、`DisplayPose=false`、`IndependentGraph=off`。
+
+**回退**：恢复 `CharacterPanel-pre.*` 三件套并重启即可回到 v150。
+
+上机步骤与逐项判据见 [Animation § Standing equip clip projection](animation.md#standing-equip-clip-projection)（站立 + 潜行两次背包试验）。离线结果不建立原生行为、视觉等价或 teardown 安全。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。
