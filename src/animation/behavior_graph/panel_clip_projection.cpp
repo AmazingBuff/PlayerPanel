@@ -20,6 +20,8 @@
 #include "RE/H/hkbProjectData.h"
 #include "RE/H/hkbStateMachine.h"
 #include "RE/H/hkbSymbolIdMap.h"
+#include "RE/T/TESNPC.h"
+#include "RE/T/TESRace.h"
 
 #include <Windows.h>
 #include <detours/detours.h>
@@ -475,23 +477,59 @@ namespace animation::behavior_graph::panel_clip_projection
 
         // v152: the G2-verified construct/load recipe replaces the unverified 58341 clone.
         // 63585 takes a NUL-terminated full project path and resolves it against the global
-        // hkbProjectData registry; every candidate is pre-registered in a bounded order and
-        // a rejected path unwinds to a bare shell without touching source or registry.
+        // hkbProjectData registry. v153: the single `behaviorPath + projectName` candidate was
+        // rejected in game (detail='DefaultFemale'), because the source's stringData behavior
+        // path is empty and projectName is extension-less. The race fields the 2026-10-24
+        // loader audit registered are now tried first, in the same order and with the same
+        // bounded budget, and a rejected candidate unwinds to a bare shell.
         const RE::hkbProjectData* const project = original.projectData.get();
         const RE::hkbProjectStringData* const strings = project ? project->stringData.get() : nullptr;
         const char* const behavior_path = strings && !strings->behaviorPath.empty() ? strings->behaviorPath.c_str() : "";
         const std::string source_project_name = source.projectName.c_str();
+
+        std::array<std::pair<char const*, std::string>, 4> tries{};
+        std::size_t try_count = 0;
+        const auto push_try = [&tries, &try_count](char const* origin, char const* value)
+        {
+            if (!value || !*value || try_count == tries.size()) return;
+            for (std::size_t existing = 0; existing < try_count; ++existing)
+                if (tries[existing].second == value) return;
+            tries[try_count++] = { origin, std::string(value) };
+        };
+
+        const RE::Actor* const holder = source.holder;
+        const RE::TESRace* race = nullptr;
+        std::size_t sex = 0;
+        if (holder && holder->GetActorBase())
+        {
+            if (const RE::TESNPC* const npc = holder->GetActorBase()->As<RE::TESNPC>())
+                sex = npc->GetSex() == RE::SEX::kFemale ? 1u : 0u;
+            race = holder->GetRace();
+        }
+        if (race)
+        {
+            push_try("race-bg-model", race->behaviorGraphs[sex].model.c_str());
+            push_try("race-project-name", race->behaviorGraphProjectNames[sex].c_str());
+            push_try("race-root-name", race->rootBehaviorGraphNames[sex].c_str());
+        }
         std::string rebuilt(behavior_path);
         if (!rebuilt.empty() && rebuilt.back() != '\\' && rebuilt.back() != '/') rebuilt += '\\';
         rebuilt += source_project_name;
+        push_try("string-data-rebuilt", rebuilt.c_str());
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=paths sex={} "
+            "behavior-path='{}' project-name='{}' candidates={}", actor_id, request, sex, behavior_path,
+            source_project_name, try_count);
 
         static const REL::Relocation<LoadGraph> load_project{ REL::ID(63585) };
         bool loaded = false;
-        if (!rebuilt.empty() && rebuilt != source_project_name)
-            loaded = load_project(&scratch.shell(), rebuilt.c_str(), false);
-        if (!loaded && !source_project_name.empty())
-            loaded = load_project(&scratch.shell(), source_project_name.c_str(), false);
-        if (!loaded) return fallback("project-load-unavailable", rebuilt);
+        for (std::size_t index = 0; index < try_count && !loaded; ++index)
+        {
+            loaded = load_project(&scratch.shell(), tries[index].second.c_str(), false);
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=load-try {}/{} "
+                "source={} path='{}' outcome={}", actor_id, request, index + 1, try_count,
+                tries[index].first, tries[index].second, loaded ? "accepted" : "rejected");
+        }
+        if (!loaded) return fallback("project-load-unavailable", source_project_name);
 
         RE::hkbBehaviorGraph* const graph = character.behaviorGraph.get();
         if (!graph || graph == source_graph) return fallback("loaded-graph-unavailable");
