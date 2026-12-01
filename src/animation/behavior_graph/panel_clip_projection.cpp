@@ -28,6 +28,7 @@
 #include <array>
 #include <cstring>
 #include <span>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -51,11 +52,13 @@ namespace animation::behavior_graph::panel_clip_projection
         using ConstructShell = RE::BShkbAnimationGraph* (*)(RE::BShkbAnimationGraph*, RE::Actor*, bool);
         using DestroyShell = void (*)(RE::BShkbAnimationGraph*);
         using ConstructSetup = RE::hkbCharacterSetup* (*)(RE::hkbCharacterSetup*);
-        using CloneGraph = RE::hkbBehaviorGraph* (*)(RE::hkbBehaviorGraph const*, bool, bool, bool,
-            void const*, void const*, RE::hkbGenerator*, void*);
-        using BuildContext = RE::hkbContext* (*)(RE::hkbContext*, RE::hkbCharacter*, void*, void*, void*);
+        // v152: 58341 was assumed to be a deep `hkbBehaviorGraph` clone; the 1.6.1170 crash
+        // proved otherwise (it drives 60121 -> 57620 with a null receiver). The projection now
+        // reuses the G2-verified construct/load recipe (63555 + 63585) instead.
+        using LoadGraph = bool (*)(RE::BShkbAnimationGraph*, const char*, bool);
+        using BuildContext = void (*)(RE::hkbContext*, RE::hkbCharacter*, void*, void*, void*);
         using ActivateCharacter = void (*)(RE::hkbCharacter*);
-        using DispatchEvent = void (*)(RE::hkbBehaviorGraph*, RE::hkbContext&, RE::hkbEvent const*);
+        using DispatchEvent = void (*)(RE::hkbBehaviorGraph*, RE::hkbContext const&, RE::hkbEvent const*);
         using UpdateGraph = void (*)(RE::hkbBehaviorGraph*, RE::hkbContext&, float);
         using DeactivateGraph = void (*)(RE::hkbBehaviorGraph*, RE::hkbContext&);
         using UpdateActiveNodes = void (*)(RE::hkbBehaviorGraph*, RE::hkbContext&, void*);
@@ -135,6 +138,7 @@ namespace animation::behavior_graph::panel_clip_projection
             ScratchShell& operator=(ScratchShell const&) = delete;
 
             [[nodiscard]] RE::hkbCharacter& character() noexcept { return m_shell->characterInstance; }
+            [[nodiscard]] RE::BShkbAnimationGraph& shell() noexcept { return *m_shell; }
             [[nodiscard]] bool isolated() const noexcept
             {
                 return !m_shell->holder && !m_shell->behaviorGraph && !m_shell->characterInstance.world;
@@ -143,8 +147,13 @@ namespace animation::behavior_graph::panel_clip_projection
             [[nodiscard]] RE::hkbContext& context()
             {
                 // Native traversal temporarily stores a borrowed pointer map at +0x10.
+                // v152: 58315 returns void and fills the caller's context (the verified
+                // context_builder_t signature in independent_graph.cpp); the earlier
+                // pointer-returning declaration read whatever happened to be in RAX.
                 static const REL::Relocation<BuildContext> build{ REL::ID(58315) };
-                return *build(reinterpret_cast<RE::hkbContext*>(m_context.data()), &character(), nullptr, nullptr, nullptr);
+                RE::hkbContext& context = *reinterpret_cast<RE::hkbContext*>(m_context.data());
+                build(std::addressof(context), &character(), nullptr, nullptr, nullptr);
+                return context;
             }
 
         private:
@@ -464,14 +473,31 @@ namespace animation::behavior_graph::panel_clip_projection
             character.eventQueue.get() == original.eventQueue.get() || character.worldFromModel == original.worldFromModel)
             return fallback("private-character-unavailable");
 
-        static const REL::Relocation<CloneGraph> clone_deep{ REL::ID(58341) };
-        RE::hkbBehaviorGraph* const graph = clone_deep(source_graph, true, true, true, nullptr, nullptr, nullptr, nullptr);
-        if (!graph || graph == source_graph) return fallback("deep-clone-unavailable");
-        character.behaviorGraph.reset(graph);
-        graph->RemoveReference();
+        // v152: the G2-verified construct/load recipe replaces the unverified 58341 clone.
+        // 63585 takes a NUL-terminated full project path and resolves it against the global
+        // hkbProjectData registry; every candidate is pre-registered in a bounded order and
+        // a rejected path unwinds to a bare shell without touching source or registry.
+        const RE::hkbProjectData* const project = original.projectData.get();
+        const RE::hkbProjectStringData* const strings = project ? project->stringData.get() : nullptr;
+        const char* const behavior_path = strings && !strings->behaviorPath.empty() ? strings->behaviorPath.c_str() : "";
+        const std::string source_project_name = source.projectName.c_str();
+        std::string rebuilt(behavior_path);
+        if (!rebuilt.empty() && rebuilt.back() != '\\' && rebuilt.back() != '/') rebuilt += '\\';
+        rebuilt += source_project_name;
+
+        static const REL::Relocation<LoadGraph> load_project{ REL::ID(63585) };
+        bool loaded = false;
+        if (!rebuilt.empty() && rebuilt != source_project_name)
+            loaded = load_project(&scratch.shell(), rebuilt.c_str(), false);
+        if (!loaded && !source_project_name.empty())
+            loaded = load_project(&scratch.shell(), source_project_name.c_str(), false);
+        if (!loaded) return fallback("project-load-unavailable", rebuilt);
+
+        RE::hkbBehaviorGraph* const graph = character.behaviorGraph.get();
+        if (!graph || graph == source_graph) return fallback("loaded-graph-unavailable");
         if (!graph->rootGenerator || graph->rootGenerator.get() == source_graph->rootGenerator.get() ||
-            graph->data.get() != &data || graph->isActive || graph->activeNodes || graph->variableValueSet)
-            return fallback("deep-clone-not-private");
+            graph->isActive || graph->activeNodes)
+            return fallback("loaded-graph-not-private");
         const std::int32_t event_id = equip_event(*graph);
         if (event_id < 0) return fallback("weapequip-unavailable");
         if (!init_private_setup(character, original, *router->Heap)) return fallback("private-setup-unavailable");
