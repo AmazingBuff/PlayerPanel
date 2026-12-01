@@ -3239,6 +3239,21 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 
 上机步骤与逐项判据见 [Animation § Standing equip clip projection](animation.md#standing-equip-clip-projection)（站立 + 潜行两次背包试验）。离线结果不建立原生行为、视觉等价或 teardown 安全。
 
+> **2026-12-01 22:27 上机判读（v151）：站立装备直接崩溃。** [崩溃报告](../diagnostics/v152-projection-crash-20261201/crash-2026-12-01-22-27-18.log) 的栈 `CharacterPanel.dll!standing_equip_base (panel_clip_projection.cpp:468)` → `58341+0xDE` → `60121+0x1E1` → `57620+0x60 (mov rax,[rcx], rcx=0)` 三帧在 1.6.1170 address library 上逐字节咬合，说明 **`REL::ID(58341)` 不是 `hkbBehaviorGraph` 深克隆**——它是一个需要非空接收者的例程，被错误签名调用后对空指针做虚调用。面板日志全文只有 `hooks=installed` 一行、**没有任何 `phase=` 行**，与"崩溃早于函数内第一条日志"一致。同轮还查出 `58315` 被声明成返回 `hkbContext*`，而 G2 已验证的签名是 **void 返回、填调用者传入的 context**。安装位已回退 v150。判读全文 [v152 crash README](../diagnostics/v152-projection-crash-20261201/README.md)。
+
+### v152 投影改用已验证装载配方（2026-12-01；已构建，未部署）
+
+**实现**（`b48e15d`）：删掉 58341 与 `CloneGraph` 声明，改用 G2 全程验证过的 **63555 构造 + 63585 装载**——63585 取 `behaviorPath + projectName` 完整路径、失败回退裸 `projectName`，装载后校验 `behaviorGraph` 非空、`rootGenerator` 不等于源、未激活、无 activeNodes，任一不成立即 `outcome=fallback`。`58315` 改正为 void 返回并填调用者 context。入场条件、六个输入、`WeapEquip` 派发、三次 `UpdateGraph`、唯一名收集、`ProjectionScope` 守卫与 teardown 顺序全部不变。
+
+**构建（2026-12-01 22:42，干净树 HEAD `b48e15d`，submodule `94faaed0`）**：configure + build exit 0，无 `+dirty`，无新告警。身份 `CharacterPanel-scenegraph-panel-clip-projection-v152-load-recipe-20261201-b48e15d9d8-cl94faaed0c6-20261201T144238Z`。离线测试 10+7+3+2 全过。
+
+| 件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| CharacterPanel.dll | 2,143,744 | `36D019B0F4C49FDC6C9F46450D83F8732EA8C0C77A2C09E96B2C83B66B514BD3` |
+| CharacterPanel.pdb | 57,798,656 | `45FBB542C8BD519F9440F803D916F431442C78A30BC34E1991A5262EF547647F` |
+
+**状态**：已构建，**未部署、未上机**。安装位现为 v150（崩溃前的已知良好组合）。修复后装载/激活/取名/teardown 是否走通全部未验。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。
