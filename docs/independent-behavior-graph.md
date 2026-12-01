@@ -10,7 +10,7 @@
 
 | 关卡 | 当前结果 | 证据边界 |
 | --- | --- | --- |
-| G1 | **PASSED，仅按方案 A 修订判据** | 空壳配对销毁、重复装载和所采源对照成立；装载图停用/销毁经 2026-10-28 审计**判为 NO-GO**（[理由](#g1-teardown-audit)）；"全局登记计数"的旧静态结论被 v35 上机读数证伪、判为无锚点（[更正](#g1-teardown-audit)）。 |
+| G1 | **PASSED，仅按方案 A 修订判据** | 空壳配对销毁、重复装载和所采源对照成立；装载图停用/销毁经 2026-10-28 审计**判为 NO-GO**（[理由](#g1-teardown-audit)）；"全局登记计数"的旧静态结论被 v35 上机读数证伪、判为无锚点（[更正](#g1-teardown-audit)）。其中"活动节点是否为克隆"一项已于 **2026-12-02 指令级取证**（[补节](#g1-teardown-clone-evidence-20261202)）：`clone_node`(0xAB4020) 的路径 ①② 会原样返回模板，故 `nodeClone` 不保证是克隆；克隆是惰性的，只在 `UpdateActiveNodes` 遍历到该节点时发生。 |
 | G2 | **PASSED（2026-10-28 v33 窗口 + v34 边界，限定范围）** | 完整窗口 120 次 eligible 调用：候选语义运动 **120/120**（1e-6、符号不变）、实际写骨 **109/116**、源 `drift=none` 且 before=after、画面连续（[v33](#g2-v33-run)）。四条边界全部成立：`reset` 中断（`steps=61` 丢弃）、重开不拼接、F7 `reason=retarget` 后 view 递增并重采基线、读档后旧候选被拒回落 OAR（[v34](#g2-v34-boundaries)）。**未覆盖**：同 controller 来源图/generation 替换、单独 frozen-only 拒绝与旧读档拒绝的确切原因、装载销毁、G3–G6；v26 的 raw 119/120 仍只是 raw 证据。 |
 | G3 | **G3-A 成立；G3-B PASSED（相位序列范围）** | [v41 源轨迹](#g3-a-contract)与 [F 候选回放](#c-g3b-f-full-replay)：0→10→1→12→0、两次外部事件、段内 clip-end 自退、源控制不漂移；不等于完整姿态相同。 |
 | G4 | **A/B/C 保留（C 已在修复版仪器上重跑关闭，2026-11-05 v69）** | [A 全窗 numeric 类型](#g4-followup-numeric)：v63 运行整窗 72/72 `type=0`、逐窗对账相等；B 限装备族选择稳定；[C 源事件兼容观察](#c-g4-c1-concurrent-events)：v66 的 `events=0` 曾因 [audit30](behavior-graph-construction-audit.md#audit30) 仪器缺陷撤回，**v69 修复版重跑（attempt 2）判据 1–6 全部成立**——`calls=64/other-graph=64` 正控、源图 `events=0`、`ring-dropped=0`、`reason=display-close`，两注入回放第九次逐位复现。零计数仍只限 58377 路由 |
@@ -127,7 +127,7 @@ ill==cap==116、in-flight-max=1）**；E2/E3 与联合验收未做 |
 | --- | --- |
 | 显示窗口边界 | **已验全部四条**：`reset` 中断（`steps=61`，无摘要）、重开不拼接、F7 `reason=retarget` + view 递增 + 重采基线、读档后旧候选被拒且无 `native-step` 残留（v34）。**未验**：同 controller 来源图/generation 替换、单独 frozen-only 拒绝；旧日志未直接记录读档拒绝的确切原因 |
 | 场景应用（物理、武器挂载交互） | 未验 |
-| 装载图停用/销毁 | **判为 NO-GO（2026-10-28 审计）**：`Deactivate` 对 `activeNodes` 无空检查，且候选与源共享 `rootGenerator`，未证活动节点条目是克隆；污染源图比崩溃更糟。收益只是每进程一张图的登记与内存，不阻塞 G3–G6。见[审计](#g1-teardown-audit) |
+| 装载图停用/销毁 | **判为 NO-GO（2026-10-28 审计）**：`Deactivate` 对 `activeNodes` 无空检查，且候选与源共享 `rootGenerator`，未证活动节点条目是克隆；污染源图比崩溃更糟。收益只是每进程一张图的登记与内存，不阻塞 G3–G6。见[审计](#g1-teardown-audit)；“是否为克隆”已于 **2026-12-02 取证**（[补节](#g1-teardown-clone-evidence-20261202)）：`clone_node` 路径 ①② 原样返回模板 |
 | 全局登记计数 | **无锚点、不立项**：v35 探针在 23:16 上机读回 `300474432->300474432`，重审指令确认 `[0x315C950]+0x228` 是不变的奇偶/序列值、`inc` 未写回、`63529` 只是无锁追加而非登记；旧审计那句话判为误读（[更正](#g1-teardown-audit)） |
 | G3–G6、独立 OAR 语境 | G3-A、G3-B/F 相位回放保留；G4 A/B/C 保留（C 已在修复版仪器上重跑关闭）；E1 修复版取证缺口已闭合（[v69 第二轮](#c-g5-e1-v69-run2)），输出完成/寿命/同代快照待原生审计，G5/G6 未通过 |
 | 缺失项逐名与语义核对 | v33 的 `missing=7` 只按预算列了 4 个名字，其余 3 个未列名，不能逐一断言全部非骨 |
@@ -1888,6 +1888,62 @@ BehaviorGraphProbe=true
 **为什么仍判 NO-GO**：三份日志（22:28 / 22:47 / 23:00）里候选与源的 `root-generator` 是**同一个指针**（`0x1c7b4322c70` / `0x1f134ae2c70` / `0x201343a2c70`），而 `active-nodes` 各自独立（候选 `…/97`、源 `…/111`）。也就是说加载器把项目级生成器树作为共享数据借给候选，激活时才建自己的活动节点数组。Deactivate 的循环正好走 `activeNodes` 条目并对部分条目回调——**若任一条目指向共享模板而非克隆，就会改到源图的状态**。这与崩溃不是一个量级：崩溃可复现、可放弃；源图被污染会跟着存档走。在"活动节点条目是否为克隆"取证之前，正常存档上不做销毁实验。
 
 **收益核算**：候选每进程至多一张（`attempted` 静态 + `retained` 分支），已装载即不再分配。销毁能换回的是"一次进程内的一个图 + 一条登记"，不是可累积的泄漏。因此它是质量项，不是稳定性项，**不阻塞 G3–G6**。
+
+<a id="g1-teardown-clone-evidence-20261202"></a>
+### G1 遗留一补：活动节点是否克隆（2026-12-02 指令级取证）
+
+> 本节只回答 2026-10-28 判定留下的那一个取证缺口——"活动节点条目是否为克隆"。它不改变 2026-10-28 的判定文本，也不裁定任何实验线的去留。
+
+**输入**。此前审计缺解包镜像，只能做推断。本轮找到并复核了 [v6-A 离线审计](diagnostics/g5-transition-probe-v5-20261119/hkx/stateinfo_layout_audit.md) 登记过的同一件解包镜像 `build/g1-audit-20261023/SkyrimSE.original.exe.unpacked.exe`，SHA-256 `843823C115DBC56B5E9740350DB49170CC4EEA013A79513B7FD066DEEC719A2B`，与登记值逐位一致。地址库 `versionlib-1-6-1170-0.bin` 按 delta 编码解出 `58331 → 0xAB1F70`、`63555 → 0xBAD070`、`63556 → 0xBAD2C0`、`59319 → 0xAD5570`、`59327 → 0xAD6CE0`、`60079 → 0xB0FB70`。
+
+**节点克隆函数 `0xAB4020`**（`clone_node(graph, template)`，rcx=graph，rdx=template）四条路径：
+
+```c
+void* clone_node(hkbBehaviorGraph* graph, hkbNode* templ)
+{
+    // ① 节点类型字节 +0x42 == 2 → 原样返回模板
+    if (*(uint8_t*)((char*)templ + 0x42) == 2)
+        return templ;                                  // 0xAB402A cmp / 0xAB4034 je → 0xAB40AB
+                                                       // 0xAB40AB: mov rax,rdx ; ret
+    // ② 图上没有 template→clone 映射 → 同样原样返回模板
+    if (graph->nodeTemplateToCloneMap == NULL)         // 0xAB4036 mov rcx,[rcx+0xE0] / 0xAB4040 test
+        return templ;                                  // 同一 0xAB40AB 出口
+
+    // ③ 该模板此前已克隆过 → 复用登记过的那个克隆
+    clone = map_lookup(graph->nodeTemplateToCloneMap, templ);   // 0xAB404A call 0x140A8C590
+    if (clone != NULL) return clone;                   // 0xAB4052 test / 0xAB4055 jne → 0xAB4098
+                                                       // 0xAB4098: mov rax,rdi ; ret
+
+    // ④ 首次克隆 → 走 vtable+0x60，并双向登记
+    clone = templ->vtbl[0x60/8](templ, graph);         // 0xAB4060 call *0x60(%rax)
+    map_insert(graph->nodeTemplateToCloneMap, templ, clone);   // 0xAB407A call 0x140A8C690
+    map_insert(graph->nodeCloneToTemplateMap, clone, templ);   // 0xAB407F mov rcx,[rsi+0xE8]
+    return clone;
+}
+```
+
+`0x140A8C590` 是标准开放寻址哈希查找（`imul $0x9e3779b1` + 线性探测 + `cmpq $-1` 空槽哨兵），键为指针，落在 `graph+0xE0`。反向表在 `graph+0xE8`。
+
+**这两条结果如何落在节点记录上**。构图函数 `0xAD6CE0` 把 `clone_node` 的返回值与原始模板分别写进不同的字段：
+
+```asm
+140ad6da9: mov  %rsi,%rdx            ; rdx = 模板（rsi 在 0xAD6D06 由 rcx 赋值）
+140ad6db3: call 0x140ab4020          ; clone_node
+140ad6dc1: mov  %rax,-0x41(%rbp)     ; 暂存
+...
+140ad71e2: mov  %rax,0x58(%rdi)      ; nodeInfo->nodeClone    (+0x58)
+140ad71f8: mov  %rsi,0x50(%rdi)      ; nodeInfo->nodeTemplate (+0x50)
+140ad71f1: mov  %eax,0x70(%rdi)      ; 子项数量
+140ad72d5: mov  %eax,0x74(...)       ; 首项下标（来自子索引表 size）
+```
+
+字段偏移与 [hkbNodeInfo](../../extern/CommonLibSSE/include/RE/H/hkbNodeInfo.h) 一致（`nodeTemplate +0x50`、`nodeClone +0x58`、`behavior +0x60`，记录 0x90 B）。**构图入口**在 `0xB0FD8A` 调用 `59319`（`0xAD5570`），实参为 `graph+0x80`（rootGenerator）、`graph+0x98`（activeNodes）、`graph+0xA8`（子索引表），与 2026-11-20 v6-A 审计一致。
+
+**判定**。`nodeClone` 字段**不保证是克隆**：路径 ① 与路径 ② 都原样返回 `templ`。也就是说，只要某个节点类型字节为 2，或该图的 `nodeTemplateToCloneMap` 尚未建立，`activeNodes` 条目的 `+0x58` 就与源图是同一个指针。2026-10-28 判定中"若任一条目指向共享模板而非克隆，就会改到源图的状态"这一条，**机制确实存在，不是假想**。
+
+**克隆是惰性的**。只有在 `UpdateActiveNodes` 遍历到某节点时才调一次 `clone_node`，所以"装载完成、尚未激活"的图，其活动节点表要么为空（尚无条目），要么整棵树仍是共享模板。这与日志观察一致：`declared-root-clone=0x0`，而 `template-to-clone` 非空——引擎用映射表而不是 `rootGeneratorClone` 字段来管理克隆关系。
+
+**本轮未取证的部分**（不得外推）：没有验证任一具体节点类型字节的真实取值分布（即实际有多少节点走路径 ①/②），也没有验证 `Deactivate` 回调实际命中的条目集合与 `+0x88` 标记的对应关系。本节的结论只到"共享模板的返回路径存在且可达"，不到"某次销毁一定会污染源图"。`Deactivate` 中 `activeNodes` 无空检查（`0xAB1FB4` 读 `+0x98` 后 `0xAB1FC3` 直接 `movslq [rax+8]`）与销毁释放 `variableValueSet` 并置空（`0xAB206F`–`0xAB2087`，末置 `+0x12C=0`）两项，2026-10-28 的静态描述与反汇编逐条相符。
 
 ## G1 遗留二：全局登记计数（2026-10-28 审计 → v35 上机证伪 → v36 回滚）
 
