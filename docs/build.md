@@ -3275,6 +3275,12 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 
 **回退**：恢复 `dist/v153-race-paths-20261201/CharacterPanel-pre.*` 回 v152，或 `dist/v152-load-recipe-20261201/CharacterPanel-pre.*` 回 v150。
 
+> **2026-12-01 23:00 上机判读（v153）：装载成功，teardown 崩溃。** 日志 [v153](diagnostics/CharacterPanel-v153-crash-20261201.log)，[崩溃报告](diagnostics/v153-projection-teardown-crash-20261201/crash-2026-12-01-23-00-51.log)。**v153 的候选修复完全生效**：`phase=paths sex=1 behavior-path='' project-name='DefaultFemale' candidates=3` → `phase=load-try 1/3 source=race-bg-model path='Actors\Character\DefaultFemale.hkx' outcome=accepted`，`63585` 第一次装载成功，与 v152 判读的根因诊断一致。但随后 `outcome=fallback reason=loaded-graph-not-private`——该判据写错了：G1 审计记录"加载器把项目级生成器树作为共享数据借给候选"，**共享 `rootGenerator` 是正常现象**。fallback 导致 `ScratchShell` 析构销毁一张"装载成功但从未激活"的图，`63556+0x64` → `58331+0x53`（`movsxd r15,[rax+8]`，`rax=0`）崩溃。地址库解析两帧精确咬合（`58331`=`0xAB1F70`、`0xAB1FC3`=+0x53；`63556`=`0xBAD2C0`、`0xBAD324`=+0x64）。**这是 G1 审计（2026-10-28）早已判 NO-GO 的操作**：`Deactivate` 对 `activeNodes` 无空检查（未激活的图 `activeNodes=0`），且候选与源共享 `rootGenerator`、销毁可能污染源图——审计原话"崩溃可复现、可放弃；源图被污染会跟着存档走"。`independent_graph.cpp:1813` 的现成契约也写明装载图"cannot be destroyed while unactivated"，既有做法是永不释放。判读全文 [v153 teardown README](../diagnostics/v153-projection-teardown-crash-20261201/README.md)。
+
+### v153 回滚（2026-12-01 23:04）
+
+安装位已回滚到 **v150**（DLL `747D251C…` / PDB `0B3DDD51…`，来自 `dist/v152-load-recipe-20261201/CharacterPanel-pre.*`），运行 INI 的 `PanelClipProjection=false`。这条投影线若要继续，必须先按 G1 门槛裁定三件事：未激活装载图能否安全销毁（G1 判不能）、`rootGenerator` 共享是否导致污染源图、以及能否绕开 `63556` 或改为先 Activate 再 Deactivate 的配对路径。**都是取证级问题，不是改几行代码能定的。**
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。
