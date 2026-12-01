@@ -24,6 +24,7 @@ set(PLUGIN_SOURCES
 	src/animation/behavior_graph/g6_ledger.cpp
 	src/animation/behavior_graph/independent_graph.cpp
 	src/animation/behavior_graph/ownership_probe.cpp
+	src/animation/behavior_graph/panel_clip_projection.cpp
 	src/animation/behavior_graph/probe_liveness.cpp
 	src/animation/behavior_graph/source_timeline.cpp
 	src/animation/behavior_graph/transition_probe.cpp

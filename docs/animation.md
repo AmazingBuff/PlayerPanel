@@ -51,6 +51,7 @@ IndependentGraph=off
 DisplayPose=false
 DisplayStep=false
 SourceTimeline=false
+PanelClipProjection=false
 ```
 
 The accepted values are lowercase and affect empty hands only:
@@ -66,7 +67,7 @@ A missing file uses the default; an invalid value logs one warning and uses the 
 
 The current [v46 first-game-pass procedure](scene-graph.md#v46-manual-regression) temporarily enables DetailedAnimationTrace and SourceTimeline while keeping IndependentGraph=off and both candidate display flags false. Its two source-window/normal-OAR workflows remain **PENDING**; they do not validate native display pacing or replay. Preserve other INI keys and restore the pre-test settings/restart afterward.
 
-The four experiment keys above are independent of `DetailedAnimationTrace`. Preserve other INI settings when enabling an experiment and restart. `DisplayPose=false` selects normal OAR playback; `DisplayPose=true/DisplayStep=false` permits a valid frozen candidate; both display flags true request eligible stepping. A stale view always returns to OAR. `SourceTimeline=true` enables the read-only F7 window outside the panel; F7 recaptures inside, while F9 stays game quickload. `IndependentGraph=off` is the safe default; use `inject` only under the [v32 checklist](independent-behavior-graph.md#v32-manual-checklist).
+The experiment keys work independently of `DetailedAnimationTrace`. Preserve other INI settings when enabling an experiment and restart. `DisplayPose=false` selects normal OAR playback; `DisplayPose=true/DisplayStep=false` permits a valid frozen candidate; both display flags true request eligible stepping. A stale view always returns to OAR. `SourceTimeline=true` enables the read-only F7 window outside the panel; F7 recaptures inside, while F9 stays game quickload. `IndependentGraph=off` is the safe default; use `inject` only under the [v32 checklist](independent-behavior-graph.md#v32-manual-checklist). The [standing equip experiment](#standing-equip-clip-projection) has its own activation guard.
 
 ## Architecture
 
@@ -94,6 +95,7 @@ Missing DAC/Smooth, unsafe tags or a two-second observation timeout do not force
 | [base_animation_cache.h](../src/animation/oar/base_animation_cache.h), [query_policy.h](../src/animation/oar/query_policy.h) | `BaseAnimationCache`, `BaseAnimationProject`, project-only sparse metadata and session-only conditions |
 | [settings.h](../src/animation/settings.h), [settings.cpp](../src/animation/settings.cpp) | `load_settings`, `unarmed_idle_setting`, `independent_graph_setting`, `display_pose`, `display_step` |
 | [controller.h](../src/animation/controller.h), [controller.cpp](../src/animation/controller.cpp) | `SourceObservation`, `AnimationController::request`, `poll`, `advance`, `retarget`, `apply_standing_pose` |
+| [panel_clip_projection.cpp](../src/animation/behavior_graph/panel_clip_projection.cpp), [clip_activate.cpp](../src/animation/oar/clip_activate.cpp) | `standing_equip_base`, `update_active_nodes_thunk`, `ProjectionScope` and the private clip activation guards |
 | [independent_graph.h](../src/animation/behavior_graph/independent_graph.h), [independent_graph.cpp](../src/animation/behavior_graph/independent_graph.cpp) | controller-owned `DisplaySession`, `request`, `retarget`, `held_display_pose`, `step_display_pose`, `record_application`, `invalidate_display_owner` |
 | [display_state_policy.h](../src/animation/behavior_graph/display_state_policy.h), [pose_motion_policy.h](../src/animation/behavior_graph/pose_motion_policy.h) | `DisplaySourceIdentity`, `DisplayWindow`, `apply_named_display_pose`, `compare_display_motion` |
 | [drive_step_policy.h](../src/animation/behavior_graph/drive_step_policy.h), [graph_observation_policy.h](../src/animation/behavior_graph/graph_observation_policy.h) | `drive_graph_step`, `ScopedGraphWorld`, `observe_graph_activity`, `observe_output_slot` |
@@ -130,6 +132,47 @@ All selected equipment Unequip transitions pass former hand IDs through `Preview
 `IsMovementDirection` reads its requested direction through the verified numeric component: 0=None answers true while standing, other directions answer false. The canonical disabled/negation path runs once. OAR 3.1.6 binary evidence and the authoritative upstream enum agree that 1=Forward. The previous all-false policy was incorrect and did not change r2 selection. `IsCombatState` retains requested-state evaluation against standing state 0; authored Smooth gates remain enforced.
 
 With detailed tracing enabled, per-query `OAR QUERY` diagnostics publish **one full candidate path per distinct project folder and rejection cause** (first signature, at most forty-eight) followed by one suppressed-count line; the earlier eight-unsupported/two-native-false split is retired, because a single pack's repeated condition could consume the whole budget before a later folder's cause was reached. Unsupported conditions identify provider and condition name; an otherwise ordinary native rejection is labelled as native conditions/eligibility returning false without guessing which condition failed. `first-query-rejection` on a traced proposal belongs to an earlier rejected candidate, not necessarily the selected candidate. Read [the OAR diagnostic boundary](oar-hooks.md#correlated-rejection-evidence-2026-10-22) and the [dated test procedure](diagnostics/display-issues-2026-10-22.md#10-2026-10-23-装备上下文与火把分层修复待上机).
+
+### Standing equip clip projection
+
+`[Experiment] PanelClipProjection=false` is the default. On AE 1.6.1170, enabling it at startup tries one temporary native graph evaluation per actual right-hand one-handed weapon equip in the paused inventory. Unequip, left-only changes, other weapon families, panel open, and appearance refresh use their existing paths.
+
+`AnimationController::request` deep-clones the source behavior and its linked behaviors through `standing_equip_base`. The native shell supplies its own character, setup, event queue, world-from-model, and pose. The experiment reads the source skeleton, animation project, and asset references. It projects zero sneak and locomotion, the current right-hand type and equipped value, and the source left-hand and magic words. It dispatches `WeapEquip` in the private graph and steps the native behavior update at most three times. The activation detour leaves world calls on their installed chain and guards the private character against ordinary clip streaming callbacks and synchronized clip activation. The trial deactivates and destroys its private runtime before returning the copied name.
+
+A candidate must activate during dispatch or update and have an active native parent path through the stationary and standing state-machine selections. The trace records the two posture inputs, the leaf and linked behavior identity, and the native posture node. A unique authored base available on the original project goes first in the normal isolated OAR query. Unavailable hooks, inputs, topology or assets, unsupported nodes, and multiple distinct bases use the existing selector and typed fallback. The eligible opt-in request skips `ClipActivateWatch` history.
+
+The [engine-free test](../tests/panel_clip_projection_test.cpp) checks that repeated names produce one result and distinct names force fallback. Keep the INI, the exact native entries and `ProjectionScope` teardown, the controller eligibility conditions, and this section synchronized. The [active-edge and state layout audit](diagnostics/g5-transition-probe-v5-20261119/hkx/stateinfo_layout_audit.md#active-edges) records the native layout used for attribution.
+
+#### In-game verification
+
+Use Skyrim AE 1.6.1170 and a build that contains `PanelClipProjection`. Apply these values to the corresponding sections of the installed `CharacterPanel.ini` and restart Skyrim.
+
+```ini
+[Experiment]
+PanelClipProjection=true
+DisplayPose=false
+
+[Diagnostics]
+DetailedAnimationTrace=true
+```
+
+1. In `CharacterPanel.log`, record `SCENEGRAPH BUILD` with `runtime=1-6-1170-0` and `PANEL CLIP PROJECTION hooks=installed` with an activation route. The route is `native-trampoline` or `native-bypasses-oar`. [Log location and build identity](code-maintenance.md#debugging-navigation)
+2. Start from a save with the target one-handed weapon unequipped in the right hand. Stand still, open the paused inventory, let the panel appear, and equip that weapon in the right hand. Observe the equip preview and its handoff to idle. Close the inventory and check that the source resumes in its standing posture with normal animation.
+3. Reload the same starting save. Enter sneak and stop moving, then repeat the same inventory action with the same weapon, left-hand equipment and OAR configuration. Close the inventory and check that the source resumes sneaking with normal animation.
+
+Match the following records by `actor` and `request` within each trial.
+
+| Check | Passing evidence |
+| --- | --- |
+| Source and temporary state | `phase=setup` reports `source-sneak=0` for the standing trial and `source-sneak=1` for the sneaking trial. `source-graph` and `private-graph` are distinct within each trial. |
+| Projected inputs | `phase=dispatch event=WeapEquip` reports `sneak=0` and `locomotion=0` in both trials, with the same right-hand weapon type. |
+| Standing branch | A capture during `dispatch` or `update` reports the same `owner` and `posture-node` names in both trials, with `standing-state=0`. An identical HKX name alone cannot distinguish paths that share an animation. |
+| Base and playback | `outcome=selected reason=original-project` reports the same base in both trials. `ANIMATION QUERY` lists it first in `bases`, and `ANIMATION PANEL ... accepted action=2` shows the corresponding `original` after path normalization. `logical`, `variant` and `bound` describe the resource that actually played. |
+| Teardown and resume | The panel plays the equip transition and returns to idle. After closing the inventory, the source resumes in its original posture and handles its normal world transitions without a crash or unexpected pose reset. |
+
+Record `outcome=fallback` and its `reason` and `detail` if the experiment declines a trial. A visible equip animation can come from the existing selector in that case. A missing projection request calls for checking startup, inventory pause and the right-hand equipment change. Save the build line and matching projection, query and accepted playback rows for both trials. If the game crashes, keep the last projection rows and the crash report if available.
+
+The resume check covers observable source behavior. `ANIMATION WORLD` is a paused snapshot, so treat exact source node state, queue contents and OAR history as unmeasured in this procedure. Those require before-and-after instrumentation. In-game validation remains pending.
 
 ### Accepted mappings and WORLD snapshots
 

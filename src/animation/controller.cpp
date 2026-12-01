@@ -6,6 +6,7 @@
 
 #include "animation/behavior_graph/independent_graph.h"
 #include "animation/behavior_graph/ownership_probe.h"
+#include "animation/behavior_graph/panel_clip_projection.h"
 #include "animation/clip.h"
 #include "animation/diagnostic_trace.h"
 #include "animation/mapping_report.h"
@@ -38,6 +39,7 @@
 #include "RE/T/TESObjectLIGH.h"
 #include "RE/T/TESObjectARMO.h"
 #include "RE/T/TESObjectWEAP.h"
+#include "RE/U/UI.h"
 #include "RE/U/UI3DSceneManager.h"
 
 #include <algorithm>
@@ -900,6 +902,7 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     }
     State& state = *m_state;
     state.session = &session;
+    const bool had_observation = state.has_observation;
     const IdleTarget target = idle_target(observation.form, observation.left_primary, unarmed_idle_setting());
     const bool equipment_changed = !state.has_observation || state.observed.hands != observation.hands || state.target != target;
     const bool preserve_transition = !equipment_changed || torch_only_change;
@@ -1031,22 +1034,43 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
         const RE::TESObjectWEAP* const weapon =
             weapon_id ? RE::TESForm::LookupByID<RE::TESObjectWEAP>(weapon_id) : nullptr;
         const int weapon_type = weapon ? static_cast<int>(weapon->GetWeaponType()) : -1;
+
+        bool project_equip = false;
+        if (panel_clip_projection_enabled() && had_observation && !unequip && form == WeaponForm::kOneHanded &&
+            previous_hands[0] != observation.hands[0] && weapon_type >= static_cast<int>(RE::WEAPON_TYPE::kOneHandSword) &&
+            weapon_type <= static_cast<int>(RE::WEAPON_TYPE::kOneHandMace))
+        {
+            RE::UI* const ui = RE::UI::GetSingleton();
+            project_equip = ui && ui->GameIsPaused();
+        }
+
+        std::string preferred_base;
+        if (project_equip)
+        {
+            preferred_base = behavior_graph::panel_clip_projection::standing_equip_base(
+                *state.graph, weapon_type, state.actor_id, state.generation);
+            if (!preferred_base.empty())
+            {
+                const std::array candidates{ std::string_view(preferred_base) };
+                const bool available = oar::base_animation(state.graph->characterInstance, candidates).has_value();
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=equip outcome={} "
+                    "reason={} base='{}' project={}", state.actor_id, state.generation,
+                    available ? "selected" : "fallback", available ? "original-project" : "base-unavailable",
+                    preferred_base, static_cast<void const*>(state.graph->characterInstance.projectData.get()));
+                if (!available) preferred_base.clear();
+            }
+        }
+
         std::vector<std::string> walked;
-        if (form == WeaponForm::kOneHanded && weapon_type >= 0 && previous_hands[0] != observation.hands[0])
+        if (preferred_base.empty() && form == WeaponForm::kOneHanded && weapon_type >= 0 && previous_hands[0] != observation.hands[0])
         {
             if (RE::hkbBehaviorGraph* const behavior = state.graph->characterInstance.behaviorGraph.get())
                 walked = oar::selector_equip_bases(*behavior, weapon_type, unequip);
         }
-        // Compare the walk's prediction with the clip the world graph actually activated. The
-        // panel preview never calls Activate (its clip carrier is a synthetic generator that is
-        // never registered, activated, updated or sent events), so the world's most recent
-        // phase-matched activation is the only engine-side evidence available here. A mismatch
-        // adopts the engine's name ahead of everything else; not_comparable leaves the query
-        // untouched. Declared before bases because bases holds a view into it.
-        std::string engine_activated;
         std::vector<std::string_view> bases;
         bases.reserve(walked.size() + 8);
-        if (oar::clip_activate::installed())
+        // The world watch is a legacy source for requests outside the projection experiment.
+        if (!project_equip && clip_activate_watch() && oar::clip_activate::installed())
         {
             const RE::hkbBehaviorGraph* const query_graph = state.graph->characterInstance.behaviorGraph.get();
             const std::string_view predicted = walked.empty() ? std::string_view{} : std::string_view(walked.front());
@@ -1062,15 +1086,15 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
                     logger::info("CLIP ACTIVATE actor={:08x} phase={} predicted='{}' activated='{}' match={} adopt={}",
                         state.actor_id, unequip ? "unequip" : "equip", predicted, observed->name,
                         oar::clip_activate::match_name(match), adopt);
-                if (adopt) engine_activated = observed->name;
+                if (adopt) preferred_base = observed->name;
             }
             else if (animation::detailed_animation_trace())
                 logger::info("CLIP ACTIVATE actor={:08x} phase={} predicted='{}' observed=none",
                     state.actor_id, unequip ? "unequip" : "equip", predicted);
         }
-        if (!engine_activated.empty()) bases.push_back(engine_activated);
+        if (!preferred_base.empty()) bases.push_back(preferred_base);
         for (std::string const& name : walked)
-            if (name != engine_activated) bases.push_back(name);
+            if (name != preferred_base) bases.push_back(name);
         if (form == WeaponForm::kOneHanded)
         {
             if (const auto typed = one_handed_typed_base(weapon_type, unequip))

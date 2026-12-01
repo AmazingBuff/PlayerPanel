@@ -119,6 +119,7 @@ namespace animation
     // prediction with the clip the engine actually plays. The detour calls the original first
     // and writes nothing; OAR's own hook on the same slot keeps deciding the replacement.
     [[nodiscard]] bool clip_activate_watch();
+    [[nodiscard]] bool panel_clip_projection_enabled();
     // C-G5-CHAIN v1 (2026-11-21, default off): idle-settle three-way comparison at the two F7
     // display checkpoints — each side's poseLocal against a direct SamplePartialTracks of that
     // side's active clip at that side's own localTime, plus a bounded active-node census of

@@ -78,7 +78,7 @@ Accepted panel mappings and paused-source WORLD snapshots are logged normally. `
 
 | Area | Entry points |
 | --- | --- |
-| Default animation | [Animation](docs/animation.md), [controller.cpp](src/animation/controller.cpp): `AnimationController::request`, `retarget`, `advance`; [OAR](docs/oar-hooks.md), [DAC](docs/dac.md) |
+| Default animation | [Animation](docs/animation.md), [controller.cpp](src/animation/controller.cpp): `AnimationController::request`, `retarget`, `advance`; [OAR](docs/oar-hooks.md), [DAC](docs/dac.md), [standing equip experiment](docs/animation.md#standing-equip-clip-projection) |
 | G5 calibration | [C-G5-CAL v1](docs/independent-behavior-graph.md#c-g5-cal-v1) and [offline A result](docs/independent-behavior-graph.md#c-g5-cal-a-run1-20261111): shared capture/format/parser passes three fixed-control round trips; [current raw/metrics](docs/diagnostics/g5-calibration-a-20261111/attempt-002/result.md). K1–K6, native B, time calibration and G5 remain NOT_READY |
 | Experimental session | [v32](docs/independent-behavior-graph.md#g2-v32-display-session), [independent_graph.h](src/animation/behavior_graph/independent_graph.h): `DisplaySession`; [display_state_policy.h](src/animation/behavior_graph/display_state_policy.h): `DisplaySourceIdentity`, `DisplaySourceRejection`, `DisplayWindow`, `apply_named_display_pose` |
 | Display pacing | [display_step_clock.h](src/animation/behavior_graph/display_step_clock.h): `DisplayStepClock`; [independent_graph.cpp](src/animation/behavior_graph/independent_graph.cpp): `DisplaySession::step_display_pose`; [two clock cases](tests/behavior_graph_display_clock_test.cpp), [commands/results](docs/build.md#v44-display-clock-2026-10-29) |

@@ -7,10 +7,9 @@
 // 59252 / RVA 0xACD750 on AE 1.6.1170), records the activation's graph identity and the
 // clip's own animationName, and lets the caller compare it against the walk's answer.
 //
-// Read-only by construction: the detour calls the original first, then reads fields that the
-// original already finalized. OAR installs its own hook on the same slot and decides the
-// replacement inside its call, so the name read here is whatever OAR left in animationName —
-// which is exactly the value the engine plays.
+// The world watch calls the installed chain first and records OAR's finalized name. The
+// private projection scope captures the authored name before native activation and keeps
+// scratch clips out of the world watch.
 //
 #pragma once
 
@@ -25,7 +24,9 @@
 namespace RE
 {
 	class hkbBehaviorGraph;
+	class hkbCharacter;
 	class hkbClipGenerator;
+	class hkbContext;
 }
 
 PLUGIN_NAMESPACE_BEGIN
@@ -42,22 +43,44 @@ namespace oar::clip_activate
 
     // Installs the detour. Returns false when the site or the transaction is unavailable; the
     // caller keeps running without observation. Idempotent.
-    bool install(std::string* error);
+    bool install(std::string* error, bool projection = false);
 
     void remove();
 
     [[nodiscard]] bool installed();
+
+    [[nodiscard]] std::string_view projection_route();
+
+    struct ProjectionCapture
+    {
+        using Observe = void (*)(void*, RE::hkbClipGenerator const&, RE::hkbContext const&) noexcept;
+
+        RE::hkbCharacter const* character;
+        RE::hkbBehaviorGraph const* root;
+        void* state;
+        Observe observe;
+        std::string_view failure;
+    };
+
+    class ProjectionScope final
+    {
+    public:
+        explicit ProjectionScope(ProjectionCapture& capture) noexcept;
+        ~ProjectionScope();
+        ProjectionScope(ProjectionScope const&) = delete;
+        ProjectionScope& operator=(ProjectionScope const&) = delete;
+
+    private:
+        ProjectionCapture* m_previous;
+    };
 
     // Activations recorded since the last drain, oldest first. The ring drops the oldest
     // entries beyond the cap; dropped() counts them so a truncated window is visible.
     [[nodiscard]] std::vector<Activation> drain();
     [[nodiscard]] std::size_t dropped();
 
-    // The most recent activation recorded for one behaviour, regardless of how many other
-    // activations happened since. The panel opens long after the world graph activated its
-    // equip clip — the preview never calls Activate at all (its clip carrier is a synthetic
-    // hkbClipGenerator that is never registered, activated, updated or sent events), so the
-    // world's last activation is the only engine-side evidence available at query time.
+    // The most recent world-watch activation for one behaviour, regardless of intervening
+    // activations. The ordinary preview's synthetic carrier never calls Activate.
     [[nodiscard]] std::optional<Activation> latest_for(RE::hkbBehaviorGraph const* graph);
 
     // The most recent activation for one behaviour whose clip filename carries the given

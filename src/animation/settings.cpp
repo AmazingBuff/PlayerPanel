@@ -39,6 +39,7 @@ namespace
     bool g_transition_subgraph_probe = false;
     bool g_transition_parent_chain_probe = false;
     bool g_clip_activate_watch = false;
+    bool g_panel_clip_projection = false;
 bool g_idle_chain_probe = false;
 bool g_g6_ledger = false;
 bool g_domain_sync = false;
@@ -93,6 +94,7 @@ void load_settings()
     g_transition_subgraph_probe = ini.GetBoolValue("Experiment", "TransitionSubgraphProbe", false);
     g_transition_parent_chain_probe = ini.GetBoolValue("Experiment", "TransitionParentChainProbe", false);
     g_clip_activate_watch = ini.GetBoolValue("Experiment", "ClipActivateWatch", false);
+    g_panel_clip_projection = ini.GetBoolValue("Experiment", "PanelClipProjection", false);
     g_idle_chain_probe = ini.GetBoolValue("Experiment", "IdleChainProbe", false);
     g_g6_ledger = ini.GetBoolValue("Experiment", "G6Ledger", false);
     g_domain_sync = ini.GetBoolValue("Experiment", "CandidateDomainSync", false);
@@ -170,6 +172,7 @@ bool transition_state_probe() { return g_transition_state_probe; }
 bool transition_subgraph_probe() { return g_transition_subgraph_probe; }
 bool transition_parent_chain_probe() { return g_transition_parent_chain_probe; }
 bool clip_activate_watch() { return g_clip_activate_watch; }
+bool panel_clip_projection_enabled() { return g_panel_clip_projection; }
 bool idle_chain_probe() { return g_idle_chain_probe; }
 behavior_graph::IndependentGraphMode independent_graph_setting() { return g_independent_graph; }
 bool display_pose() { return g_display_pose; }
