@@ -96,6 +96,14 @@ namespace animation::behavior_graph::panel_clip_projection
         using CloneNode = RE::hkbNode* (*)(RE::hkbNode*, RE::hkbBehaviorGraph*);
         using SyncBindings = bool (*)(RE::hkbBindable*, RE::hkbContext const&, bool);
         using UpdateNode = void (*)(RE::hkbNode*, RE::hkbContext const&, float);
+        // v158: the G2-verified per-frame recipe operates on the outer
+        // BShkbAnimationGraph shell, not the inner hkbBehaviorGraph. 63587 is the
+        // engine's complete wrapper (context build, preupdate, behavior update, event
+        // drain, pose apply, generation bookkeeping); 63602 is the per-graph pipeline
+        // pass; 63581 is the sampling branch generation entry.
+        using EngineUpdateWrapper = void (*)(RE::BShkbAnimationGraph*, void*, std::uintptr_t);
+        using FramePipeline = void (*)(RE::BShkbAnimationGraph*, RE::BShkbAnimationGraph*);
+        using SamplingBranch = void (*)(RE::BShkbAnimationGraph*, std::uint16_t);
 
         struct CloneEntry
         {
@@ -752,6 +760,27 @@ namespace animation::behavior_graph::panel_clip_projection
             // from a write into a shared node.
             std::array<std::uint64_t, 7> field_hash;
 
+            // v158: the byte-wise operator== treats a cloneState bit flip as a source
+            // change, but v157 showed that field moving once (request 2) while the six
+            // pointer and identity fields stayed constant, and request 4 then started from
+            // request 2's settled value. cloneState is hkbNode::CloneState, an engine-owned
+            // bit on shared nodes, so a change there is not a write into the template body.
+            // Stability therefore compares everything except that one field. active_hash is
+            // also excluded because it mixes cloneState into the same FNV stream; the
+            // per-field hashes below cover the same data with the exclusion applied.
+            [[nodiscard]] bool stable_against(SourceSnapshot const& other) const noexcept
+            {
+                if (graph != other.graph || active != other.active || words != other.words || queue != other.queue ||
+                    active_count != other.active_count || word_count != other.word_count ||
+                    word_hash != other.word_hash || queue_hash != other.queue_hash)
+                    return false;
+                for (std::size_t field = 0; field < field_hash.size(); ++field)
+                    if (field != Clone_State_Field && field_hash[field] != other.field_hash[field]) return false;
+                return true;
+            }
+
+            enum : std::size_t { Clone_State_Field = 6 };
+
             bool operator==(SourceSnapshot const&) const = default;
             [[nodiscard]] bool complete() const noexcept { return active && words && queue; }
         };
@@ -833,10 +862,10 @@ namespace animation::behavior_graph::panel_clip_projection
             [[nodiscard]] bool finish()
             {
                 const SourceSnapshot after = source_snapshot(m_character);
-                const bool unchanged = after.complete() && after == m_before;
+                const bool unchanged = after.complete() && after.stable_against(m_before);
                 m_reported = true;
                 trace(after, "after-cleanup", unchanged ? "stable" : after.complete() ? "changed" : "unavailable");
-                if (!unchanged && after.complete())
+                if (after.complete())
                 {
                     std::string moved;
                     for (std::size_t field = 0; field < Field_Names.size(); ++field)
@@ -845,9 +874,11 @@ namespace animation::behavior_graph::panel_clip_projection
                         if (!moved.empty()) moved += ',';
                         moved += Field_Names[field];
                     }
-                    logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=source-control "
-                        "fields-moved='{}' active={} active-count={}->{}", m_actor, m_request, moved,
-                        static_cast<void const*>(m_before.active), m_before.active_count, after.active_count);
+                    if (!moved.empty())
+                        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=source-control "
+                            "fields-moved='{}' accepted={} active={} active-count={}->{}", m_actor, m_request, moved,
+                            unchanged ? "true" : "false", static_cast<void const*>(m_before.active),
+                            m_before.active_count, after.active_count);
                 }
                 return unchanged;
             }
@@ -1192,7 +1223,28 @@ namespace animation::behavior_graph::panel_clip_projection
         RE::hkbEvent event{};
         event.id = static_cast<RE::hkbEventBase::SystemEventIDs>(event_id);
         static const REL::Relocation<DispatchEvent> dispatch{ REL::ID(58377) };
-        static const REL::Relocation<UpdateGraph> update{ REL::ID(58329) };
+        static const REL::Relocation<FramePipeline> pipeline{ REL::ID(63602) };
+        static const REL::Relocation<EngineUpdateWrapper> engine_update{ REL::ID(63587) };
+        static const REL::Relocation<SamplingBranch> sample{ REL::ID(63581) };
+        const auto drive_step = [&](float timestep)
+        {
+            // v158: replicate the G2-verified recipe from drive_graph_step rather than the
+            // bare 58329 hkbBehaviorGraph::Update call. v157 showed dispatch moving active
+            // 97 to 111 while three 58329 updates left it at 111 with single-play=0: the
+            // engine only rebuilds active nodes and activates clip generators when its own
+            // per-frame wrapper runs. Order and record layout follow
+            // drive_step_policy.h / independent_graph.cpp exactly.
+            pipeline(&scratch->shell(), &scratch->shell());
+            graph->updateActiveNodes = true;
+            alignas(8) std::array<std::byte, 0x30> record{};
+            std::memcpy(record.data(), &timestep, sizeof(timestep));
+            record[0x2B] = std::byte{ 1 };
+            record[0x2C] = std::byte{ 1 };
+            record[0x2E] = std::byte{ 1 };
+            engine_update(&scratch->shell(), record.data(), 0);
+            scratch->shell().numAnimBones = static_cast<std::uint16_t>(character.numPoseLocal);
+            sample(&scratch->shell(), static_cast<std::uint16_t>(scratch->shell().numAnimBones));
+        };
         UniqueBase base;
         std::size_t checked = 0;
         const auto collect = [&](std::string_view phase, unsigned step)
@@ -1212,7 +1264,7 @@ namespace animation::behavior_graph::panel_clip_projection
         for (unsigned step = 1; step <= Update_Steps; ++step)
         {
             write_inputs(window);
-            update(graph, scratch->context(), Time_Step);
+            drive_step(Time_Step);
             if (!window.capture.failure.empty()) return fallback(window.capture.failure, "update");
             if (!collect("update", step)) return fallback("active-topology-unavailable", "update");
             logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=step step={} active={} captured={}",
