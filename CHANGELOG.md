@@ -352,6 +352,8 @@
 
 ### Fixed
 
+- Fix standing equip projection cleanup after a declined trial and verify the authored equip clip against the previous and target hand states.
+
 - Avoid repeated behavior-graph scans during save loading and inventory weapon changes.
 
 - Fix paused inventory previews treating dispelled DAC markers as present when selecting an idle.

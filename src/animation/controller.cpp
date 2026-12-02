@@ -1036,7 +1036,7 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
         const int weapon_type = weapon ? static_cast<int>(weapon->GetWeaponType()) : -1;
 
         bool project_equip = false;
-        if (panel_clip_projection_enabled() && had_observation && !unequip && form == WeaponForm::kOneHanded &&
+        if (panel_clip_projection_enabled() && !unequip && form == WeaponForm::kOneHanded &&
             previous_hands[0] != observation.hands[0] && weapon_type >= static_cast<int>(RE::WEAPON_TYPE::kOneHandSword) &&
             weapon_type <= static_cast<int>(RE::WEAPON_TYPE::kOneHandMace))
         {
@@ -1047,15 +1047,30 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
         std::string preferred_base;
         if (project_equip)
         {
-            preferred_base = behavior_graph::panel_clip_projection::standing_equip_base(
-                *state.graph, weapon_type, state.actor_id, state.generation);
+            const RE::TESObjectWEAP* const previous_weapon = previous_hands[0]
+                ? RE::TESForm::LookupByID<RE::TESObjectWEAP>(previous_hands[0]) : nullptr;
+            const int previous_type = previous_weapon ? static_cast<int>(previous_weapon->GetWeaponType())
+                : previous_hands[0] == 0 ? 0 : -1;
+            if (!had_observation || previous_hands[1] != observation.hands[1] || previous_type < 0 ||
+                previous_type > static_cast<int>(RE::WEAPON_TYPE::kOneHandMace))
+            {
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=equip "
+                    "outcome=fallback reason={}", state.actor_id, state.generation,
+                    had_observation && previous_hands[1] != observation.hands[1]
+                        ? "left-hand-changed" : "unknown-previous-right-hand");
+            }
+            else
+            {
+                preferred_base = behavior_graph::panel_clip_projection::standing_equip_base(
+                    *state.graph, previous_type, weapon_type, state.actor_id, state.generation);
+            }
             if (!preferred_base.empty())
             {
                 const std::array candidates{ std::string_view(preferred_base) };
                 const bool available = oar::base_animation(state.graph->characterInstance, candidates).has_value();
                 logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=equip outcome={} "
                     "reason={} base='{}' project={}", state.actor_id, state.generation,
-                    available ? "selected" : "fallback", available ? "original-project" : "base-unavailable",
+                    available ? "preferred-base" : "fallback", available ? "original-project" : "base-unavailable",
                     preferred_base, static_cast<void const*>(state.graph->characterInstance.projectData.get()));
                 if (!available) preferred_base.clear();
             }
