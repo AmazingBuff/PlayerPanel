@@ -57,9 +57,8 @@ namespace animation::behavior_graph::panel_clip_projection
         // per-node ceiling is raised and the observed maximum is logged instead.
         constexpr std::size_t Authored_Node_Limit = 262144;
         constexpr std::int32_t Authored_Child_Limit = 32768;
-        // K2/D3 source observations (2026-11-11): the 0_Master root/Root/mg selector takes
-        // the hand CLASS, not a WEAPON_TYPE, and the equipped word is a flag.
-        constexpr std::int32_t One_Handed_Hand_Type = 1;
+        // v161: iRightHandEquipped is an equipped flag, not a weapon subtype. iRightHandType
+        // carries the WEAPON_TYPE itself (see the write site below).
         constexpr std::int32_t Equipped_True = 1;
         constexpr std::size_t Queue_Header_Bytes = 0x21;
         constexpr std::size_t Children_Slot = 9;
@@ -1219,16 +1218,16 @@ namespace animation::behavior_graph::panel_clip_projection
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=setup-ready "
             "active={} sneak={} locomotion={} right-type={} right-equipped={}",
             actor_id, request, before.size(), readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped));
-        window.inputs[Right_Type].value = One_Handed_Hand_Type;
+        // v161: the v160 log settles both words. phase=setup-ready shows the source graph
+        // already holds right-type=4 for a one-handed mace, and the world resolves that same
+        // equip to Mac_Equip.hkx. So iRightHandType carries the WEAPON_TYPE (1 sword,
+        // 2 dagger, 3 axe, 4 mace), and writing a flat 1 in v159 forced every mace through
+        // the one-handed-sword branch - the projection captured 1HM_Equip.hkx while the
+        // world played Mac_Equip.hkx. K2/D3's "iRightHandType=1" was a sword observation;
+        // the record explicitly warns against hardcoding 1/9 as a universal default.
+        // iRightHandEquipped is a separate equipped flag and stays 1.
+        window.inputs[Right_Type].value = weapon_type;
         window.inputs[Right_Equipped].value = Equipped_True;
-        // v159: K2/D3 (independent-behavior-graph.md) settled these five words as what
-        // moves the candidate out of the H2H_Equip branch into 1HM_Equip. iRightHandType
-        // is a hand-class selector (1 = one-handed) on 0_Master's root/Root/mg, not a
-        // WEAPON_TYPE; iRightHandEquipped is an equipped flag, not the weapon subtype.
-        // v158 wrote weapon_type into both, so dispatch moved active 97 to 111 instead of
-        // the 125 branch expansion G2 recorded, and the equip subtree never opened.
-        // The magazine semantic is verified for one-handed swords, war axes and maces;
-        // the projection gate already restricts this path to those three types.
         write_inputs(window);
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=dispatch event=WeapEquip id={} "
             "sneak={} locomotion={} right-type={} right-equipped={} left-type={} left-equipped={} magic={} left-ready={} right-ready={}",
