@@ -57,6 +57,10 @@ namespace animation::behavior_graph::panel_clip_projection
         // per-node ceiling is raised and the observed maximum is logged instead.
         constexpr std::size_t Authored_Node_Limit = 262144;
         constexpr std::int32_t Authored_Child_Limit = 32768;
+        // K2/D3 source observations (2026-11-11): the 0_Master root/Root/mg selector takes
+        // the hand CLASS, not a WEAPON_TYPE, and the equipped word is a flag.
+        constexpr std::int32_t One_Handed_Hand_Type = 1;
+        constexpr std::int32_t Equipped_True = 1;
         constexpr std::size_t Queue_Header_Bytes = 0x21;
         constexpr std::size_t Children_Slot = 9;
         constexpr std::size_t Clone_Slot = 0xC;
@@ -1086,7 +1090,10 @@ namespace animation::behavior_graph::panel_clip_projection
             const std::int32_t word = window.source_words[static_cast<std::size_t>(index)].i;
             const std::int32_t observed = type == RE::hkbVariableInfo::VARIABLE_TYPE_BOOL ? (word & 0xFF) != 0 : word;
             if (i == Sneak) source_sneak = observed;
-            window.inputs[i] = { index, i < Right_Type ? 0 : i < Left_Type ? previous_weapon_type : observed };
+            // v159: the pre-dispatch seed is the source graph's own value for every slot.
+            // v158 seeded Right_Type and Right_Equipped with previous_weapon_type, which are
+            // hand-class and equipped-flag words, not WEAPON_TYPEs.
+            window.inputs[i] = { index, i <= Locomotion ? 0 : observed };
         }
 
         RebuildScope rebuild_scope(window);
@@ -1212,8 +1219,16 @@ namespace animation::behavior_graph::panel_clip_projection
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=setup-ready "
             "active={} sneak={} locomotion={} right-type={} right-equipped={}",
             actor_id, request, before.size(), readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped));
-        window.inputs[Right_Type].value = weapon_type;
-        window.inputs[Right_Equipped].value = weapon_type;
+        window.inputs[Right_Type].value = One_Handed_Hand_Type;
+        window.inputs[Right_Equipped].value = Equipped_True;
+        // v159: K2/D3 (independent-behavior-graph.md) settled these five words as what
+        // moves the candidate out of the H2H_Equip branch into 1HM_Equip. iRightHandType
+        // is a hand-class selector (1 = one-handed) on 0_Master's root/Root/mg, not a
+        // WEAPON_TYPE; iRightHandEquipped is an equipped flag, not the weapon subtype.
+        // v158 wrote weapon_type into both, so dispatch moved active 97 to 111 instead of
+        // the 125 branch expansion G2 recorded, and the equip subtree never opened.
+        // The magazine semantic is verified for one-handed swords, war axes and maces;
+        // the projection gate already restricts this path to those three types.
         write_inputs(window);
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=dispatch event=WeapEquip id={} "
             "sneak={} locomotion={} right-type={} right-equipped={} left-type={} left-equipped={} magic={} left-ready={} right-ready={}",
