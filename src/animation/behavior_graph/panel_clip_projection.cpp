@@ -58,9 +58,6 @@ namespace animation::behavior_graph::panel_clip_projection
         // per-node ceiling is raised and the observed maximum is logged instead.
         constexpr std::size_t Authored_Node_Limit = 262144;
         constexpr std::int32_t Authored_Child_Limit = 32768;
-        // v161: iRightHandEquipped is an equipped flag, not a weapon subtype. iRightHandType
-        // carries the WEAPON_TYPE itself (see the write site below).
-        constexpr std::int32_t Equipped_True = 1;
         constexpr std::size_t Queue_Header_Bytes = 0x21;
         constexpr std::size_t Children_Slot = 9;
         constexpr std::size_t Clone_Slot = 0xC;
@@ -1271,16 +1268,18 @@ namespace animation::behavior_graph::panel_clip_projection
                 actor_id, request, tag, row);
         };
         log_domain("setup-ready");
-        // v161: the v160 log settles both words. phase=setup-ready shows the source graph
-        // already holds right-type=4 for a one-handed mace, and the world resolves that same
-        // equip to Mac_Equip.hkx. So iRightHandType carries the WEAPON_TYPE (1 sword,
-        // 2 dagger, 3 axe, 4 mace), and writing a flat 1 in v159 forced every mace through
-        // the one-handed-sword branch - the projection captured 1HM_Equip.hkx while the
-        // world played Mac_Equip.hkx. K2/D3's "iRightHandType=1" was a sword observation;
-        // the record explicitly warns against hardcoding 1/9 as a universal default.
-        // iRightHandEquipped is a separate equipped flag and stays 1.
+        // v165: the SourceTimeline transient capture (2026-12-03, docs/diagnostics/
+        // world-equip-truth-20261203) settles both words against a real mace equip:
+        //   iRightHandType      0 -> 4   (index 35, 0.015 s after the equipment revision)
+        //   iRightHandEquipped  0 -> 4   (index 179, ~4.4 s later)
+        // Both carry the WEAPON_TYPE, not a boolean equipped flag. D3's five-word set used
+        // iRightHandEquipped=1 because that run observed a one-handed sword (type 1); v159
+        // copied it as a universal constant, so every weapon looked like a sword and the
+        // panel resolved Gunslicer's sword replacement instead of Smooth Mace.
+        // iRightHandType is also the hkbManualSelectorGenerator index (n=13), so 4 selects
+        // the mace branch there as well - the two readings are not in conflict.
         window.inputs[Right_Type].value = weapon_type;
-        window.inputs[Right_Equipped].value = Equipped_True;
+        window.inputs[Right_Equipped].value = weapon_type;
         // v163: G6's v41 world sequence clears bIsInMT 1->0 as the equip begins (46.823,
         // ~0.2 s after currentDefaultState enters 10). v162 showed the private graph sitting
         // at bIsInMT=1 with currentDefaultState=0 for the whole drive, and WeapEquip moved
