@@ -384,7 +384,10 @@ namespace animation::behavior_graph::panel_clip_projection
                 graph[6] == base + 0xAB1F30 && graph[7] == base + 0xAB1F70 &&
                 machine_bytes(base + Graph_Update_Rva, Native_Graph_Update_Entry) &&
                 plain_lifecycle(reference) && reference[Sync_Slot] == base + 0xACCE90 &&
-                plain_lifecycle(pose) && pose[Sync_Slot] == REL::ID(58533).address() &&
+                // 1.6.1170 slot 25 of VTABLE_hkbReferencePoseGenerator is 0xAC1C60 (ID 58538).
+                // v154 shipped 58533 (0xAC1B10, the graph vtable's slot 19) and the self-check
+                // rejected every install with reason=shared-node-callbacks.
+                plain_lifecycle(pose) && pose[Sync_Slot] == REL::ID(58538).address() &&
                 graph[Clone_Slot] == s_clones[0].address && reference[Clone_Slot] == s_clones[1].address &&
                 pose[Clone_Slot] == s_clones[2].address;
         }
