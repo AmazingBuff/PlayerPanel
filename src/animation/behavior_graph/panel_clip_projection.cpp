@@ -174,6 +174,12 @@ namespace animation::behavior_graph::panel_clip_projection
             std::size_t clip_count;
             std::uint32_t active_rebuilds;
             bool armed;
+            // v157 diagnostics: capture_clip runs for every clip the private graph touches.
+            // capture_calls counts every invocation once armed; single_play_calls counts the
+            // ones that passed the kModeSinglePlay gate. Together they separate "no clip was
+            // activated at all" from "clips activated but were filtered out".
+            std::size_t capture_calls;
+            std::size_t single_play_calls;
         };
 
         NativeHook<UpdateActiveNodes> s_rebuild;
@@ -204,10 +210,18 @@ namespace animation::behavior_graph::panel_clip_projection
             {
                 static const REL::Relocation<ConstructShell> construct{ REL::ID(63555) };
                 m_shell = construct(reinterpret_cast<RE::BShkbAnimationGraph*>(m_storage.data()), nullptr, false);
+                // v157 diagnostics: the v156 log showed the same private-character address in
+                // all three requests while private-graph differed. This line and the one in
+                // ~ScratchShell decide whether the optional reused one stack slot or three
+                // separate shells were really constructed.
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=shell this={} storage={}",
+                    m_actor, m_request, static_cast<void const*>(this), static_cast<void const*>(m_storage.data()));
             }
 
             ~ScratchShell()
             {
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=shell-destroy this={}",
+                    m_actor, m_request, static_cast<void const*>(this));
                 m_window.armed = false;
                 RE::hkbBehaviorGraph* const outer_graph = m_shell->behaviorGraph;
                 const bool stop = outer_graph && outer_graph == m_window.capture.root &&
@@ -635,7 +649,10 @@ namespace animation::behavior_graph::panel_clip_projection
         void capture_clip(void* state, RE::hkbClipGenerator const& clip, RE::hkbContext const& context) noexcept
         {
             Window& window = *static_cast<Window*>(state);
-            if (!window.armed || clip.mode.get() != RE::hkbClipGenerator::kModeSinglePlay) return;
+            if (!window.armed) return;
+            ++window.capture_calls;
+            if (clip.mode.get() != RE::hkbClipGenerator::kModeSinglePlay) return;
+            ++window.single_play_calls;
             if (window.clip_count == window.clips.size())
             {
                 window.capture.failure = "capture-overflow";
@@ -729,6 +746,11 @@ namespace animation::behavior_graph::panel_clip_projection
             std::uint64_t active_hash;
             std::uint64_t word_hash;
             std::uint64_t queue_hash;
+            // v157 diagnostics: active_hash is a single FNV mixture of seven fields, so a
+            // difference cannot say which field moved. These keep one hash per field; the
+            // log compares them side by side to separate the engine's own userData refresh
+            // from a write into a shared node.
+            std::array<std::uint64_t, 7> field_hash;
 
             bool operator==(SourceSnapshot const&) const = default;
             [[nodiscard]] bool complete() const noexcept { return active && words && queue; }
@@ -752,6 +774,7 @@ namespace animation::behavior_graph::panel_clip_projection
             snapshot.active = nodes.data();
             snapshot.active_count = nodes.size();
             snapshot.active_hash = Snapshot_Hash_Start;
+            snapshot.field_hash.fill(Snapshot_Hash_Start);
             for (RE::hkbNodeInfo const& node : nodes)
             {
                 const std::array<std::uint64_t, 7> fields{
@@ -762,6 +785,8 @@ namespace animation::behavior_graph::panel_clip_projection
                     node.nodeTemplate ? static_cast<std::uint8_t>(node.nodeTemplate->cloneState.get()) : std::uint8_t{}
                 };
                 snapshot.active_hash = snapshot_hash(std::as_bytes(std::span{ fields }), snapshot.active_hash);
+                for (std::size_t field = 0; field < fields.size(); ++field)
+                    snapshot.field_hash[field] = snapshot_hash(std::as_bytes(std::span{ &fields[field], 1 }), snapshot.field_hash[field]);
             }
             snapshot.queue_hash = snapshot_hash({ static_cast<std::byte const*>(queue), Queue_Header_Bytes });
             return snapshot;
@@ -786,23 +811,61 @@ namespace animation::behavior_graph::panel_clip_projection
 
             [[nodiscard]] bool ready() const noexcept { return m_before.complete(); }
 
+            // v157 diagnostics: a snapshot taken between dispatch and cleanup narrows down
+            // when the source graph's active identity moved, if it moved at all.
+            void checkpoint(std::string_view tag)
+            {
+                if (!m_before.complete()) return;
+                const SourceSnapshot now = source_snapshot(m_character);
+                if (!now.complete()) return;
+                std::string moved;
+                for (std::size_t field = 0; field < Field_Names.size(); ++field)
+                {
+                    if (now.field_hash[field] == m_before.field_hash[field]) continue;
+                    if (!moved.empty()) moved += ',';
+                    moved += Field_Names[field];
+                }
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=source-checkpoint tag={} "
+                    "fields-moved='{}' active={} active-count={}->{}", m_actor, m_request, tag, moved,
+                    static_cast<void const*>(now.active), m_before.active_count, now.active_count);
+            }
+
             [[nodiscard]] bool finish()
             {
                 const SourceSnapshot after = source_snapshot(m_character);
                 const bool unchanged = after.complete() && after == m_before;
                 m_reported = true;
                 trace(after, "after-cleanup", unchanged ? "stable" : after.complete() ? "changed" : "unavailable");
+                if (!unchanged && after.complete())
+                {
+                    std::string moved;
+                    for (std::size_t field = 0; field < Field_Names.size(); ++field)
+                    {
+                        if (after.field_hash[field] == m_before.field_hash[field]) continue;
+                        if (!moved.empty()) moved += ',';
+                        moved += Field_Names[field];
+                    }
+                    logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=source-control "
+                        "fields-moved='{}' active={} active-count={}->{}", m_actor, m_request, moved,
+                        static_cast<void const*>(m_before.active), m_before.active_count, after.active_count);
+                }
                 return unchanged;
             }
 
         private:
+            static constexpr std::array Field_Names{
+                "template", "clone", "behavior", "unk88", "userData", "id", "cloneState"
+            };
+
             void trace(SourceSnapshot const& snapshot, std::string_view when, std::string_view outcome) const
             {
                 logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=source-control when={} outcome={} "
                     "graph={} active={} active-count={} active-identities={:016x} words={} word-count={} word-hash={:016x} "
-                    "queue={} queue-header-21={:016x}",
+                    "queue={} queue-header-21={:016x} field-hash=[{:016x},{:016x},{:016x},{:016x},{:016x},{:016x},{:016x}]",
                     m_actor, m_request, when, outcome, snapshot.graph, snapshot.active, snapshot.active_count, snapshot.active_hash,
-                    snapshot.words, snapshot.word_count, snapshot.word_hash, snapshot.queue, snapshot.queue_hash);
+                    snapshot.words, snapshot.word_count, snapshot.word_hash, snapshot.queue, snapshot.queue_hash,
+                    snapshot.field_hash[0], snapshot.field_hash[1], snapshot.field_hash[2], snapshot.field_hash[3],
+                    snapshot.field_hash[4], snapshot.field_hash[5], snapshot.field_hash[6]);
             }
 
             RE::hkbCharacter const& m_character;
@@ -1142,6 +1205,9 @@ namespace animation::behavior_graph::panel_clip_projection
         dispatch(graph, scratch->context(), &event);
         if (!window.capture.failure.empty()) return fallback(window.capture.failure, "dispatch");
         if (!collect("dispatch", 0)) return fallback("active-topology-unavailable", "dispatch");
+        source_control.checkpoint("after-dispatch");
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=step step=0 active={} captured={}",
+            actor_id, request, active_nodes(*graph).size(), window.clip_count);
 
         for (unsigned step = 1; step <= Update_Steps; ++step)
         {
@@ -1149,7 +1215,13 @@ namespace animation::behavior_graph::panel_clip_projection
             update(graph, scratch->context(), Time_Step);
             if (!window.capture.failure.empty()) return fallback(window.capture.failure, "update");
             if (!collect("update", step)) return fallback("active-topology-unavailable", "update");
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=step step={} active={} captured={}",
+                actor_id, request, step, active_nodes(*graph).size(), window.clip_count);
         }
+        source_control.checkpoint("before-cleanup");
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=drive-done steps={} captured={} armed={} "
+            "capture-calls={} single-play={} active={}", actor_id, request, Update_Steps, window.clip_count, window.armed,
+            window.capture_calls, window.single_play_calls, active_nodes(*graph).size());
         if (base.ambiguous()) return fallback("ambiguous-base");
         if (base.name().empty()) return fallback("no-standing-equip-activation");
         UniqueBase current;
