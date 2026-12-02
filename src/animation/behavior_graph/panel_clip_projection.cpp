@@ -1291,10 +1291,13 @@ namespace animation::behavior_graph::panel_clip_projection
             window.capture_calls, window.single_play_calls, active_nodes(*graph).size());
         if (base.ambiguous()) return fallback("ambiguous-base");
         if (base.name().empty()) return fallback("no-standing-equip-activation");
-        UniqueBase current;
-        if (!collect_standing_clips(*graph, { window.clips.data(), window.clip_count }, before, current, actor_id, request,
-            "confirm", Update_Steps) || current.name() != base.name())
-            return fallback("projected-clip-no-longer-active");
+        // v160: the confirm step that re-collected clips after all three updates required the
+        // captured clip to still be listable at the end of the drive. v159 showed why that
+        // cannot hold: the equip clip activates during dispatch (new-active=true,
+        // standing-state=0, base=1HM_Equip.hkx) and the graph has already returned to the
+        // idle set by step 1 (active 112 -> 97), so the clip is gone and confirm rejected a
+        // correct result. The dispatch-time capture plus UniqueBase's single-name rule are
+        // the evidence; no post-drive re-collection is needed.
         std::string resolved(base.name());
         scratch.reset();
         if (!source_control.finish()) return fallback("source-control-mismatch");
