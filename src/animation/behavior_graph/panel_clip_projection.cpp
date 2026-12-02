@@ -145,11 +145,12 @@ namespace animation::behavior_graph::panel_clip_projection
 
         enum InputSlot : std::size_t
         {
-            Sneak, Locomotion, Right_Type, Right_Equipped, Left_Type, Left_Equipped, Magic, Left_Magic, Right_Magic
+            Sneak, Locomotion, Right_Type, Right_Equipped, Left_Type, Left_Equipped, Magic, Left_Magic, Right_Magic,
+            In_Move_Template
         };
         constexpr std::array Input_Names{
             "iIsInSneak", "iSyncIdleLocomotion", "iRightHandType", "iRightHandEquipped", "iLeftHandType",
-            "iLeftHandEquipped", "iMagicEquipped", "bMLh_Ready", "bMRh_Ready"
+            "iLeftHandEquipped", "iMagicEquipped", "bMLh_Ready", "bMRh_Ready", "bIsInMT"
         };
 
         struct InputWord
@@ -594,7 +595,10 @@ namespace animation::behavior_graph::panel_clip_projection
         void write_inputs(Window const& window) noexcept
         {
             for (InputWord const& input : window.inputs)
+            {
+                if (input.index < 0) continue;
                 window.private_words[static_cast<std::size_t>(input.index)].i = input.value;
+            }
         }
 
         bool private_runtime(Window const& window, RE::hkbBehaviorGraph const& graph) noexcept
@@ -642,7 +646,7 @@ namespace animation::behavior_graph::panel_clip_projection
                     const std::span<RE::hkbVariableValue> words = words_of(*graph->variableValueSet);
                     if (words.data() != window->source_words.data() &&
                         std::ranges::all_of(window->inputs, [words](InputWord const& input)
-                        { return static_cast<std::size_t>(input.index) < words.size(); }))
+                        { return input.index < 0 || static_cast<std::size_t>(input.index) < words.size(); }))
                         window->private_words = words;
                 }
                 if (window->private_words.empty())
@@ -1082,7 +1086,16 @@ namespace animation::behavior_graph::panel_clip_projection
         {
             const std::int32_t index = name_index(data.stringData->variableNames, Input_Names[i]);
             if (index < 0 || index >= data.variableInfos.size() || static_cast<std::size_t>(index) >= window.source_words.size())
+            {
+                // v163: bIsInMT is an optional precondition word. A graph without it keeps
+                // working; the slot is marked absent so the write loop skips it.
+                if (i == In_Move_Template)
+                {
+                    window.inputs[i] = { -1, 0 };
+                    continue;
+                }
                 return fallback("input-unavailable", Input_Names[i]);
+            }
             const RE::hkbVariableInfo::VariableType type = data.variableInfos[index].m_type.get();
             if (type < RE::hkbVariableInfo::VARIABLE_TYPE_BOOL || type > RE::hkbVariableInfo::VARIABLE_TYPE_INT32 ||
                 ((i == Right_Type || i == Right_Equipped) && type == RE::hkbVariableInfo::VARIABLE_TYPE_BOOL))
@@ -1215,7 +1228,10 @@ namespace animation::behavior_graph::panel_clip_projection
         { return ActiveIdentity{ node.nodeTemplate, node.behavior }; });
 
         const auto readback = [&window](InputSlot input)
-        { return window.private_words[static_cast<std::size_t>(window.inputs[input].index)].i; };
+        {
+            const std::int32_t index = window.inputs[input].index;
+            return index < 0 ? -1 : window.private_words[static_cast<std::size_t>(index)].i;
+        };
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=setup-ready "
             "active={} sneak={} locomotion={} right-type={} right-equipped={}",
             actor_id, request, before.size(), readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped));
@@ -1250,11 +1266,18 @@ namespace animation::behavior_graph::panel_clip_projection
         // iRightHandEquipped is a separate equipped flag and stays 1.
         window.inputs[Right_Type].value = weapon_type;
         window.inputs[Right_Equipped].value = Equipped_True;
+        // v163: G6's v41 world sequence clears bIsInMT 1->0 as the equip begins (46.823,
+        // ~0.2 s after currentDefaultState enters 10). v162 showed the private graph sitting
+        // at bIsInMT=1 with currentDefaultState=0 for the whole drive, and WeapEquip moved
+        // no domain word at all. Writing this one word is the cheapest way to tell a gated
+        // event from an event the engine normally follows with its own domain writes.
+        window.inputs[In_Move_Template].value = 0;
         write_inputs(window);
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=dispatch event=WeapEquip id={} "
-            "sneak={} locomotion={} right-type={} right-equipped={} left-type={} left-equipped={} magic={} left-ready={} right-ready={}",
+            "sneak={} locomotion={} right-type={} right-equipped={} left-type={} left-equipped={} magic={} left-ready={} right-ready={} in-mt={}",
             actor_id, request, event_id, readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped),
-            readback(Left_Type), readback(Left_Equipped), readback(Magic), readback(Left_Magic), readback(Right_Magic));
+            readback(Left_Type), readback(Left_Equipped), readback(Magic), readback(Left_Magic), readback(Right_Magic),
+            readback(In_Move_Template));
 
         RE::hkbEvent event{};
         event.id = static_cast<RE::hkbEventBase::SystemEventIDs>(event_id);
