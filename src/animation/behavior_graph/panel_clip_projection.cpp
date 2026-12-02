@@ -3,6 +3,7 @@
 //
 #include "animation/behavior_graph/panel_clip_projection.h"
 
+#include "animation/behavior_graph/domain_sync_policy.h"
 #include "animation/behavior_graph/panel_clip_projection_policy.h"
 #include "animation/behavior_graph/transition_parent_chain_policy.h"
 #include "animation/oar/clip_activate.h"
@@ -1218,6 +1219,27 @@ namespace animation::behavior_graph::panel_clip_projection
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=setup-ready "
             "active={} sneak={} locomotion={} right-type={} right-equipped={}",
             actor_id, request, before.size(), readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped));
+        // v162 diagnostics: G6 records a real equip as currentDefaultState 0 -> 10 -> 1 with
+        // iState 0 -> 9 and IsEquipping/bEquipUnequip transitions, while this projection only
+        // writes nine input words. Dump the whole domain-sync set from the private graph
+        // before and after the drive so the next round can see which words exist, what they
+        // start at, and whether the event moves them at all.
+        const auto log_domain = [&](std::string_view tag)
+        {
+            std::string row;
+            for (std::string_view const name : animation::behavior_graph::Domain_Sync_Variable_Names)
+            {
+                const std::int32_t index = name_index(data.stringData->variableNames, name);
+                if (!row.empty()) row += ' ';
+                row += name;
+                row += '=';
+                if (index < 0 || static_cast<std::size_t>(index) >= window.private_words.size()) row += "missing";
+                else row += std::to_string(window.private_words[static_cast<std::size_t>(index)].i);
+            }
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=domain tag={} values='{}'",
+                actor_id, request, tag, row);
+        };
+        log_domain("setup-ready");
         // v161: the v160 log settles both words. phase=setup-ready shows the source graph
         // already holds right-type=4 for a one-handed mace, and the world resolves that same
         // equip to Mac_Equip.hkx. So iRightHandType carries the WEAPON_TYPE (1 sword,
@@ -1288,6 +1310,7 @@ namespace animation::behavior_graph::panel_clip_projection
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=drive-done steps={} captured={} armed={} "
             "capture-calls={} single-play={} active={}", actor_id, request, Update_Steps, window.clip_count, window.armed,
             window.capture_calls, window.single_play_calls, active_nodes(*graph).size());
+        log_domain("drive-done");
         if (base.ambiguous()) return fallback("ambiguous-base");
         if (base.name().empty()) return fallback("no-standing-equip-activation");
         // v160: the confirm step that re-collected clips after all three updates required the
