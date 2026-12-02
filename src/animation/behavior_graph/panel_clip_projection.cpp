@@ -48,8 +48,15 @@ namespace animation::behavior_graph::panel_clip_projection
         constexpr std::int32_t Start_State_Binding_Offset = 0x68 + 1; // AE stores member offsets one-based.
         constexpr std::size_t Capture_Limit = 24;
         constexpr std::size_t Name_Bytes = 256;
+        // v155 game run: the walk rejected BillyysGroup_Root (an hkbStateMachine) with
+        // reason=child-limit. hkbStateMachine::GetChildren (0xAD86D0) enumerates every
+        // state's child generator when kActiveOnly is clear, so a large state machine
+        // legitimately returns far more than the original 512-entry ceiling. The walk
+        // still has to see all of them - window.authored is what private_active_nodes
+        // uses to reject an active node that still points at a shared template - so the
+        // per-node ceiling is raised and the observed maximum is logged instead.
         constexpr std::size_t Authored_Node_Limit = 262144;
-        constexpr std::int32_t Authored_Child_Limit = 512;
+        constexpr std::int32_t Authored_Child_Limit = 32768;
         constexpr std::size_t Queue_Header_Bytes = 0x21;
         constexpr std::size_t Children_Slot = 9;
         constexpr std::size_t Clone_Slot = 0xC;
@@ -452,6 +459,8 @@ namespace animation::behavior_graph::panel_clip_projection
             return address >= segment.address() && bytes <= segment.size() && address - segment.address() <= segment.size() - bytes;
         }
 
+        std::string_view name_of(RE::hkStringPtr const& name) noexcept;
+
         struct AuthoredRejection
         {
             const RE::hkbNode* node;
@@ -469,6 +478,8 @@ namespace animation::behavior_graph::panel_clip_projection
             std::unordered_set<std::uintptr_t> inspected_vtables;
             std::vector<RE::hkbNode const*> pending{ &root };
             window.authored.insert(&root);
+            std::int32_t widest_children = 0;
+            RE::hkbNode const* widest_node = nullptr;
             for (std::size_t i = 0; i < pending.size(); ++i)
             {
                 RE::hkbNode const& node = *pending[i];
@@ -498,6 +509,11 @@ namespace animation::behavior_graph::panel_clip_projection
                 }
                 if (!children.collect(node, slots[Children_Slot]))
                     return AuthoredRejection{ &node, clone, "child-limit" };
+                if (children.items().size() > static_cast<std::size_t>(widest_children))
+                {
+                    widest_children = static_cast<std::int32_t>(children.items().size());
+                    widest_node = &node;
+                }
                 for (AuthoredChild const& child : children.items())
                 {
                     if (!child.node || !window.authored.insert(child.node).second) continue;
@@ -506,6 +522,9 @@ namespace animation::behavior_graph::panel_clip_projection
                     pending.push_back(child.node);
                 }
             }
+            logger::info("PANEL CLIP PROJECTION phase=authored-walk outcome=complete nodes={} widest-children={} "
+                "widest-node='{}'", window.authored.size(), widest_children,
+                widest_node ? name_of(widest_node->name) : std::string_view{});
             return std::nullopt;
         }
 
