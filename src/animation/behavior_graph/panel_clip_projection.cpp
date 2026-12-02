@@ -1252,6 +1252,21 @@ namespace animation::behavior_graph::panel_clip_projection
                 if (index < 0 || static_cast<std::size_t>(index) >= window.private_words.size()) row += "missing";
                 else row += std::to_string(window.private_words[static_cast<std::size_t>(index)].i);
             }
+            // v164: 0_master_v3 dump line 9234 gates the WeapEquip transition into state 10
+            // on EXPR[IsNPC == 0]. IsNPC has only a type=0 (variable -> member) binding in the
+            // dump and no in-graph writer, so its value comes from whatever created the
+            // character. The private character is built by 63555, so this row says whether
+            // the new shell got the player flag at all.
+            for (std::string_view const name : { std::string_view{ "IsNPC" }, std::string_view{ "IsPlayer" },
+                std::string_view{ "iIsPlayer" } })
+            {
+                const std::int32_t index = name_index(data.stringData->variableNames, name);
+                row += ' ';
+                row += name;
+                row += '=';
+                if (index < 0 || static_cast<std::size_t>(index) >= window.private_words.size()) row += "missing";
+                else row += std::to_string(window.private_words[static_cast<std::size_t>(index)].i);
+            }
             logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=domain tag={} values='{}'",
                 actor_id, request, tag, row);
         };
