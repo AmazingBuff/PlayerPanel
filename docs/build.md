@@ -3281,6 +3281,41 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 
 安装位已回滚到 **v150**（DLL `747D251C…` / PDB `0B3DDD51…`，来自 `dist/v152-load-recipe-20261201/CharacterPanel-pre.*`），运行 INI 的 `PanelClipProjection=false`。这条投影线若要继续，必须先按 G1 门槛裁定三件事：未激活装载图能否安全销毁（G1 判不能）、`rootGenerator` 共享是否导致污染源图、以及能否绕开 `63556` 或改为先 Activate 再 Deactivate 的配对路径。**都是取证级问题，不是改几行代码能定的。**
 
+## 站立装备投影：隔离图路线（2026-12-02/03，v154–v165）
+
+> 本节是 v151 起的「面板内装备 clip 投影」调查线的收官记录。每轮的整份日志与判读 README 都在 `docs/diagnostics/v15x-*` / `v16x-*` 下，结论以文首不改写历史段落。工具链：VS 自带 CMake 4.3.1-msvc1（`C:/Program Files/Microsoft Visual Studio/18/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`）；standalone 3.31.4 建不了 `Visual Studio 18 2026` 生成器。离线测试固定 10+7+3+2（`selector_walk_policy` / `torch_shield_policy` / `animation_mapping` / `panel_clip_projection`），`/utf-8` 必需。
+
+### 起点与前置修复
+
+- HEAD `39b8a60` 把投影从「装载后销毁」改成**隔离图**路线：冷退出先清 `behaviorGraph` 引用再走 `63556`，避开 v153 的 `Deactivate` 崩溃；12 个 `Guarded_Clones` 私有化节点副本；`preflight_authored` 遍历作者树；`SourceControl` 前后快照防源污染。
+- `9447fb1`：**submodule pin 回退**。docs 提交 `0775de9` 误把 CommonLibSSE 从 `94faaed0`(v11) 提到 `92a4f91b5`(v17)。v17 需 `SPDLOG_WCHAR_TO_UTF8_SUPPORT`（vcpkg 默认关）→ `REX/LOG.cpp` C2665；且重写了 `hkbVariableBindingSet::Binding`、把 `hkbCharacterSetup` 从 0x68 缩到 0x58 并删掉 `criticalSection`，与 1.6.1170 实测布局冲突。v151–v153 全部基于 v11，故回退。**v17 升级是独立的待办**，须先重核 1.6.1170 布局。
+
+### 逐轮结果
+
+| 轮 | 改动 | 上机结论 |
+| --- | --- | --- |
+| v154 | 首次构建 HEAD；identity `…9447fb1382…` | `hooks=unavailable reason=shared-node-callbacks`。自检里 `pose[25]` 写 `REL::ID(58533)`(=0xAC1B10，graph vtable slot 19)，真值是 `58538`(0xAC1C60)。5 次装备全在自检处 fallback，未装载图、未崩溃 |
+| v155 | `ec062d9` 改 58538；identity `…ec062d9d42…` | 钩子装上、装载 `outcome=matched`，但 `preflight_authored` 以 `child-limit` 拒绝 `BillyysGroup_Root`。反汇编确认它是 `hkbStateMachine`，slot 9 (`0xAD86D0`) 在 flags=0 时枚举**全部 state**，子节点数超 512 上限 |
+| v156 | `5ac45a1` 上限 512→32768 + 规模日志；identity `…44a342fbfb…` | 首次跑通完整链路：`authored-walk nodes=35447 widest-children=2878 widest-node='1HM_AttackBehavior'`、`setup-ready active=97`、`dispatch`、`cleanup path=active-stop`。但 `no-standing-equip-activation`；且 request 2 报 `source-control changed` |
+| v157 | `ac3aef8` 四项只读诊断（逐字段哈希 / 中间快照 / step 与 capture 计数 / shell 身份）；identity `…ac3aef808c…` | **源图安全**：四次请求里只有 `cloneState` 动（且仅 request 2 一次），六个指针/身份字段全恒定 → 无共享模板写入。`private-character` 同址是 `std::optional` 栈槽复用（构造/析构严格成对）。`active=111` 恒定、`single-play=0` → 根因是驱动配方不完整 |
+| v158 | `15d2d81` 换 G2 已验证的完整帧配方（`63602` + `updateActiveNodes` + `63587` + `63581`），并把 `SourceControl` 判据排除 `cloneState`；identity `…15d2d81c7b…` | `update` 第一次生效（`111→97`）；`outcome=stable`。但仍无 clip —— 输入槽写错：`iRightHandType`/`iRightHandEquipped` 都写了 `weapon_type` |
+| v159 | `039731a` 按 K2/D3 五字集写 `iRightHandType=1`、`iRightHandEquipped=1`；identity `…ca3eb23d5d…` | **首次捕获作者 clip**：`base='Animations\1HM_Equip.hkx' node='DG_1hmEquip' owner='WeapEquip.hkb' posture-node='Weap_EquipBehavior' standing-state=0 new-active=true`，`captured=1 single-play=1`。但 `confirm` 复查要求 drive 后 clip 仍活跃，single-play 早已结束 → `projected-clip-no-longer-active` |
+| v160 | `ab72124` 去掉 drive 后 confirm；identity `…ab72124070…` | **第一次 `outcome=preferred-base`**。但实机 Equip 用了剑的动作：投影给 `1HM_Equip.hkx`，OAR 小写归一化后命中 `Gunslicer...\Sword\1hm_equip.hkx`；世界 `ANIMATION WORLD` 播的是 `Mac_Equip.hkx` → Smooth Mace |
+| v161 | `90ae8a7` 把 `iRightHandType` 改回 `weapon_type`(4)；identity `…90ae8a77cb…` | 写 4 **反而不捕获**（`captured=0 single-play=0`）。暴露输入集不完整：世界装备是 `currentDefaultState 0→10→1`、`iState 0→9` 的域迁移 |
+| v162 | `e698878` 导出 10 个域变量；identity `…e698878833…` | 10 个变量全存在（无 missing），但 `WeapEquip` 派发后 `iState`/`currentDefaultState` 全静止、`bIsInMT=1` 全程不变 → 事件没被状态机消费 |
+| v163 | `351cd74` 派发前写 `bIsInMT=0`（可选槽）；identity `…351cd7409c…` | 写 0 后被图覆盖回 1。dump 证实 `bIsInMT` 是 `MT_Behavior_State::isActive` 的 **kGet 输出**（0_master_v3:8838），且该状态机的 `WeapEquip` 转移是 `cond=null`（8836），不是门 |
+| v164 | `8ce49b7` 追加 `IsNPC`/`IsPlayer`/`iIsPlayer` 诊断；identity `…8ce49b7b62…` | `IsNPC=0 IsPlayer=1`，`EXPR[IsNPC == 0]`（9234）通过。**更重要的发现**：`iRightHandType` 是 `hkbManualSelectorGenerator::selectedGeneratorIndex`（8688 / weapequip_v3_full:534，各 n=13），是 0..12 的分支索引，不是 `WEAPON_TYPE` |
+| — | `SourceTimeline` 采集世界真值（`SourceTimeline=on` + `SourceTransientWatch=true`） | **拿到决定性数据**：世界装备钉锤时 `iRightHandType 0→4`(idx 35)、`currentDefaultState 0→10→1`(idx 113)、`IsEquipping 0→1→0`、`bIsInMT 1→0`、**`iRightHandEquipped 0→4`(idx 179)**。census 命中 `DefaultFemale` 652/106，47 行无丢弃。归档 [world-equip-truth](../diagnostics/world-equip-truth-20261203/README.md) |
+| v165 | `d3637fa` `iRightHandEquipped=weapon_type`；identity `…d3637fae05…` | **Equip 修好**：面板 `accepted action=2 original='Animations\mac_equip.hkx' bound='…Smooth Moveset - Mace\Mace Equip Base\mac_equip.hkx'`。投影仍 `no-standing-equip-activation` fallback（正确结果由旧 selector 路径给出）。Unequip 世界稳定 `match=equal` 到 `Mac_Unequip`，面板同名但 `status=base` 无 OAR 替换 |
+
+### 当前结论
+
+- **已证**：源图不会被污染（六个指针/身份字段全恒定，仅 `cloneState` 一次性落定）；`active-stop` / `cold-release` 双 teardown 路径都无崩溃，v153 的 `Deactivate` 崩溃不再复现；完整 G2 驱动配方能推进隔离图；`isActive`/`IsNPC`/`IsPlayer` 等门全部通过。
+- **投影未产出 clip 的根因**：世界装备的 `currentDefaultState 0→10→1` 域迁移发生在装备 revision 后约 4 秒、跨多次 nodes 变化，是**引擎侧多帧驱动**，不是一次 `WeapEquip` 派发或单个变量写入能补的。G6-CON v1 也裁定「仅同步终值变量不触发转换链」。
+- **用户报告的两个播放问题**：Equip 已在 v165 修好（由旧 selector 路径达成，不依赖投影）；Unequip 名字与世界一致但缺 OAR 替换，属于 OAR 层独立问题。
+- **当前安装**：v165 DLL `F0DD6F93…` / PDB `5650955A…`，`PanelClipProjection=true`。回退链 `dist/v165-*/CharacterPanel-pre.*` → v164，逐级可回 v150。
+- **开放**：`currentDefaultState` 域迁移（投影要继续则需按 G6-CON v3 四域规则做）；Unequip 的 OAR 替换缺失；CommonLibSSE v17 升级（须先重核 1.6.1170 布局）。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。
