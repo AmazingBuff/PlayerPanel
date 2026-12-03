@@ -3348,6 +3348,16 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 - **产物**：DLL `1059E00D…2109e4e6` 2,196,480 B；离线 **10+7+3+2+7+5**（新增 `variable_write_probe_policy_test` 5 例）；回退 `dist/v168-world-probe-complete-20261203/CharacterPanel-pre.dll`（v167）。
 - **三种待判结果**：写入行来源指向拔出处理器（静态推断成立）／来源是 `OnItemEquipped` 或未知（推断不完整）／零写入行但值确实变 4（写入不经 AE32886，转挂 `0xBB683D`）。配合每帧节点 delta，可用同一 TSC 基准对齐「写入时刻 / `Mac_Equip` 节点出现时刻 / `currentDefaultState 0→10`」三者顺序。
 
+## v168/v169 世界内重测与探针修复（2026-12-03）
+
+> **重要更正**：v166 段落的「世界不激活 `Mac_Equip`」「投影图内捕获路线判死」两条结论作废——该轮采集在暂停背包内（`snapshot=paused-source`），暂停态的图不步进。[v168 verdict](diagnostics/v168-world-probe-20261203/verdict.md) · [v166 更正横幅](diagnostics/v166-source-node-trace-20261203/verdict.md)
+
+- **世界内拔刀确实激活 `Mac_Equip`**。用户指出的场景错误修正了整条结论链。真实序列（日志 SHA-256 `232baf99…`）：`23:23:16` 背包内装备写入 `iRightHandType=4` → 约 7 秒正常帧循环 → `23:23:23.759` 世界内拔刀，`WeapEquip` 使 `currentDefaultState 0→10`，**同一 tsc (13416237880472) 新增 15 个节点**，含 `Mac_Equip`(`copy=1`)、`MacEquipMSG`、`Weap_Equip_MSG`（选择器）、`WeapEquipRoot`、`WeapEquip.hkb`、`WeapEquipBFR` 等。父子关系与静态 dump 一致：`WeapEquipRoot → Weap_Equip_MSG → Mac_Equip`。
+- **「是否两阶段」的回答：不是**。原角色没有「先写类型 + update 一次，再派发 WeapEquip」这种拆解。类型写入在背包内装备时发生，之后经历数秒真实帧循环自然落地；拔刀时选择器读的是已稳定的值。间隔来自真实时间，不是刻意的两次 update。因此投影不能靠照抄两阶段解决——它没有数秒可等，必须让写入在派发前对选择器可见。
+- **v169 修复调用栈探针**。v168 的 `frames=[0,0,0,0,0,0]` 全零有两个原因：代码范围硬编码 `0x140000000..0x141800000` 而游戏 ASLR 装载在 `0x7ff6…`（实测 setter `0x7ff6b001b7b0`，基址 `0x7ff6afad0000`）；`_AddressOfReturnAddress()` 指向自身返回槽，扫描起点偏移错误。修复：范围取 `REL::Module::segment(REL::Segment::textx)`，直接调用者用 `_ReturnAddress()`，日志改写相对 RVA `frames-rva=[…]`。离线 8 例（新增地址范围判定 3 例）。
+- **产物**：v168 DLL `1059E00D…`、v169 DLL `95D6361A…`；离线 **10+7+3+2+7+8**；回退 `dist/v169-frame-rva-fix-20261203/CharacterPanel-pre.dll`（v168）。
+- **下一步**：用 v169 重采，读 `iRightHandType=4` 的 `frames-rva[0]`，判定来源是 `0x7B803E`（draw handler）还是 `0x66BA85`（`OnItemEquipped`）——这决定投影该把类型写入挂在哪个时机。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。

@@ -7,6 +7,7 @@
 #include "animation/settings.h"
 
 #include "RE/B/BSFixedString.h"
+#include "REL/Relocation.h"
 
 #include <Windows.h>
 #include <detours/detours.h>
@@ -79,16 +80,44 @@ namespace animation::behavior_graph
         // bounded, never dereferences a candidate address, and stops at the first slot that is
         // not a plausible code pointer. The reader only needs the two call sites the 2026-12-03
         // disassembly named (draw handler 0x7B803E, item-equipped 0x66BA85), both one frame up.
+        // v168 fix: the first run logged frames=[0,0,0,0,0,0] for every write. Two mistakes.
+        // The filter was hardcoded to 0x140000000..0x141800000, but the game is ASLR-relocated -
+        // the install line shows the setter at 0x7ff6b001b7b0 - so every candidate was rejected.
+        // And _AddressOfReturnAddress() points at this function's own incoming return slot, so the
+        // scan has to start one slot above it to reach the hoisted frame's caller.
+        //
+        // The range now comes from the loaded module, and the scan starts at the detour's direct
+        // caller. Only two call sites matter (draw handler 0x7B803E, item-equipped 0x66BA85), both
+        // one frame above the setter, so a shallow, bounded walk is enough and never dereferences
+        // a candidate.
         void capture_stack(std::array<void*, Stack_Frames>& a_frames) noexcept
         {
-            void* const* const stack = static_cast<void* const*>(_AddressOfReturnAddress());
-            void* const code_low = reinterpret_cast<void*>(0x140000000ull);
-            void* const code_high = reinterpret_cast<void*>(0x141800000ull);
+            auto const& module = REL::Module::get();
+            // REL::Segment::Name::textx is the executable code segment (the enum is unscoped and
+            // the member is named textx, not text).
+            std::uintptr_t const text = module.segment(REL::Segment::textx).address();
+            std::size_t const text_size = module.segment(REL::Segment::textx).size();
+            std::uintptr_t const text_end = text + text_size;
+            auto const in_module = [text, text_end](void const* a_candidate)
+            {
+                auto const value = reinterpret_cast<std::uintptr_t>(a_candidate);
+                return value >= text && value < text_end;
+            };
+
             std::size_t found = 0;
-            for (std::size_t i = 0; i < 64 && found < Stack_Frames; ++i)
+            // The immediate caller is exact and always present.
+            void* const caller = _ReturnAddress();
+            if (in_module(caller))
+                a_frames[found++] = caller;
+
+            // Then walk the stack for the frames above it. The walk is bounded and each candidate
+            // is range-checked before it is recorded, so a garbage slot is skipped rather than
+            // followed.
+            void* const* const stack = static_cast<void* const*>(_AddressOfReturnAddress());
+            for (std::size_t i = 1; i < 96 && found < Stack_Frames; ++i)
             {
                 void* const candidate = stack[i];
-                if (candidate < code_low || candidate >= code_high)
+                if (!in_module(candidate))
                     continue;
                 a_frames[found++] = candidate;
             }
@@ -125,14 +154,20 @@ namespace animation::behavior_graph
             std::memcpy(record.name.data(), raw, copied);
             record.name[copied] = '\0';
 
-            logger::info("VARIABLE WRITE tsc={} holder={} name='{}' value={} frames=[{:x},{:x},{:x},{:x},{:x},{:x}]",
+            // Relative offsets, not absolute addresses: the reader compares against the static
+            // call sites the 2026-12-03 disassembly named, and an ASLR-relocated absolute address
+            // cannot be eyeballed against them.
+            std::uintptr_t const base = REL::Module::get().base();
+            const auto offset_of = [base](void* a_frame) -> std::uintptr_t
+            {
+                auto const value = reinterpret_cast<std::uintptr_t>(a_frame);
+                return value ? value - base : 0;
+            };
+            logger::info("VARIABLE WRITE tsc={} holder={} name='{}' value={} "
+                "frames-rva=[{:#x},{:#x},{:#x},{:#x},{:#x},{:#x}]",
                 record.tsc, record.holder, record.name.data(), record.value,
-                reinterpret_cast<std::uintptr_t>(record.frames[0]),
-                reinterpret_cast<std::uintptr_t>(record.frames[1]),
-                reinterpret_cast<std::uintptr_t>(record.frames[2]),
-                reinterpret_cast<std::uintptr_t>(record.frames[3]),
-                reinterpret_cast<std::uintptr_t>(record.frames[4]),
-                reinterpret_cast<std::uintptr_t>(record.frames[5]));
+                offset_of(record.frames[0]), offset_of(record.frames[1]), offset_of(record.frames[2]),
+                offset_of(record.frames[3]), offset_of(record.frames[4]), offset_of(record.frames[5]));
         }
 
         void set_graph_variable_int_hook(void* a_holder, RE::BSFixedString const& a_name, std::int32_t a_value)

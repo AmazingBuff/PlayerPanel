@@ -1,3 +1,5 @@
+> **2026-12-03 更正：本文的「世界不激活 Mac_Equip」「投影图内捕获路线在原理上判死」两条结论作废。** 该轮采集发生在暂停背包内（每行 `snapshot=paused-source`），暂停态的图不步进，自然不激活 clip。世界内重测（[v168 verdict](../v168-world-probe-20261203/verdict.md)）显示拔刀时 `Mac_Equip` 确实作为新增节点出现。本文仍有效的部分是发现并修掉的两个仪器缺陷（delta 预算被变量账本连坐、settle-3 对单帧节点失明）。
+
 # v166 判读：世界装备不激活 `Mac_Equip` 节点（2026-12-03）
 
 **结论：纯世界装备钉锤（面板零参与）时，`0_master` 的 activeNodes 在整个装备态（`currentDefaultState 0→10→1`）里没有出现任何 `*_Equip` clip。卸下时 `Mac_Unequip` 明确出现（`copy=1` kTemplate）。装备名由选择器直接算出、由 OAR 直接加载，不经行为图的状态机激活。这推翻了从 v151 起「投影只需驱动私有图捕获 clip」的前提。**

@@ -53,5 +53,18 @@ namespace animation::behavior_graph
             return false;
         return variable_write_name_watched(std::string_view{ a_name, size });
     }
+
+    // v168 fix: the first game run logged frames=[0,0,0,0,0,0] for every write because the code
+    // range was hardcoded to 0x140000000..0x141800000. The game is ASLR-relocated, so every real
+    // return address fell outside that fixed window and was discarded. The range must come from
+    // the loaded module. This predicate is the fix's testable half: a frame is inside code only
+    // when it lies in [a_begin, a_end).
+    [[nodiscard]] inline bool variable_write_frame_in_code(std::uintptr_t a_frame, std::uintptr_t a_begin,
+        std::uintptr_t a_end) noexcept
+    {
+        if (a_frame == 0 || a_begin == 0 || a_end <= a_begin)
+            return false;
+        return a_frame >= a_begin && a_frame < a_end;
+    }
 }
 PLUGIN_NAMESPACE_END
