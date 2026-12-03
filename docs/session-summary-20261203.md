@@ -36,19 +36,19 @@
 | v160 | 去掉 drive 后 confirm 复查 → **第一次 `outcome=preferred-base`**。但实机 Equip 用了剑的动作，世界播的是钉锤 `Mac_Equip.hkx` |
 | v161–v164 | 逐层排查差异：写回 `weapon_type` 反而不捕获 → 域变量诊断（10 个全存在但 `WeapEquip` 不动任何域量）→ `bIsInMT` 写 0 被覆盖（dump 证实是 kGet 输出）→ `IsNPC=0`/`IsPlayer=1` 门通过 → 发现 `iRightHandType` 是 `hkbManualSelectorGenerator` 的 0..12 索引而非 `WEAPON_TYPE` |
 | 世界真值 | 用 `SourceTimeline` transient 采到决定性数据：`iRightHandType 0→4`、`iRightHandEquipped 0→4`、`currentDefaultState 0→10→1`、`IsEquipping 0→1→0`、`bIsInMT 1→0` |
-| v165 | `iRightHandEquipped=weapon_type` 修正。**Equip 修好**：面板播 `Smooth Moveset - Mace\Mace Equip Base\mac_equip.hkx`。投影仍 fallback（缺口是域迁移），正确结果由旧 selector 路径给出 |
+| v165 | `iRightHandEquipped=weapon_type` 修正。**Equip 修好**：面板播 `Smooth Moveset - Mace\Mace Equip Base\mac_equip.hkx`。投影仍返回 `no-standing-equip-activation`，正确结果由旧 selector 路径给出 |
 
 ### 3. 结论与开放项
 
 **已证**：源图不会被污染（六个指针/身份字段全恒定，仅 `cloneState` 一次性落定）、`active-stop`/`cold-release` 双 teardown 路径无崩溃、完整 G2 驱动配方可跑、作者树遍历规模 35447 节点、玩家标记与各转移门全部通过、首次捕获到带完整证据的作者装备 clip。
 
-**投影产不出 clip 的根因**：世界装备的 `currentDefaultState 0→10→1` 域迁移发生在装备 revision 后约 4 秒、跨多次 nodes 变化，是**引擎侧多帧驱动**，不是一次 `WeapEquip` 派发或单个变量写入能补的（G6-CON v1 也裁定「仅同步终值变量不触发转换链」）。
+**钉锤投影回退。** v165 的驱动前后快照都显示 `currentDefaultState=0`。新增反汇编确认右手拔出处理器会写装备类型，世界记录的写入晚于进入装备态。隔离图是否因提前写 `iRightHandEquipped` 而回退，留给[测试机 A/B 复核](diagnostics/v165-equip-verdict-20261203/README.md#测试机复核)。
 
 **用户报告的两个播放问题**：
 - Equip 用错动作 → **已修复**（v165）
 - Unequip 完全错 → 更正判断：三轮稳定证据显示世界播 `Mac_Unequip.hkx`（`match=equal`），面板播同名但 `status=base` 缺 OAR 替换；v160 那次 `H2H_Unequip` 是时序态。属 OAR 层独立问题。
 
-**开放项**：`currentDefaultState` 域迁移（若投影继续则需按 G6-CON v3 四域规则做）；Unequip 的 OAR 替换缺失；CommonLibSSE v17 升级（须先重核 1.6.1170 布局）；长期项 K5-5 / K2-C1 / A17 / 1stP 超集 / `currentDefaultState=11` 瞬态等保持后置。
+**开放项**。钉锤投影的写入时序和实际状态机分支、Unequip 的 OAR 替换缺失、CommonLibSSE v17 升级（须先重核 1.6.1170 布局）。长期项 K5-5 / K2-C1 / A17 / 1stP 超集 / `currentDefaultState=11` 瞬态等保持后置。
 
 ## 三、方法论上的教训（供后续会话参考）
 

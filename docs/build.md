@@ -3311,10 +3311,10 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 ### 当前结论
 
 - **已证**：源图不会被污染（六个指针/身份字段全恒定，仅 `cloneState` 一次性落定）；`active-stop` / `cold-release` 双 teardown 路径都无崩溃，v153 的 `Deactivate` 崩溃不再复现；完整 G2 驱动配方能推进隔离图；`isActive`/`IsNPC`/`IsPlayer` 等门全部通过。
-- **投影未产出 clip 的根因**：世界装备的 `currentDefaultState 0→10→1` 域迁移发生在装备 revision 后约 4 秒、跨多次 nodes 变化，是**引擎侧多帧驱动**，不是一次 `WeapEquip` 派发或单个变量写入能补的。G6-CON v1 也裁定「仅同步终值变量不触发转换链」。
+- **钉锤投影回退待复核。** v165 记录了驱动前后的域变量快照。实际状态机转移与 `iRightHandEquipped` 时序由[诊断 DLL 的 A/B 测试](diagnostics/v165-equip-verdict-20261203/README.md#测试机复核)判定。
 - **用户报告的两个播放问题**：Equip 已在 v165 修好（由旧 selector 路径达成，不依赖投影）；Unequip 名字与世界一致但缺 OAR 替换，属于 OAR 层独立问题。
 - **当前安装**：v165 DLL `F0DD6F93…` / PDB `5650955A…`，`PanelClipProjection=true`。回退链 `dist/v165-*/CharacterPanel-pre.*` → v164，逐级可回 v150。
-- **开放**：`currentDefaultState` 域迁移（投影要继续则需按 G6-CON v3 四域规则做）；Unequip 的 OAR 替换缺失；CommonLibSSE v17 升级（须先重核 1.6.1170 布局）。
+- **开放项**。钉锤投影的写入时序和实际状态机分支、Unequip 的 OAR 替换缺失、CommonLibSSE v17 升级（须先重核 1.6.1170 布局）。
 
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
