@@ -3328,6 +3328,16 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 - **本轮配置**：`SourceTimeline=on` + `SourceTransientWatch=true` + `SourceNodeTrace=true` + `PanelClipProjection=false`（投影会 arm 自己的 concurrent 窗口，与世界窗口互斥）。
 - **产物**：DLL `F0C094BF…159144` 2,192,896 B；离线 10+7+3+2+**7**（新增 `source_node_trace_policy_test`）；回退 `dist/v166-source-node-trace-20261203/CharacterPanel-pre.*`（v165）。
 
+### v166 上机判读（2026-12-03，[全文](diagnostics/v166-source-node-trace-20261203/verdict.md)）
+
+**结论：世界装备钉锤时，`0_master` 的 activeNodes 在整个装备态里没有出现任何 `*_Equip` clip。** 纯世界窗口（面板零参与）里 `currentDefaultState 0→10→1` 完整发生（01.470→02.393，约 0.92 s），该段新增节点只有 1 个 `bAttachedTrueExpression`；同窗口卸下时 `Mac_Unequip`/`Mac_UnequipMSG` 明确出现在新增里。面板内那次 `SELECTOR WALK ... first='Mac_Equip.hkx'` + `CLIP ACTIVATE observed=none` + `ANIMATION PANEL ... status=replacement` 给出同样形态：名字由选择器算出、资源由 OAR 加载，不经图内 clip 激活。
+
+**三条原假设被判否**：(1)「世界靠 `Default_State` 的 `WeapEquip→state 10` 激活 `Mac_Equip`」——转移发生了但该态不激活 equip clip；(2)「投影缺口是进不了 state 10」——进去了也不产生目标结果，判据本身要换；(3)「装备与卸下同一套图内路径」——卸下经 `Weap_Unequip_State` 并在 activeNodes 出现 `Mac_Unequip`，装备不出现。v159 能捕获 `1HM_Equip` 是单手剑经 idle 家族恰好触发了图内激活，钉锤不经此路。
+
+**对路线的含义**：投影「驱动私有图 → 从 activeNodes 捕获 clip 名」的目标形态在原理上覆盖不到钉锤。正确形态是复刻**选择器求值**（`SELECTOR WALK` 已有能力），而当前代码事实上已如此——v165 的正确结果正是由旧 selector 路径给出。
+
+**仪器缺陷（v167 已修）**：`sample_node_delta` 原嵌在 `take_line` 内，受变量账本 800 行预算约束，导致 `count=120`（`currentDefaultState 0→10` 瞬间）那次 delta 被静默丢弃。v167（DLL `73FE0245…15f05`）把两通道预算拆开：count 行仍受变量账本（耗尽时标 `ledger=exhausted`），delta 只受自身 20000 行预算。该帧缺失不改变结论（01.731「移除 27」说明 01.602 是缩小而非新增），v167 上机可补齐确认。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。

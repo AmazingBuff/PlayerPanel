@@ -561,15 +561,26 @@ namespace animation::behavior_graph
             if (a_state.node_settled < kSettleSamples || count == a_state.node_count)
                 return;
             a_state.node_count = count;
+            // v166 game run: the delta was nested inside take_line, so the 800-line variable
+            // ledger expiring silently dropped the one change that mattered - the count=120 row
+            // that announced the equip state had no delta beside it. The two channels now have
+            // independent budgets: the count line still respects the variable ledger, but the
+            // delta is gated only by its own budget and by the switch.
+            std::uint64_t const settle_tsc = tsc_now();
             if (take_line(a_state))
             {
-                std::uint64_t const settle_tsc = tsc_now();
                 (void)settle_ring().push(settle_tsc);
                 logger::info("SOURCE TIMELINE nodes count={} tsc={}", count, settle_tsc);
-                // v166: the count line and the delta share one settle instant, so a delta can never
-                // be attributed to a later change than the count that announced it.
-                sample_node_delta(a_state, a_behavior, settle_tsc);
             }
+            else if (source_node_trace())
+            {
+                // The ledger is full but the trace is not: keep the row that says a delta exists
+                // so a reader can still pair the count with the delta that follows it.
+                logger::info("SOURCE TIMELINE nodes count={} tsc={} ledger=exhausted", count, settle_tsc);
+            }
+            // The count line and the delta share one settle instant, so a delta can never be
+            // attributed to a later change than the count that announced it.
+            sample_node_delta(a_state, a_behavior, settle_tsc);
         }
 
         // v166: full active-set delta. The projection asks the private graph for a standing equip
