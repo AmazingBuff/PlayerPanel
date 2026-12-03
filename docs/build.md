@@ -3338,6 +3338,16 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 
 **仪器缺陷（v167 已修）**：`sample_node_delta` 原嵌在 `take_line` 内，受变量账本 800 行预算约束，导致 `count=120`（`currentDefaultState 0→10` 瞬间）那次 delta 被静默丢弃。v167（DLL `73FE0245…15f05`）把两通道预算拆开：count 行仍受变量账本（耗尽时标 `ledger=exhausted`），delta 只受自身 20000 行预算。该帧缺失不改变结论（01.731「移除 27」说明 01.602 是缩小而非新增），v167 上机可补齐确认。
 
+## v168 补齐世界侧探测（2026-12-03；已构建、已部署，待上机）
+
+> 目标是回答「原角色为什么选到 mace 的 clip」。v166 失败于两处装置缺陷，本轮同时修掉。[判读口径](diagnostics/v168-world-probe-20261203/README.md)
+
+- **缺陷一：settle-3 对单帧节点系统性失明**。`sample_nodes` 要求 count 连续 3 次采样相同才落地，只存在 1–2 帧的 clip 根本不进入比较。装备转移恰好可以是这个形状（v166 的 `01.602 count=120 → 01.731 count=93` 移除 27 是嫌疑区间）。**修复**：节点 delta 改为每帧比对；count 行保留 settle（它喂 G5 配对账本，语义不能改）。
+- **缺陷二：写入方从未被观测**。v166 证实名字来自选择器（`SELECTOR WALK ... value=0 picked='H2HEquipMSG'` → `query type=4 phase=equip first='Mac_Equip.hkx'`），即「选到 mace」的充分必要条件是 `iRightHandType` 变成 4。但谁写的 4 没有运行时证据：2026-10-31 的 v56 探针挂 REL 63607/63609 零命中，它自己推断真实路径是 manager 层 `AE32886`，而该函数从未被挂过。**修复**：新增 `SourceVariableWriteProbe` 挂 `AE32886`（`0x54B7B0`，序言 `44 89 44 24 18 48 83 EC 28` 共 9 字节、RIP 无关）。
+- **实现取舍**：`AE32886` 是通用整数 setter，不过滤会淹没日志，故按 10 个名字过滤（选择器输入 + 世界真值观察到的状态词）；调用栈只取 6 帧（判读只需区分 `RightHandWeaponDrawHandler` `0x7B803E` 与 `Actor::OnItemEquipped` `0x66BA85`，两者都在 setter 上一层）；计数三分离 `seen`/`matched`/`dropped`，使「没有写入」与「有写入但被过滤」不混淆。
+- **产物**：DLL `1059E00D…2109e4e6` 2,196,480 B；离线 **10+7+3+2+7+5**（新增 `variable_write_probe_policy_test` 5 例）；回退 `dist/v168-world-probe-complete-20261203/CharacterPanel-pre.dll`（v167）。
+- **三种待判结果**：写入行来源指向拔出处理器（静态推断成立）／来源是 `OnItemEquipped` 或未知（推断不完整）／零写入行但值确实变 4（写入不经 AE32886，转挂 `0xBB683D`）。配合每帧节点 delta，可用同一 TSC 基准对齐「写入时刻 / `Mac_Equip` 节点出现时刻 / `currentDefaultState 0→10`」三者顺序。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。

@@ -43,6 +43,10 @@ namespace animation
     // gained. Requires SourceTimeline. Read-only; the channel keeps its own line budget so a
     // long equip sequence cannot exhaust the variable ledger.
     [[nodiscard]] bool source_node_trace();
+    // v168: hook the manager-level int setter (AE32886) and log who writes the selector and
+    // state words, with a shallow return-address chain. Read-only: the detour copies a fixed
+    // record and forwards immediately. Independent of SourceTimeline so it can run beside it.
+    [[nodiscard]] bool source_variable_write_probe();
     // C-VC1: one-shot read-only dump of the candidate's variable table, aligned by name against
     // the source. Requires IndependentGraph != off; writes nothing and calls no native function.
     [[nodiscard]] bool candidate_variable_census();

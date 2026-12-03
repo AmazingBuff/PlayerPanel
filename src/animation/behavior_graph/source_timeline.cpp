@@ -550,6 +550,17 @@ namespace animation::behavior_graph
         {
             void* const nodes = a_behavior.activeNodes;
             std::int32_t const count = nodes ? field_at<std::int32_t>(nodes, kNodeCountOffset) : 0;
+
+            // v168: the delta channel no longer rides the settle rule. The v166 run lost the one
+            // frame that mattered because a count has to hold for kSettleSamples before it is
+            // announced, so an active set that changes for a single frame is never observed at
+            // all - and a clip that activates and is replaced within one or two updates is
+            // exactly the shape an equip transition can take. The delta therefore compares every
+            // frame; only the count line keeps the settle rule, because that line feeds the
+            // pairing ledger the G5 contracts depend on.
+            if (source_node_trace())
+                sample_node_delta(a_state, a_behavior, tsc_now());
+
             if (count != a_state.node_candidate)
             {
                 a_state.node_candidate = count;
@@ -578,9 +589,6 @@ namespace animation::behavior_graph
                 // so a reader can still pair the count with the delta that follows it.
                 logger::info("SOURCE TIMELINE nodes count={} tsc={} ledger=exhausted", count, settle_tsc);
             }
-            // The count line and the delta share one settle instant, so a delta can never be
-            // attributed to a later change than the count that announced it.
-            sample_node_delta(a_state, a_behavior, settle_tsc);
         }
 
         // v166: full active-set delta. The projection asks the private graph for a standing equip

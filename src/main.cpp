@@ -14,6 +14,7 @@
 #include "animation/behavior_graph/g6_ledger.h"
 #include "animation/behavior_graph/panel_clip_projection.h"
 #include "animation/behavior_graph/probe_liveness.h"
+#include "animation/behavior_graph/variable_write_probe.h"
 #include "animation/behavior_graph/source_timeline.h"
 #include "animation/settings.h"
 
@@ -49,6 +50,7 @@ namespace
         case SKSE::MessagingInterface::kDataLoaded:
             PLUGIN_NAMESPACE::animation::load_settings();
             PLUGIN_NAMESPACE::animation::behavior_graph::install_probe_liveness();
+            PLUGIN_NAMESPACE::animation::behavior_graph::install_variable_write_probe();
             if (PLUGIN_NAMESPACE::animation::panel_clip_projection_enabled())
                 PLUGIN_NAMESPACE::animation::behavior_graph::panel_clip_projection::install();
             // Installed after load_settings because the key gates whether activations are
