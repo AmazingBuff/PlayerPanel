@@ -49,6 +49,12 @@ namespace animation::behavior_graph
             std::atomic<std::uint32_t> named{ 0 };
             std::atomic<std::uint32_t> dropped{ 0 };
             std::atomic<std::uint32_t> lines{ 0 };
+            std::atomic<bool> null_logged{ false };
+            std::atomic<std::uint32_t> shareable_logged{ 0 };
+            // Fixed-capacity dedup: the hook must not allocate on the game thread.
+            std::array<void*, 64> shareable_seen{};
+            std::atomic<bool> shareable_lock{ false };
+            std::uint32_t shareable_count{ 0 };
             UpdateSync original{ nullptr };
         };
 
@@ -107,7 +113,41 @@ namespace animation::behavior_graph
 
             auto* const child = field_at<RE::hkbBehaviorGraph*>(a_reference, Behavior_Reference_Child_Offset);
             if (!child)
+            {
+                // Once per run is enough for a structural fact.
+                if (!s.null_logged.exchange(true, std::memory_order_relaxed))
+                    logger::info("CHILD SYNC tsc={} ref={} child=null (further occurrences suppressed)",
+                        tsc_now(), a_reference);
                 return;
+            }
+            // v170 game run: the sync body itself only forwards when the child is a clone
+            // (cmp byte [rax+42h], 2 / jne skip). WeapEquipBFR is copy=3 (kShareable), so a
+            // shareable child never reaches the copy path - its values are simply shared. Log the
+            // copy state so a run can tell "not a clone, nothing to copy" from "clone, copied".
+            std::uint8_t const copy_state = field_at<std::uint8_t>(child, Behavior_Reference_Clone_State_Offset);
+            if (copy_state != Node_Clone_State_Clone)
+            {
+                // A shareable child shares its value array, so there is nothing to copy and the
+                // engine skips this path. Report each distinct ref once; repeating it every frame
+                // would bury the actual clone syncs.
+                // Single-writer guard: the dedup table is plain memory (no allocation in the
+                // hook), so a second thread must not touch it concurrently.
+                bool expected = false;
+                if (s.shareable_lock.compare_exchange_strong(expected, true, std::memory_order_acquire))
+                {
+                    bool seen = false;
+                    for (std::uint32_t i = 0; i < s.shareable_count; ++i)
+                        if (s.shareable_seen[i] == a_reference) { seen = true; break; }
+                    if (!seen && s.shareable_count < s.shareable_seen.size())
+                    {
+                        s.shareable_seen[s.shareable_count++] = a_reference;
+                        logger::info("CHILD SYNC tsc={} ref={} child={} copy-state={} skipped=not-a-clone",
+                            tsc_now(), a_reference, static_cast<void const*>(child), copy_state);
+                    }
+                    s.shareable_lock.store(false, std::memory_order_release);
+                }
+                return;
+            }
             RE::hkbVariableValueSet const* const child_set =
                 static_cast<RE::hkbVariableValueSet const*>(child->variableValueSet.get());
             if (!child_set)

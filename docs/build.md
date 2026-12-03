@@ -3384,6 +3384,16 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 - **四种判读**：出现 `child-value=4` → 同步到达，投影缺「等待一次同步」；只有 `child-value=0` → 父图当时仍是 0，写入顺序有问题；完全没有该名字行 → 子图不声明该名或不走此同步；`head-mismatch` → 版本不符需重核 RVA。
 - **产物**：DLL `7B933384…b713d6`；离线 **10+7+3+2+7+8+5**（新增 `child_sync_probe_policy_test` 5 例）；回退 `dist/v170-child-sync-probe-20261204/CharacterPanel-pre.dll`（v169）。
 
+### v170 判读：探针零输出，shareable 子图不走同步（2026-12-04，[全文](diagnostics/v170-child-sync-probe-20261204/verdict.md)）
+
+**`hkbBehaviorReferenceGenerator::UpdateSync` 只对 `cloneState == kClone(2)` 的子图转发变量。`WeapEquip.hkb` 与 `WeapEquipBFR` 都是 `copy=3`（`kShareable`），从不经过这条路径——它们直接共享值数组，无需复制。探针零事件。**
+
+- 反汇编实证：`0xaccea7  cmp byte [rax+42h], 2` / `0xacceab  jne +0x0B`，非克隆直接跳过转发。
+- 本轮装备新增节点 copy 值：`WeapEquip.hkb` 与 `WeapEquipBFR` 均 `copy=3`；`Mac_Equip`/`Weap_Equip_MSG`/`WeapEquipRoot` 为 `copy=1`；`DefaultBlendResetTransition` 为 `copy=2`。
+- **重要含义**：此前「父图→子图复制有延迟」的假设对这条路径**不成立**——shareable 子图本就没有延迟，世界侧写一次即全局可见。投影 `captured=0` 的原因需重新框定：投影强制私有化（`nodeTemplateToCloneMap`/`nodeCloneToTemplateMap` 必须与源图不同），私有图不是 shareable，有自己的值数组；而 `weapequip` 在世界侧与源图共值。
+- **v171 诊断**：对 child 为 null 与 `copy-state != clone` 各输出一次（固定容量去重、钩子内不分配、单写者自旋锁保护）。上机可判：出现 `copy-state=3 skipped=not-a-clone` → 确认 shareable 路径，转向查 shareable 子图与私有图值数组是否同源；仍零输出 → 该函数本场景不被调用，需换挂载点。
+- **产物**：v170 DLL `7B933384…`（零输出）、v171 DLL `2364D66D…bab323`（已部署）；离线 10+7+3+2+7+8+5。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。
