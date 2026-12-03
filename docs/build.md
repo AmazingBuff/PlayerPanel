@@ -3374,6 +3374,16 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 
 **日志提示**：`frames-rva[0]` 恒为 `0xced9dd`（setter 内部返回点），判读调用方一律从 `[1]` 起。
 
+## v170 父图→子图同步探针（2026-12-04；已构建、已部署，待上机）
+
+> 目标：确认引擎的父图→子图变量同步是否落在投影那 3 次 update 的窗口内。[口径](diagnostics/v170-child-sync-probe-20261204/README.md)
+
+- **先排除了三种解释**：写入未落地（`SetGraphVariableInt` 同步直写 values 数组，[v169 静态核实](diagnostics/v169-writer-attribution-20261203/write-path-static.md)）、写错图（投影写的就是私有图的 `variableValueSet`）、索引指向别的变量（私有图与源图共享同一 `hkbBehaviorGraphData`，装载时 `data.get() == &data` 强制校验）。
+- **剩下唯一缺口**：`iRightHandType` 在主图是 `var[35]`、在 `weapequip.hkx` 子图是 `var[12]`（19 vs 389 个变量，全部同名变量序号都不同）。两个图之间**没有任何显式映射**——`hkbBehaviorReferenceGenerator` 只有 `behaviorName`、`hkbVariableBindingSet` 只绑节点成员到本图索引、`hkbVariableInfo` 只有 6 字节无映射字段。跨图对应只能靠运行时按名配对，值靠引擎复制，而**这个复制的时机从未被观测**（投影只跑 3 次 update 且 dispatch 前零次；世界持续 60fps）。
+- **探针设计**：挂 `hkbBehaviorReferenceGenerator::UpdateSync`（slot 0x19，RVA `0xACCE90`）。子图偏移 `+0x50` 不是猜的——反汇编里该函数有 `48 8B 41 50  mov rax,[rcx+50h]` 紧接 `80 78 42 02  cmp byte [rax+42h],2`（`+0x42` 是 `hkbNode::cloneState`，2 = `kClone`），随后转发进子图。探针读子图自己的 `variableValueSet`，按名查四个词并输出子图侧索引与值。
+- **四种判读**：出现 `child-value=4` → 同步到达，投影缺「等待一次同步」；只有 `child-value=0` → 父图当时仍是 0，写入顺序有问题；完全没有该名字行 → 子图不声明该名或不走此同步；`head-mismatch` → 版本不符需重核 RVA。
+- **产物**：DLL `7B933384…b713d6`；离线 **10+7+3+2+7+8+5**（新增 `child_sync_probe_policy_test` 5 例）；回退 `dist/v170-child-sync-probe-20261204/CharacterPanel-pre.dll`（v169）。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。

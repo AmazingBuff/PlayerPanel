@@ -29,6 +29,7 @@ set(PLUGIN_SOURCES
 	src/animation/behavior_graph/source_timeline.cpp
 	src/animation/behavior_graph/transition_probe.cpp
 	src/animation/behavior_graph/variable_write_probe.cpp
+	src/animation/behavior_graph/child_sync_probe.cpp
 	src/animation/clip.cpp
 	src/animation/controller.cpp
 	src/animation/dac/effects.cpp

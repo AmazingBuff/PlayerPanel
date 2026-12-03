@@ -47,6 +47,10 @@ namespace animation
     // state words, with a shallow return-address chain. Read-only: the detour copies a fixed
     // record and forwards immediately. Independent of SourceTimeline so it can run beside it.
     [[nodiscard]] bool source_variable_write_probe();
+    // v170: hook hkbBehaviorReferenceGenerator::UpdateSync and log the child graph's own value
+    // for the watched words at every sync. Answers whether the parent->child copy reaches
+    // weapequip before the equip selector evaluates. Read-only.
+    [[nodiscard]] bool source_child_sync_probe();
     // C-VC1: one-shot read-only dump of the candidate's variable table, aligned by name against
     // the source. Requires IndependentGraph != off; writes nothing and calls no native function.
     [[nodiscard]] bool candidate_variable_census();

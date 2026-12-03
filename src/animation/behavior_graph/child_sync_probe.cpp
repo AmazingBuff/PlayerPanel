@@ -1,0 +1,216 @@
+//
+// Created by AmazingBuff on 2026/12/04.
+//
+#include "animation/behavior_graph/child_sync_probe.h"
+
+#include "animation/behavior_graph/child_sync_probe_policy.h"
+#include "animation/settings.h"
+
+#include "RE/H/hkbBehaviorGraph.h"
+#include "RE/H/hkbVariableValueSet.h"
+#include "REL/Relocation.h"
+
+#include <Windows.h>
+#include <detours/detours.h>
+#include <intrin.h>
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <string_view>
+
+PLUGIN_NAMESPACE_BEGIN
+namespace animation::behavior_graph
+{
+    namespace
+    {
+        // hkbBehaviorReferenceGenerator::UpdateSync, vtable slot 0x19.
+        // Prologue: mov [rsp+8], rbx ; push rdi ; sub rsp, 20h  (RIP-independent, ends at +5).
+        constexpr std::uintptr_t Reference_Update_Sync_Rva = 0xACCE90;
+        constexpr std::array<std::uint8_t, 5> Reference_Update_Sync_Head{ 0x48, 0x89, 0x5C, 0x24, 0x08 };
+
+        // The words worth reporting: the selector input the whole question is about, plus the
+        // two state words that moved alongside it in the 2026-12-03 world capture.
+        constexpr std::array<std::string_view, 4> Watch_Names{
+            "iRightHandType", "iRightHandEquipped", "IsEquipping", "currentDefaultState"
+        };
+
+        constexpr std::uint32_t Line_Budget = 3000;
+
+        using UpdateSync = void (*)(void* a_reference, void* a_context, void* a_arg);
+
+        struct State
+        {
+            std::atomic<bool> installed{ false };
+            std::atomic<bool> attempted{ false };
+            std::atomic<std::uint32_t> syncs{ 0 };
+            std::atomic<std::uint32_t> named{ 0 };
+            std::atomic<std::uint32_t> dropped{ 0 };
+            std::atomic<std::uint32_t> lines{ 0 };
+            UpdateSync original{ nullptr };
+        };
+
+        State& state()
+        {
+            static State s_state;
+            return s_state;
+        }
+
+        std::uint64_t tsc_now() noexcept
+        {
+            return static_cast<std::uint64_t>(__rdtsc());
+        }
+
+        template <class T>
+        T field_at(void const* a_base, std::size_t a_offset) noexcept
+        {
+            T value;
+            std::memcpy(&value, static_cast<std::byte const*>(a_base) + a_offset, sizeof(value));
+            return value;
+        }
+
+        char const* word_names(RE::hkbBehaviorGraph const& a_graph, std::int32_t a_index)
+        {
+            auto const* const data = a_graph.data.get();
+            if (!data || !data->stringData)
+                return nullptr;
+            auto const& names = data->stringData->variableNames;
+            if (a_index < 0 || a_index >= names.size())
+                return nullptr;
+            char const* const value = names[a_index].c_str();
+            return value;
+        }
+
+        // Both sides are read with the same layout the projection already trusts: the word array
+        // is an hkArray at +0x10 (data) / +0x18 (count) inside hkbVariableValueSet. The projection
+        // adds that offset to the value set and reinterprets it; doing the same here keeps the
+        // const-qualification intact, where copying the member out through field_at would not.
+        std::span<RE::hkbVariableValue const> probe_words(RE::hkbVariableValueSet const& a_set)
+        {
+            using Array = RE::hkArray<RE::hkbVariableValue>;
+            auto const& words = *reinterpret_cast<Array const*>(
+                reinterpret_cast<std::byte const*>(&a_set) + Probe_Word_Data_Offset);
+            if (!words.data() || words.size() <= 0 || words.size() > Probe_Word_Limit)
+                return {};
+            return { words.data(), static_cast<std::size_t>(words.size()) };
+        }
+
+        void record_sync(void* a_reference)
+        {
+            State& s = state();
+            (void)s.syncs.fetch_add(1, std::memory_order_relaxed);
+
+            if (!a_reference || !source_child_sync_probe())
+                return;
+
+            auto* const child = field_at<RE::hkbBehaviorGraph*>(a_reference, Behavior_Reference_Child_Offset);
+            if (!child)
+                return;
+            RE::hkbVariableValueSet const* const child_set =
+                static_cast<RE::hkbVariableValueSet const*>(child->variableValueSet.get());
+            if (!child_set)
+                return;
+            const std::span<RE::hkbVariableValue const> child_words = probe_words(*child_set);
+            if (!child_sync_is_reportable(reinterpret_cast<std::uintptr_t>(child),
+                static_cast<std::int32_t>(child_words.size())))
+                return;
+
+            if (s.lines.load(std::memory_order_relaxed) >= Line_Budget)
+            {
+                (void)s.dropped.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            (void)s.lines.fetch_add(1, std::memory_order_relaxed);
+            (void)s.named.fetch_add(1, std::memory_order_relaxed);
+
+            // Report every watched name that this child actually declares, with both its own
+            // value and the parent slot of the same name. The parent matters because that is the
+            // one the projection writes.
+            for (std::string_view const name : Watch_Names)
+            {
+                std::int32_t child_index = -1;
+                for (std::int32_t i = 0; i < static_cast<std::int32_t>(child_words.size()); ++i)
+                {
+                    char const* const observed = word_names(*child, i);
+                    if (observed && std::string_view(observed) == name)
+                    {
+                        child_index = i;
+                        break;
+                    }
+                }
+                if (!child_sync_index_valid(child_index, static_cast<std::int32_t>(child_words.size())))
+                    continue;
+                logger::info("CHILD SYNC tsc={} ref={} child={} name='{}' child-index={} child-value={}",
+                    tsc_now(), a_reference, static_cast<void const*>(child), name, child_index,
+                    child_words[static_cast<std::size_t>(child_index)].i);
+            }
+        }
+
+        void update_sync_hook(void* a_reference, void* a_context, void* a_arg)
+        {
+            record_sync(a_reference);
+            state().original(a_reference, a_context, a_arg);
+        }
+    }
+
+    void install_child_sync_probe()
+    {
+        State& s = state();
+        bool expected = false;
+        if (!s.attempted.compare_exchange_strong(expected, true))
+            return;
+        if (!source_child_sync_probe())
+        {
+            logger::info("CHILD SYNC probe=off");
+            return;
+        }
+
+        std::uintptr_t const address = REL::Module::get().base() + Reference_Update_Sync_Rva;
+        auto const* const head = reinterpret_cast<std::uint8_t const*>(address);
+        if (std::memcmp(head, Reference_Update_Sync_Head.data(), Reference_Update_Sync_Head.size()) != 0)
+        {
+            logger::warn("CHILD SYNC probe=unavailable reason=head-mismatch address={:#x}", address);
+            return;
+        }
+
+        s.original = reinterpret_cast<UpdateSync>(address);
+        LONG result = DetourTransactionBegin();
+        if (result == NO_ERROR) result = DetourUpdateThread(GetCurrentThread());
+        if (result == NO_ERROR)
+            result = DetourAttach(reinterpret_cast<PVOID*>(&s.original), reinterpret_cast<PVOID>(&update_sync_hook));
+        if (result == NO_ERROR) result = DetourTransactionCommit();
+        else DetourTransactionAbort();
+        if (result != NO_ERROR)
+        {
+            logger::warn("CHILD SYNC probe=unavailable reason=detour code={}", result);
+            return;
+        }
+        s.installed.store(true, std::memory_order_relaxed);
+        logger::info("CHILD SYNC probe=installed address={:#x} child-offset={:#x} watched={}",
+            address, Behavior_Reference_Child_Offset, Watch_Names.size());
+    }
+
+    bool child_sync_probe_active()
+    {
+        return state().installed.load(std::memory_order_relaxed);
+    }
+
+    ChildSyncCounters child_sync_probe_counters()
+    {
+        State const& s = state();
+        return { s.syncs.load(std::memory_order_relaxed), s.named.load(std::memory_order_relaxed),
+            s.dropped.load(std::memory_order_relaxed) };
+    }
+
+    void reset_child_sync_probe_counters()
+    {
+        State& s = state();
+        s.syncs.store(0, std::memory_order_relaxed);
+        s.named.store(0, std::memory_order_relaxed);
+        s.dropped.store(0, std::memory_order_relaxed);
+        s.lines.store(0, std::memory_order_relaxed);
+    }
+}
+PLUGIN_NAMESPACE_END
