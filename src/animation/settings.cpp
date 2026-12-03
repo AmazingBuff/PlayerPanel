@@ -18,6 +18,7 @@ namespace
     std::string g_source_timeline_graph;
     bool g_source_pose_capture = false;
     bool g_source_transient_watch = false;
+    bool g_source_node_trace = false;
     bool g_candidate_variable_census = false;
     bool g_candidate_input_probe = false;
     std::string g_candidate_input_variable = "IsEquipping";
@@ -70,6 +71,7 @@ void load_settings()
     g_source_timeline_graph = timeline_graph ? timeline_graph : "";
     g_source_pose_capture = ini.GetBoolValue("Experiment", "SourcePoseCapture", false);
     g_source_transient_watch = ini.GetBoolValue("Experiment", "SourceTransientWatch", false);
+    g_source_node_trace = ini.GetBoolValue("Experiment", "SourceNodeTrace", false);
     g_candidate_variable_census = ini.GetBoolValue("Experiment", "CandidateVariableCensus", false);
     g_candidate_input_probe = ini.GetBoolValue("Experiment", "CandidateInputProbe", false);
     char const* const input_variable = ini.GetValue("Experiment", "CandidateInputVariable", "IsEquipping");
@@ -118,8 +120,8 @@ void load_settings()
     logger::info("EXPERIMENT setting IndependentGraph={}", behavior_graph::independent_graph_name(g_independent_graph));
     logger::info("EXPERIMENT setting DisplayPose={}", g_display_pose);
     logger::info("EXPERIMENT setting DisplayStep={}", g_display_step);
-    logger::info("EXPERIMENT setting SourceTimeline={} transient={} graph='{}' pose-capture={}", behavior_graph::source_timeline_mode_name(g_source_timeline_mode),
-        g_source_transient_watch, g_source_timeline_graph, g_source_pose_capture);
+    logger::info("EXPERIMENT setting SourceTimeline={} transient={} node-trace={} graph='{}' pose-capture={}", behavior_graph::source_timeline_mode_name(g_source_timeline_mode),
+        g_source_transient_watch, g_source_node_trace, g_source_timeline_graph, g_source_pose_capture);
     logger::info("EXPERIMENT setting CandidateVariableCensus={}", g_candidate_variable_census);
     logger::info("EXPERIMENT setting CandidateInputProbe={} variable='{}' value={}", g_candidate_input_probe,
         g_candidate_input_variable, g_candidate_input_value);
@@ -186,6 +188,7 @@ bool source_timeline_concurrent()
 std::string const& source_timeline_graph() { return g_source_timeline_graph; }
 bool source_pose_capture() { return g_source_pose_capture; }
 bool source_transient_watch() { return g_source_transient_watch; }
+bool source_node_trace() { return g_source_node_trace; }
 bool candidate_variable_census() { return g_candidate_variable_census; }
 bool candidate_input_probe() { return g_candidate_input_probe; }
 std::string const& candidate_input_variable() { return g_candidate_input_variable; }

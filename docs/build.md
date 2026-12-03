@@ -3316,6 +3316,18 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 - **当前安装**：v165 DLL `F0DD6F93…` / PDB `5650955A…`，`PanelClipProjection=true`。回退链 `dist/v165-*/CharacterPanel-pre.*` → v164，逐级可回 v150。
 - **开放项**。钉锤投影的写入时序和实际状态机分支、Unequip 的 OAR 替换缺失、CommonLibSSE v17 升级（须先重核 1.6.1170 布局）。
 
+## v166 世界侧节点增量追踪（2026-12-03；已构建、已部署，待上机）
+
+> 目标转向：不再猜驱动配方的常量，改为先拿世界侧的 active-set 演化。判读口径见 [v166 README](diagnostics/v166-source-node-trace-20261203/README.md)。
+
+- **为什么是节点名**：v165 之后变量侧的数据已齐（`iRightHandType 0→4`、`iRightHandEquipped 0→4`、`currentDefaultState 0→10→1` 全部有世界真值），但投影 `captured=0` 仍有两种解释——没进装备态，或进了但选择器没选中。`nodes count=` 只有数字，两种解释都成立；节点名单能分开它们。
+- **静态侧本轮新增两处结论**：(1) `weapequip_v3_full.txt:602-619` 完整枚举了右手选择器的 13 个分支，顺序为 `H2H, 1HM, Dag, Axe, Mac, 2HC, 2HW×5, Bow, Stf`，**索引 4 正是 `Mac_Equip`**，v165 的写值正确，可永久结案；(2) 严格解析 state-machine 归属后，主图唯一的装备转移 `0_master_v3.txt:8836` 属于 `Default_State`（外层 SM 的 `startStateId=14`），`cond=null` 无条件——此前把 `8946`/`9234` 当作同源转移是读错了归属，`8946` 在 `MT_Torch_State/Tor_Locomotion`，`9234` 在 `Weap_Unequip_State/.../b`，都与站立装备无关。
+- **`currentDefaultState` 是输出型变量**：主图内只有两处读绑定（`11271` stagger selector、`11607` DragonRider SM），没有图内写入点；它由引擎回填。因此不能用它判定投影是否进入装备态，判据必须是 active set。
+- **历史结论的范围修正**：`independent-behavior-graph.md:2683` 的「typed setter 路线判死」挂的是 REL 63607/63609，零命中后该段自己推断真实写入「更可能是 manager 层 **AE32886**(`0x54B7B0`)」。`AE32886` 从未被挂过，故原裁定只覆盖「不经 63607/63609」。本轮不做写入栈采集（写入时序已证非阻塞点），仅记录该区分。
+- **实现**：`SourceNodeTrace` 新 INI 键（默认 off），在 `sample_nodes` 的 settle 瞬间复用同一 `tsc` 调用 `sample_node_delta`。纯逻辑抽到 `source_node_trace_policy.h`（`SourceNodeTraceState`：按指针身份做集合差分，首采样为基线，重排不算变化，空指针忽略）。节点通道独立 20000 行预算，不与 800 行变量账本共用。逐节点行含 `clone`/`template` 指针与 id、`copy=`（`cloneState`，可确认世界侧是否为克隆）、`name`/`template-name`；移除项只记身份（节点已离表，名字内存可能被复用）。
+- **本轮配置**：`SourceTimeline=on` + `SourceTransientWatch=true` + `SourceNodeTrace=true` + `PanelClipProjection=false`（投影会 arm 自己的 concurrent 窗口，与世界窗口互斥）。
+- **产物**：DLL `F0C094BF…159144` 2,192,896 B；离线 10+7+3+2+**7**（新增 `source_node_trace_policy_test`）；回退 `dist/v166-source-node-trace-20261203/CharacterPanel-pre.*`（v165）。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。

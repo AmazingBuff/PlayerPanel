@@ -17,6 +17,15 @@ namespace animation::behavior_graph
     inline constexpr std::uint32_t Source_Timeline_Line_Budget = 800;
     inline constexpr std::chrono::seconds Source_Timeline_Window{ 20 };
 
+    // v166: the node-delta channel has its own budget. A real equip sequence replaces most of the
+    // active set several times (v164 recorded 106 -> 120 -> 93 -> 109), so a full name list per
+    // change would exhaust the shared 800-line budget before the transition completes. The
+    // channel is opt-in through SourceNodeTrace and shares nothing with the variable ledger.
+    inline constexpr std::uint32_t Source_Node_Trace_Line_Budget = 20000;
+    // The engine's own active set peaks near 120 entries for a player graph (v164 recorded
+    // 106 -> 120 -> 93 -> 109), so this ceiling only rejects a corrupt or foreign list.
+    inline constexpr std::int32_t Source_Node_Trace_Node_Limit = 4096;
+
     // C-G5-E3 (M1): the timeline gains a third state instead of the old boolean. `on` keeps the
     // G3-A lifecycle verbatim (F7 outside the panel, `player_graph` resolution); `concurrent` is
     // armed by the candidate experiment with the pinned source graph and closed at the display

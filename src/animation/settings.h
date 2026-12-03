@@ -39,6 +39,10 @@ namespace animation
     // observed word change immediately (no settle rule), catching one-frame command writes
     // the settle-3 rule filters out. Requires SourceTimeline.
     [[nodiscard]] bool source_transient_watch();
+    // v166: on every settled active-set change, log the full name list of the nodes the set
+    // gained. Requires SourceTimeline. Read-only; the channel keeps its own line budget so a
+    // long equip sequence cannot exhaust the variable ledger.
+    [[nodiscard]] bool source_node_trace();
     // C-VC1: one-shot read-only dump of the candidate's variable table, aligned by name against
     // the source. Requires IndependentGraph != off; writes nothing and calls no native function.
     [[nodiscard]] bool candidate_variable_census();

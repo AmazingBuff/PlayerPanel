@@ -6,6 +6,7 @@
 
 #include "animation/behavior_graph/pose_capture_policy.h"
 #include "animation/behavior_graph/k1_census.h"
+#include "animation/behavior_graph/source_node_trace_policy.h"
 #include "animation/behavior_graph/source_timeline_probe_policy.h"
 #include "animation/behavior_graph/source_timeline_policy.h"
 
@@ -18,6 +19,8 @@
 #include <RE/H/hkbBehaviorGraphData.h>
 #include <RE/H/hkbBehaviorGraphStringData.h>
 #include <RE/H/hkbClipGenerator.h>
+#include <RE/H/hkbNode.h>
+#include <RE/H/hkbNodeInfo.h>
 #include <RE/H/hkbVariableValueSet.h>
 #include <RE/H/hkStringPtr.h>
 
@@ -30,6 +33,8 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 #if defined(_MSC_VER)
@@ -127,6 +132,11 @@ namespace animation::behavior_graph
             std::uint64_t anchor_tsc{ 0 };
             std::uint32_t anchor_frame{ 0 };
             std::chrono::steady_clock::time_point armed_at{};
+            // v166: pointer identity of the previously observed active nodes for the delta
+            // channel, its own line counter, and the one-shot budget notice.
+            SourceNodeTraceState node_trace;
+            std::uint32_t node_trace_lines{ 0 };
+            bool node_trace_cap_logged{ false };
         };
 
         // The settle ledger lives outside the Recorder because it holds atomics and the Recorder is
@@ -532,6 +542,10 @@ namespace animation::behavior_graph
             }
         }
 
+        // v166: declared before sample_nodes because the count line hands its settle instant to
+        // the delta channel; the definition follows the count logic it annotates.
+        void sample_node_delta(Recorder& a_state, RE::hkbBehaviorGraph const& a_behavior, std::uint64_t a_tsc);
+
         void sample_nodes(Recorder& a_state, RE::hkbBehaviorGraph& a_behavior)
         {
             void* const nodes = a_behavior.activeNodes;
@@ -552,6 +566,82 @@ namespace animation::behavior_graph
                 std::uint64_t const settle_tsc = tsc_now();
                 (void)settle_ring().push(settle_tsc);
                 logger::info("SOURCE TIMELINE nodes count={} tsc={}", count, settle_tsc);
+                // v166: the count line and the delta share one settle instant, so a delta can never
+                // be attributed to a later change than the count that announced it.
+                sample_node_delta(a_state, a_behavior, settle_tsc);
+            }
+        }
+
+        // v166: full active-set delta. The projection asks the private graph for a standing equip
+        // clip and gets nothing, while the same authored graph in the world does show one. The
+        // missing datum is which nodes the world's active set gains as it enters the equip state
+        // and in what order - the count alone cannot say whether Mac_Equip ever became active.
+        // Name text is read here, inside the sample, because the engine rebuilds the node list
+        // between updates; the recorder keeps only the pointer identity.
+        void sample_node_delta(Recorder& a_state, RE::hkbBehaviorGraph const& a_behavior, std::uint64_t a_tsc)
+        {
+            if (!source_node_trace())
+                return;
+
+            RE::NodeList const* const list = a_behavior.activeNodes;
+            if (!list)
+                return;
+            auto const* const data = list->data();
+            std::int32_t const count = list->size();
+            if (!data || count <= 0 || std::cmp_greater(count, Source_Node_Trace_Node_Limit))
+            {
+                logger::info("SOURCE TIMELINE node-delta status=skipped reason=unreadable count={}", count);
+                return;
+            }
+
+            std::vector<void const*> identities;
+            identities.reserve(static_cast<std::size_t>(count));
+            for (std::int32_t i = 0; i < count; ++i)
+            {
+                void const* const node = data[i].nodeClone ? static_cast<void const*>(data[i].nodeClone) :
+                    static_cast<void const*>(data[i].nodeTemplate);
+                if (node)
+                    identities.push_back(node);
+            }
+            SourceNodeDelta const delta = a_state.node_trace.observe(identities);
+            if (delta.empty())
+                return;
+
+            if (a_state.node_trace_lines >= Source_Node_Trace_Line_Budget)
+            {
+                if (!a_state.node_trace_cap_logged)
+                {
+                    a_state.node_trace_cap_logged = true;
+                    logger::info("SOURCE TIMELINE node-delta budget-exhausted lines={}", Source_Node_Trace_Line_Budget);
+                }
+                return;
+            }
+
+            for (std::int32_t i = 0; i < count && a_state.node_trace_lines < Source_Node_Trace_Line_Budget; ++i)
+            {
+                void const* const node = data[i].nodeClone ? static_cast<void const*>(data[i].nodeClone) :
+                    static_cast<void const*>(data[i].nodeTemplate);
+                if (!node || !std::ranges::contains(delta.added, node))
+                    continue;
+                RE::hkbNode const* const clone = data[i].nodeClone;
+                RE::hkbNode const* const tmpl = data[i].nodeTemplate;
+                char const* const clone_name = clone ? clone->name.c_str() : nullptr;
+                char const* const tmpl_name = tmpl ? tmpl->name.c_str() : nullptr;
+                logger::info("SOURCE TIMELINE node-delta kind=added tsc={} index={} clone={} clone-id={} template={} "
+                    "template-id={} copy={} active-count={} name='{}' template-name='{}'",
+                    a_tsc, i, static_cast<void const*>(clone), clone ? clone->id : 0,
+                    static_cast<void const*>(tmpl), tmpl ? tmpl->id : 0,
+                    tmpl ? static_cast<int>(tmpl->cloneState.get()) : -1, count,
+                    clone_name ? clone_name : "", tmpl_name ? tmpl_name : "");
+                ++a_state.node_trace_lines;
+            }
+            // Removals carry identity only: the node has left the list, so reading its name would
+            // touch memory the engine may already have reused.
+            if (a_state.node_trace_lines < Source_Node_Trace_Line_Budget)
+            {
+                logger::info("SOURCE TIMELINE node-delta kind=summary tsc={} added={} removed={} active-count={} "
+                    "lines={}", a_tsc, delta.added.size(), delta.removed.size(), count, a_state.node_trace_lines);
+                ++a_state.node_trace_lines;
             }
         }
     }
