@@ -3310,6 +3310,8 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 
 ### 当前结论
 
+> **2026-12-04 收官增补**：下面几条是 v165 当时的快照，判词不改写。后续 v166–v175 已把「钉锤投影回退待复核」推进到确定结论——**真实装备流程不经 58377 事件驱动，投影的 `dispatch(WeapEquip)` 走了一条世界侧不走的入口；应复刻「引擎写变量 → 状态机按条件转移」**。见 [v175 路径 A](diagnostics/v175-path-a-20261204/README.md) 与 [independent-behavior-graph.md 的收官节](independent-behavior-graph.md#projection-line-conclusion-20261204)。
+
 - **已证**：源图不会被污染（六个指针/身份字段全恒定，仅 `cloneState` 一次性落定）；`active-stop` / `cold-release` 双 teardown 路径都无崩溃，v153 的 `Deactivate` 崩溃不再复现；完整 G2 驱动配方能推进隔离图；`isActive`/`IsNPC`/`IsPlayer` 等门全部通过。
 - **钉锤投影回退待复核。** v165 记录了驱动前后的域变量快照。实际状态机转移与 `iRightHandEquipped` 时序由[诊断 DLL 的 A/B 测试](diagnostics/v165-equip-verdict-20261203/README.md#测试机复核)判定。
 - **用户报告的两个播放问题**：Equip 已在 v165 修好（由旧 selector 路径达成，不依赖投影）；Unequip 名字与世界一致但缺 OAR 替换，属于 OAR 层独立问题。
