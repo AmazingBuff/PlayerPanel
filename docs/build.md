@@ -3412,6 +3412,16 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 
 **v174**：采样点后移到第一次 `drive_step` 之后（`after-update-1`），那时引用目标已激活；改打印子图 `vtable`、`+0x88` data、`+0xD8` values 原始指针以判定对象类型与值数组。DLL `82F340D2…0d528bc`，已部署。
 
+### v174 判读：缺的是状态机转移，不是变量值（2026-12-04，[全文](diagnostics/v172-path-one-check-20261204/verdict-v174.md)）
+
+**结论：投影 `captured=0` 的根因是 `WeapEquip` 没有让状态机真正进入装备态。** 投影 `currentDefaultState` 全程 0、`bIsInMT` 全程 1；世界侧是 `currentDefaultState 0→10→1`、`bIsInMT 1→0`。子图连值数组都没建立，所以「读哪份值」不是阻塞点。
+
+- **现场**：`before-dispatch active=97` 无 BFR → `after-dispatch` 找到 `WeapEquipBFR` 但 `values=null` → `after-update-1 active=97` BFR 又消失。投影各步 `97→111→97→97→97`，`capture-calls=1 single-play=0`。
+- **三条查证**：(1) `currentDefaultState` 从未经 `AE32886` 写入（本轮监听计数 0），是图内写的；(2) `0_master_v3.txt:11607/11609` 把它绑到 `hkbStateMachine::currentStateId`，属 kSet 输出；(3) `8836` 的 `WeapEquip → toState=10` 属于**内层** `MT_Behavior_State`（states=9），外层 `Default_State`（states=68, startStateId=14）才对应 `currentDefaultState`——两个 state 10 不是同一个。
+- **机制**：内层 MT 转移发生了（97→111），但外层没走到装备态，子图刚激活即被收回。世界侧 `0→10` 由引擎多帧更新驱动，投影只有 3 次 `drive_step`。
+- **修正**：v166「世界不激活 Mac_Equip」已作废；此前追「子图读哪份值」方向偏了。
+- **下一步三案**：A 离线查 `Default_State` 装备转移条件后补齐前置变量（推荐，零风险）；B 提高 `Update_Steps` 让状态机自己走完（改动小，有 teardown 风险）；C 直接写 `currentDefaultState=10`（伪造引擎输出，v163 写 `bIsInMT` 被覆盖的教训表明不稳，风险最高）。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。
