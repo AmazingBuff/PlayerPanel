@@ -3422,6 +3422,16 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 - **修正**：v166「世界不激活 Mac_Equip」已作废；此前追「子图读哪份值」方向偏了。
 - **下一步三案**：A 离线查 `Default_State` 装备转移条件后补齐前置变量（推荐，零风险）；B 提高 `Update_Steps` 让状态机自己走完（改动小，有 teardown 风险）；C 直接写 `currentDefaultState=10`（伪造引擎输出，v163 写 `bIsInMT` 被覆盖的教训表明不稳，风险最高）。
 
+### 路径 A 结论：真实装备流程不经事件驱动（2026-12-04，[全文](diagnostics/v175-path-a-20261204/README.md)）
+
+**结论：投影 `dispatch(WeapEquip)` 走 `REL::ID(58377)`，而 2026-10-31 的 E2 探针已判明「真实装备/卸下流程不经 58377 可见的事件驱动」。世界侧是引擎直接写图变量、状态机按变量条件转移。投影走的是一条真实世界不走的入口。**
+
+- **外层 `Default_State` 清单**：`SM root/Root/mg/msg/msg/msg states=68 startStateId=14`（`8697`）；`8836` 的 `WeapEquip→toState=10` 属**内层** `MT_Behavior_State`（`8829`，9 states），两者 state 10 不是同一个。
+- **`currentDefaultState` 绑定方向**：完整非去重 dump（12 GB / 6100 万行）里 342 处 `member=currentStateId var[113]` **全部在 `DragonRider_State/mg`**（骑龙机，5 states），无一处绑到外层机；其余用法是 `selectedGeneratorIndex`（读）与 `EXPR[currentDefaultState ...]` 转移条件（读）。它属输出型，显式绑定只落在骑龙机上，外层怎么写无法从 HKX 确定。
+- **决定性历史证据**：`independent-behavior-graph.md:2565` —— "**真实装备/卸下流程不经 58377 可见的事件驱动**……引擎代码直接写图变量、状态机按变量条件转移"；`2240` —— "Bool/Int typed setter 调用 E2 零调用，装备态写也不走此路径"；并记着 v52 的 `WeapEquip` 注入能推进候选相位但真实流程不走它。
+- **世界侧真实序列**（v169 实测）：`IsEquipping 0→1` / `currentDefaultState 0→10` / `bIsInMT 1→0` / `iRightHandEquipped 0→4` / `bAttached 0→1` / `IsAttackReady 0→1` / `currentDefaultState 10→1` / `IsEquipping 1→0` —— 全是变量写入 + 状态机按条件自行转移。投影只写 10 个 `Input_Names`，缺这一整套域变量（`IsEquipping`、`bAttached`、`IsAttackReady`、`bVoiceReady` 从不写；`bIsInMT` 写 0 被覆盖回 1）。
+- **A 的答案**：不要在 `WeapEquip` 事件路径上补条件，那条路径本身不是世界侧走的路；正确复刻对象是「变量序列 → 状态机按条件转移」。但 `bIsInMT`/`currentDefaultState` 是输出型，写它们无效（v163 已证），所以下一步先做离线分类：把世界侧 8 个变化变量按 `FLAG_OUTPUT` 分成输入型/输出型，再定投影该写哪几个。仍是零运行风险。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。
