@@ -4,6 +4,7 @@
 #include "animation/behavior_graph/panel_clip_projection.h"
 
 #include "animation/behavior_graph/domain_sync_policy.h"
+#include "animation/behavior_graph/child_sync_probe.h"
 #include "animation/behavior_graph/panel_clip_projection_policy.h"
 #include "animation/behavior_graph/transition_parent_chain_policy.h"
 #include "animation/oar/clip_activate.h"
@@ -1326,8 +1327,14 @@ namespace animation::behavior_graph::panel_clip_projection
             checked = window.clip_count;
             return collect_standing_clips(*graph, clips, before, base, actor_id, request, phase, step);
         };
+        // v172: path-one check. The children that decide the equip branch are shareable and read
+        // the source graph's value array, while the projection writes its own private one. Sample
+        // the child's table on both sides of the dispatch so one run can settle whether it already
+        // holds the target weapon type or still sees the pre-write value.
+        sample_child_values(*graph, "before-dispatch");
         window.armed = true;
         dispatch(graph, scratch->context(), &event);
+        sample_child_values(*graph, "after-dispatch");
         if (!window.capture.failure.empty()) return fallback(window.capture.failure, "dispatch");
         if (!collect("dispatch", 0)) return fallback("active-topology-unavailable", "dispatch");
         source_control.checkpoint("after-dispatch");

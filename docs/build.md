@@ -3394,6 +3394,16 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 - **v171 诊断**：对 child 为 null 与 `copy-state != clone` 各输出一次（固定容量去重、钩子内不分配、单写者自旋锁保护）。上机可判：出现 `copy-state=3 skipped=not-a-clone` → 确认 shareable 路径，转向查 shareable 子图与私有图值数组是否同源；仍零输出 → 该函数本场景不被调用，需换挂载点。
 - **产物**：v170 DLL `7B933384…`（零输出）、v171 DLL `2364D66D…bab323`（已部署）；离线 10+7+3+2+7+8+5。
 
+### v172 路径一验证：子图读的是哪份值（2026-12-04，[口径](diagnostics/v172-path-one-check-20261204/README.md)）
+
+**已确认的链条**：`weapequip` 是 shareable 子图（`copy=3`，v171 实测 `copy-state=3 skipped=not-a-clone`）→ 私有图的 `rootGenerator` 就是源图那一个对象（装载校验强制）→ BFR 被 `shared_wrapper()` 显式排除在私有化之外 → `weapequip` 对 `iRightHandType` 只有读绑定（38 处全是 `selectedGeneratorIndex`）。推论：子图的值数组属于源图，投影写的是私有图自己的数组，两者不是同一份。
+
+**但世界侧引擎已在背包期间写入 `iRightHandType 0→4`**（`OnItemEquipped`，`0x66BA85`）。若子图直接读源图那份，它本应已经看到 4。本轮就是要测这个。
+
+- **实现**：`sample_child_values(graph, tag)` 在私有图 activeNodes 里按 vtable 找 BFR，读 `+0x50` 子图指针与其 `variableValueSet`，按名输出四个词。调用点包在 `dispatch` 前后。纯只读。
+- **判读**：`before-dispatch` 为 `4` → 投影根本不需要写该变量，去掉写入即可（零风险）；为 `0`/旧值 → 子图读的不是引擎写的那份，路径一失败，转评彻底私有化子图（路径二）；`no-reference-node` → 采样点需移到 dispatch 后。
+- **产物**：DLL `1EB84375…bb306d`；离线 10+7+3+2+7+8+5；配置需 `PanelClipProjection=true` 才走到采样点；回退 `dist/v172-path-one-check-20261204/CharacterPanel-pre.dll`（v171）。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。

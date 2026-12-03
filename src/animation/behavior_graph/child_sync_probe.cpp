@@ -232,6 +232,78 @@ namespace animation::behavior_graph
             address, Behavior_Reference_Child_Offset, Watch_Names.size());
     }
 
+
+    void sample_child_values(RE::hkbBehaviorGraph const& a_root, const char* a_tag)
+    {
+        if (!source_child_sync_probe())
+            return;
+
+        // Find the reference generator among the graph's active nodes rather than walking the
+        // authored tree: the equip path has already activated the WeapEquip chain by the time the
+        // projection dispatches, so the BFR is in the active list and the walk would only re-derive
+        // what is already there. The node's vtable identifies it without a name lookup.
+        RE::NodeList const* const list = a_root.activeNodes;
+        if (!list || !list->data() || list->size() <= 0)
+        {
+            logger::info("CHILD SAMPLE tag={} status=no-active-nodes", a_tag);
+            return;
+        }
+        std::uintptr_t const reference_vtable = RE::VTABLE_hkbBehaviorReferenceGenerator[0].address();
+        void const* found = nullptr;
+        for (std::int32_t i = 0; i < list->size(); ++i)
+        {
+            RE::hkbNode const* const node = list->data()[i].nodeClone ? list->data()[i].nodeClone :
+                list->data()[i].nodeTemplate;
+            if (!node)
+                continue;
+            auto const vtable = *reinterpret_cast<std::uintptr_t const*>(node);
+            if (vtable == reference_vtable)
+            {
+                found = node;
+                break;
+            }
+        }
+        if (!found)
+        {
+            logger::info("CHILD SAMPLE tag={} status=no-reference-node active={}", a_tag, list->size());
+            return;
+        }
+
+        RE::hkbBehaviorGraph* const child =
+            field_at<RE::hkbBehaviorGraph*>(found, Behavior_Reference_Child_Offset);
+        std::uint8_t const copy_state = child ?
+            field_at<std::uint8_t>(child, Behavior_Reference_Clone_State_Offset) : 0;
+        if (!child || !child->variableValueSet)
+        {
+            logger::info("CHILD SAMPLE tag={} status=child-unavailable ref={} child={} copy-state={}",
+                a_tag, found, static_cast<void const*>(child), copy_state);
+            return;
+        }
+        const std::span<RE::hkbVariableValue const> child_words =
+            probe_words(*static_cast<RE::hkbVariableValueSet const*>(child->variableValueSet.get()));
+        if (child_words.empty())
+        {
+            logger::info("CHILD SAMPLE tag={} status=words-unavailable child={} copy-state={}",
+                a_tag, static_cast<void const*>(child), copy_state);
+            return;
+        }
+
+        for (std::string_view const name : Watch_Names)
+        {
+            std::int32_t index = -1;
+            for (std::int32_t i = 0; i < static_cast<std::int32_t>(child_words.size()); ++i)
+            {
+                char const* const observed = word_names(*child, i);
+                if (observed && std::string_view(observed) == name) { index = i; break; }
+            }
+            if (!child_sync_index_valid(index, static_cast<std::int32_t>(child_words.size())))
+                continue;
+            logger::info("CHILD SAMPLE tag={} child={} copy-state={} words={} name='{}' child-index={} child-value={}",
+                a_tag, static_cast<void const*>(child), copy_state, child_words.size(), name, index,
+                child_words[static_cast<std::size_t>(index)].i);
+        }
+    }
+
     bool child_sync_probe_active()
     {
         return state().installed.load(std::memory_order_relaxed);
