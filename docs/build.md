@@ -3358,6 +3358,22 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 - **产物**：v168 DLL `1059E00D…`、v169 DLL `95D6361A…`；离线 **10+7+3+2+7+8**；回退 `dist/v169-frame-rva-fix-20261203/CharacterPanel-pre.dll`（v168）。
 - **下一步**：用 v169 重采，读 `iRightHandType=4` 的 `frames-rva[0]`，判定来源是 `0x7B803E`（draw handler）还是 `0x66BA85`（`OnItemEquipped`）——这决定投影该把类型写入挂在哪个时机。
 
+### v169 判读：写入方归属与真实时序（2026-12-03，[全文](diagnostics/v169-writer-attribution-20261203/README.md)）
+
+**`iRightHandType=4` 有两处写入方，决定选择器行为的是背包内那一处。**
+
+| 场景 | 调用点 | 含义 |
+| --- | --- | --- |
+| 背包内装备 | `frames-rva[1]=0x66b972` → `0x66BA85` | `Actor::OnItemEquipped`，**决定因素** |
+| 世界内拔刀 | `frames-rva[1]=0x7b7fd7` / `0x7b80ad`，`iRightHandEquipped` 的 `[2]=0x7b8044` | `RightHandWeaponDrawHandler`，确认刷新 |
+| 卸下 | `frames-rva[2]=0x6ca1ce` | `OnItemEquipped` 清零分支 |
+
+**关键时序**：`Mac_Equip` 节点激活于 `18.155`（tsc 18027362005539），draw handler 的写入在 `18.639`（tsc 18029439021537）——**节点比写入早约 484 ms**。故拔刀路径是「用几秒前写好的类型值选分支，再顺手确认刷新」，不是「draw handler 写完才选择」。
+
+**对投影**：现有形态（派发前写 `iRightHandType=weapon_type`）原理正确，模拟的正是背包装备那一步。v161「写 4 反而不捕获」的最可能原因是写入未在 `hkbVariableValueSet` 落地就被同序列的选择器读走——世界侧不存在此问题（写入早数秒、中间大量正常帧）。下一步验证 `AE32886` 写入到 value set 的可见时点。
+
+**日志提示**：`frames-rva[0]` 恒为 `0xced9dd`（setter 内部返回点），判读调用方一律从 `[1]` 起。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。
