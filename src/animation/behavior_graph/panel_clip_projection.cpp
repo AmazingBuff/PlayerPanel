@@ -1346,6 +1346,11 @@ namespace animation::behavior_graph::panel_clip_projection
             write_inputs(window);
             drive_step(Time_Step);
             if (!window.capture.failure.empty()) return fallback(window.capture.failure, "update");
+            // v172: sample after the first update, when the reference target has been activated and
+            // its value array exists. Sampling before the dispatch found no reference node at all
+            // (active=97), so that instant cannot answer what the child reads.
+            if (step == 1)
+                sample_child_values(*graph, "after-update-1");
             if (!collect("update", step)) return fallback("active-topology-unavailable", "update");
             logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=step step={} active={} captured={}",
                 actor_id, request, step, active_nodes(*graph).size(), window.clip_count);

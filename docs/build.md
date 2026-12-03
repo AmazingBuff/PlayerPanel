@@ -3404,6 +3404,14 @@ for %D in (selector_walk_policy_test torch_shield_policy_test animation_mapping_
 - **判读**：`before-dispatch` 为 `4` → 投影根本不需要写该变量，去掉写入即可（零风险）；为 `0`/旧值 → 子图读的不是引擎写的那份，路径一失败，转评彻底私有化子图（路径二）；`no-reference-node` → 采样点需移到 dispatch 后。
 - **产物**：DLL `1EB84375…bb306d`；离线 10+7+3+2+7+8+5；配置需 `PanelClipProjection=true` 才走到采样点；回退 `dist/v172-path-one-check-20261204/CharacterPanel-pre.dll`（v171）。
 
+### v173 判读：派发前子图尚未激活（2026-12-04，[全文](diagnostics/v172-path-one-check-20261204/verdict.md)）
+
+**路径一的采样点在 dispatch 前后都问不出答案**：`before-dispatch` 活动集 `active=97` 里没有 `WeapEquipBFR`；`after-dispatch` 找到了它（`ref-name='WeapEquipBFR'`，`child` 与 `SELECTOR WALK ... referenced` 完全一致），但子图 `variableValueSet` 仍为空——未激活。同轮投影 `capture-calls=1 single-play=0` → `fallback no-standing-equip-activation`。
+
+`copy-state` 在子图上读出 0，而 v171 的 `UpdateSync` 对同一偏移读出 3，说明 `+0x42` 跨对象类型不是可靠判据，已移除。
+
+**v174**：采样点后移到第一次 `drive_step` 之后（`after-update-1`），那时引用目标已激活；改打印子图 `vtable`、`+0x88` data、`+0xD8` values 原始指针以判定对象类型与值数组。DLL `82F340D2…0d528bc`，已部署。
+
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 
 > 本节是"面板内查装备动作名"这条调查线的收官记录。结论与证据链如下，后续会话直接引用，不必重开。

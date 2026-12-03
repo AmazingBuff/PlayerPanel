@@ -248,8 +248,13 @@ namespace animation::behavior_graph
             logger::info("CHILD SAMPLE tag={} status=no-active-nodes", a_tag);
             return;
         }
+        // v172 first run: picking the first reference generator by vtable returned a different
+        // node on each side of the dispatch, so the sample described the wrong object. Match the
+        // authoring name instead - the whole question is about the WeapEquip reference, and the
+        // graph keeps that name on the node.
         std::uintptr_t const reference_vtable = RE::VTABLE_hkbBehaviorReferenceGenerator[0].address();
         void const* found = nullptr;
+        std::string_view found_name;
         for (std::int32_t i = 0; i < list->size(); ++i)
         {
             RE::hkbNode const* const node = list->data()[i].nodeClone ? list->data()[i].nodeClone :
@@ -257,11 +262,15 @@ namespace animation::behavior_graph
             if (!node)
                 continue;
             auto const vtable = *reinterpret_cast<std::uintptr_t const*>(node);
-            if (vtable == reference_vtable)
-            {
-                found = node;
-                break;
-            }
+            if (vtable != reference_vtable)
+                continue;
+            char const* const name = node->name.c_str();
+            std::string_view const view = name ? std::string_view(name) : std::string_view{};
+            if (view.find("WeapEquip") == std::string_view::npos)
+                continue;
+            found = node;
+            found_name = view;
+            break;
         }
         if (!found)
         {
@@ -269,22 +278,34 @@ namespace animation::behavior_graph
             return;
         }
 
+        logger::info("CHILD SAMPLE tag={} ref={} ref-name='{}'", a_tag, found, found_name);
         RE::hkbBehaviorGraph* const child =
             field_at<RE::hkbBehaviorGraph*>(found, Behavior_Reference_Child_Offset);
-        std::uint8_t const copy_state = child ?
-            field_at<std::uint8_t>(child, Behavior_Reference_Clone_State_Offset) : 0;
+        // v172 second run: reading +0x42 on the child reported 0 where the sync hook reported 3
+        // for the same offset, so the byte is not a reliable discriminator across object types.
+        // The authoritative fact is whether the object has a value array at all: an inactive
+        // reference target has none, and that is what the first run actually captured.
         if (!child || !child->variableValueSet)
         {
-            logger::info("CHILD SAMPLE tag={} status=child-unavailable ref={} child={} copy-state={}",
-                a_tag, found, static_cast<void const*>(child), copy_state);
+            logger::info("CHILD SAMPLE tag={} status=child-unavailable ref={} child={} values=null",
+                a_tag, found, static_cast<void const*>(child));
             return;
         }
+        // v172 first run: both samples reported child-unavailable with copy-state=0, which is
+        // impossible for a real hkbBehaviorGraph (its cloneState lives at +0x42 through hkbNode).
+        // Log the object's own vtable and the raw +0xD8 field so the next run can tell "wrong
+        // object" from "right object with no value array yet".
+        auto const child_vtable = *reinterpret_cast<std::uintptr_t const*>(child);
+        auto const raw_values = field_at<void*>(child, 0xD8);
+        auto const raw_data = field_at<void*>(child, 0x88);
+        logger::info("CHILD SAMPLE tag={} child={} vtable={:#x} data={} values={}",
+            a_tag, static_cast<void const*>(child), child_vtable, raw_data, raw_values);
         const std::span<RE::hkbVariableValue const> child_words =
             probe_words(*static_cast<RE::hkbVariableValueSet const*>(child->variableValueSet.get()));
         if (child_words.empty())
         {
-            logger::info("CHILD SAMPLE tag={} status=words-unavailable child={} copy-state={}",
-                a_tag, static_cast<void const*>(child), copy_state);
+            logger::info("CHILD SAMPLE tag={} status=words-unavailable child={}",
+                a_tag, static_cast<void const*>(child));
             return;
         }
 
@@ -298,8 +319,8 @@ namespace animation::behavior_graph
             }
             if (!child_sync_index_valid(index, static_cast<std::int32_t>(child_words.size())))
                 continue;
-            logger::info("CHILD SAMPLE tag={} child={} copy-state={} words={} name='{}' child-index={} child-value={}",
-                a_tag, static_cast<void const*>(child), copy_state, child_words.size(), name, index,
+            logger::info("CHILD SAMPLE tag={} child={} words={} name='{}' child-index={} child-value={}",
+                a_tag, static_cast<void const*>(child), child_words.size(), name, index,
                 child_words[static_cast<std::size_t>(index)].i);
         }
     }
