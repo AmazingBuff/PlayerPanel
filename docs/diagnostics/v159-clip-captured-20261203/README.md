@@ -1,12 +1,12 @@
 # v159 站立装备投影：首次捕获作者原版装备 clip（2026-12-03）
 
-**结论：五字集修复完全生效，投影第一次捕获到 `Animations\1HM_Equip.hkx`，并带完整的作者节点证据（`DG_1hmEquip` / node-id 31506 / `WeapEquip.hkb` / `Weap_EquipBehavior` / `standing-state=0` / `new-active=true`）。这正是从 v151 起追了两天的目标。唯一剩下的阻塞是 drive 之后的 confirm 复查——equip clip 在第一次 update 后即结束（active 112→97），复查找不到它，于是把正确结果判成了 `projected-clip-no-longer-active`。v160 移除该复查。**
+**结果**。派发使用右手值 `1/1` 时，首次捕获站立 `Animations\1HM_Equip.hkx`，节点为 `DG_1hmEquip`，ID 为 `31506`。第一次更新后活动集从 `112` 回到 `97`，末尾复查丢弃该候选，返回 `projected-clip-no-longer-active`。v160 移除了这道复查。
 
 ## 现场
 
 - 身份 `CharacterPanel-scenegraph-panel-clip-projection-v159-five-word-prime-20261202-ca3eb23d5d-cl94faaed0c6-20261202T155711Z`。
 - 进程 6636 启动、37784 执行两次装备请求（request 2 站立、request 6 潜行）。
-- 产物：[完整面板日志](CharacterPanel-v159-session.log)（SHA-256 `2d0770e3…ec8ebebf7`）。
+- 产物：`CharacterPanel-v159-session.log`（完整原始文件未随仓库归档）（SHA-256 `2d0770e3…ec8ebebf7`）。
 
 ## 捕获行（目标达成）
 
@@ -34,7 +34,7 @@ phase=drive-done steps=3 captured=1 armed=true capture-calls=1 single-play=1 act
 
 ## 输入修正的效果
 
-v158 写 `right-type=4 right-equipped=4`，活动节点停 111、无 clip；v159 写 `right-type=1 right-equipped=1`：
+v158 派发写入 `4/4`，捕获计数为 `1/0`。v159 派发写 `1/1`，并把派发前 seed 改为源图读数。后续 v160/v161 只改右手类型，更适合判断类型影响。 [历史对照](../panel-equip-projection-20261204/README.md#rounds)
 
 | 观测 | v158 | v159 |
 | --- | --- | --- |

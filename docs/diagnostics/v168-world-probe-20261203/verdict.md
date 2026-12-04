@@ -1,10 +1,10 @@
 # v168 判读：世界内拔刀确实激活 `Mac_Equip`（2026-12-03）
 
-**结论：游戏世界内拔刀时，`WeapEquip` 事件在进入 state 10 的同一帧让 `Weap_Equip` 子图激活，`Mac_Equip` 作为新增节点出现（`copy=1` kTemplate，挂在 `Weap_Equip_MSG` 选择器下）。v166 基于暂停态数据得出的「世界不激活 Mac_Equip」结论作废。**
+**结论**。游戏世界内拔刀时，`currentDefaultState 0→10` 与包含 `Mac_Equip` 的节点增量在同一采样帧出现。`Mac_Equip` 是 `Weap_Equip_MSG` 下的活动 clip 节点，记录 `copy=1`。这轮探针记录变量变化和节点，世界事件派发的直接证据见[投影测试归档](../panel-equip-projection-20261204/README.md#world)。
 
 ## 采集
 
-- 日志 [CharacterPanel-v168-inworld.log](CharacterPanel-v168-inworld.log)（SHA-256 `232baf99…8c4087`，144,529 B）。
+- 日志 `CharacterPanel-v168-inworld.log`（完整原始文件未随仓库归档）（SHA-256 `232baf99…8c4087`，144,529 B）。
 - 身份 `…adeec04de4+dirty`，`SourceVariableWriteProbe=true`、`SourceNodeTrace=true`、`SourceTimeline=on`。
 - 探针安装成功：`VARIABLE WRITE probe=installed address=0x7ff6b001b7b0 watched=10`。
 
@@ -47,20 +47,11 @@ index=96 Pitch_Adjustment_Mag_Lft_Interupt_EEM  copy=1
 
 父子关系与静态 dump 一致：`WeapEquipRoot` → `Weap_Equip_MSG`（`hkbManualSelectorGenerator`）→ `Mac_Equip`。
 
-## 对「是否两阶段」的回答
+## 装备物品与拔出武器
 
-**原角色不做两阶段。** 没有「先写类型 + update 一次，再派发 WeapEquip」这种拆解。它的形态是：
+背包装备时已写入右手类型 `4`，约七秒后世界内拔出才出现 `Mac_Equip`。后续反汇编确认变量 setter 同步写入，时间间隔来自两次玩家操作。 [变量写入指令](../v169-writer-attribution-20261203/write-path-static.md)
 
-```
-[背包装备]  写入 iRightHandType=4  →  之后经历数秒的正常帧循环（值自然落地）
-[世界拔刀]  WeapEquip 事件 → 子图激活 → 选择器读已稳定的类型 → Mac_Equip
-```
-
-间隔来自**真实时间**，不是刻意的两次 update。所以投影不能靠「照抄两阶段」解决问题——它没有数秒可以等，必须让写入在派发前对选择器可见。
-
-## 撤回 v166 的结论
-
-[v166 verdict](v166-source-node-trace-20261203/verdict.md) 基于暂停态（`snapshot=paused-source`）数据，得出「世界不激活 equip clip」「投影路线的图内捕获在原理上覆盖不到钉锤」。**这两条均作废**：暂停态的图不步进，自然不会激活 clip。v166 真正有效的产出是发现并修掉了两个仪器缺陷（delta 预算、settle 单帧盲区）。
+v166 的采样带 `snapshot=paused-source`，不足以判定世界侧激活。逐帧比较及独立的增量预算保留了本轮证据。 [采样修订](../panel-equip-projection-20261204/README.md#rounds)
 
 ## 本轮仪器缺陷（v169 已修）
 
@@ -71,15 +62,6 @@ index=96 Pitch_Adjustment_Mag_Lft_Interupt_EEM  copy=1
 
 修复：范围改取 `REL::Module::segment(REL::Segment::textx)`，直接调用者用 `_ReturnAddress()`，日志输出**相对 RVA**（`frames-rva=[…]`）以便与静态调用点对照。离线 8 例覆盖地址范围判定。
 
-## 下一步
+## 后续写入取证
 
-用 v169 重采一次同样的流程，确认 `iRightHandType=4` 那次写入的 `frames-rva[0]` 落在哪个调用点：
-
-| RVA | 含义 |
-| --- | --- |
-| `0x7B803E` | `RightHandWeaponDrawHandler`（拔出处理器） |
-| `0x66BA85` | `Actor::OnItemEquipped`（装备物品） |
-| `0x6C70A9` 区域 | `AE38821` 自身 |
-| 其他 | 需对照地址库 |
-
-这决定投影该把类型写入挂在哪个时机——若来自 `OnItemEquipped`，说明类型由装备事件写入，与拔刀事件是两个独立路径，投影必须显式写；若来自 draw handler，则投影可在派发前一次写入并在同一 update 内生效。
+[v169](../v169-writer-attribution-20261203/README.md) 修正了 RVA 记录，并查到了类型刷新和装备值写入的调用点。

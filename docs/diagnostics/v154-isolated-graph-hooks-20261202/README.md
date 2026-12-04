@@ -6,7 +6,7 @@
 
 - 身份 `CharacterPanel-scenegraph-panel-clip-projection-v154-isolated-graph-20261202-9447fb1382-cl94faaed0c6-20261202T142620Z`（干净树）。
 - 进程 35576 启动阶段即告失败；实际游戏进程 20276 完成 5 次站立装备请求。
-- 产物：[完整面板日志](CharacterPanel-v154-session.log)（986,238 B，SHA-256 `8d23d797…8c647f`）。
+- 产物：`CharacterPanel-v154-session.log`（完整原始文件未随仓库归档）（986,238 B，SHA-256 `8d23d797…8c647f`）。
 - 安装：DLL `95F0FF1F…` / PDB `EB8592FC…`，INI `PanelClipProjection=true`、`DisplayPose=false`、`ClipActivateWatch=true`、`DetailedAnimationTrace=true`、`IndependentGraph=off`。
 
 ## 日志

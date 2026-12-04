@@ -1,17 +1,17 @@
 # v169 判读：写入方归属与真实时序（2026-12-03）
 
-**结论：`iRightHandType=4` 有两处写入方。背包内装备经 `Actor::OnItemEquipped`（`0x66BA85`）写入，这一笔决定选择器行为；世界拔刀时 `RightHandWeaponDrawHandler`（`0x7B803E`）再写一次，属确认刷新，晚于 `Mac_Equip` 节点激活约 484 ms。**
+**结论**。背包内装备钉锤时，`Actor::OnItemEquipped` 的类型刷新写入了 `iRightHandType=4`。世界拔刀时 `Mac_Equip` 先出现在活动集，`RightHandWeaponDrawHandler` 约 484 ms 后再次写入类型 `4`，并写入 `iRightHandEquipped=4`。
 
 ## 采集
 
-- 日志 [CharacterPanel-v169-writer.log](CharacterPanel-v169-writer.log)（SHA-256 `ef4cfee2…288eb9`，106,975 B）。
+- 日志 `CharacterPanel-v169-writer.log`（完整原始文件未随仓库归档）（SHA-256 `ef4cfee2…288eb9`，106,975 B）。
 - v169 DLL（`95D6361A…`），`SourceVariableWriteProbe=true`、`SourceNodeTrace=true`、`SourceTimeline=on`。
 - 探针安装：`VARIABLE WRITE probe=installed address=0x7ff6b001b7b0 watched=10`。
 - 窗口：`window-open` 于 `23:41:14.297`，20 秒，`words=652 nodes=106`（正确的角色图）。
 
 ## 写入方归属
 
-`frames-rva[0]` 恒为 `0xced9dd`，是该函数内部的返回点（`AE32886` 之后），**不是调用者**。真正的调用方在 `frames-rva[1]` 起。
+含 `0xCED9DD` 的行需要查看其后的栈项来定位上游调用者。`frames-rva[0]` 也可直接给出调用点的返回地址，例如 `0x69D18D` 和 `0x6C70AE`。
 
 ### 背包内装备（`23:41:04.499` / `04.542`）
 
@@ -21,7 +21,7 @@ iRightHandType value=4 frames-rva=[0x69d18d,0x66b972,0xced9dd,0x7364e0,0x7217c9,
 iRightHandType value=4 frames-rva=[0xced9dd,0xbcce24,0xbcbb65,0x647758,0x0,…]
 ```
 
-`0x66b972` 落在 `Actor::OnItemEquipped`（`0x66BA85`）区域内——与 v165 判读的静态结论一致。
+`0x66B972` 是 `Actor::OnItemEquipped`（`AE37373`，`0x66B8A0`）调用 `AE37974` 后的返回地址。`0x69D18D` 对应 `0x69D188` 处的类型写入调用。`0x66BA85` 是同一函数中的条件清零调用。
 
 ### 世界内拔刀（`23:41:18.639`）
 
@@ -39,7 +39,7 @@ iRightHandEquipped  value=4 frames-rva=[0x6c70ae,0x74e192,0x7b8044,0x6b19b9,0x6b
 iRightHandType value=0 frames-rva=[0xced9dd,0x6cc96b,0x6ca1ce]
 ```
 
-`0x6ca1ce` 与 `OnItemEquipped` 的清零分支吻合。
+该行给出卸下时的类型清零和探针采得的调用栈。
 
 ## 真实时序（决定性）
 
@@ -58,16 +58,4 @@ iRightHandType value=0 frames-rva=[0xced9dd,0x6cc96b,0x6ca1ce]
 
 ## 对投影的含义
 
-投影目前的形态（派发 `WeapEquip` 前写 `iRightHandType=weapon_type`）**在原理上是正确的**——它模拟的正是第 1 步。
-
-但 v161 观察到「写 4 反而不捕获」（`captured=0`）。结合本轮的时序证据，最可能的解释是：**写入后没有让值在图变量槽里真正落地，选择器在同一更新序列内读到了旧值**。世界侧不存在这个问题，因为它的写入比事件早数秒，中间经过大量正常帧。
-
-这是下一步要验证的具体点，不是「要加两次 update」这种形式化改动，而是**确认 `AE32886` 的写入何时反映到 `hkbVariableValueSet`**——本轮的写入行已证明它落在 `holder` 指向的图管理器上，接下来需对照 `variableValueSet` 的读侧时点。
-
-## 与 v168 结论的关系
-
-v168 已确认世界内拔刀确实激活 `Mac_Equip`（`copy=1`，父链 `WeapEquipRoot → Weap_Equip_MSG → Mac_Equip`）。本轮补上了写入方与时序，两者一致：**背包装备写类型、世界拔刀激活 clip，是两个相隔数秒的独立步骤。**
-
-## 日志格式提示
-
-`frames-rva[0]` 恒为 `0xced9dd`（setter 内部返回点）。判读调用方一律从 `frames-rva[1]` 起，不要误读 `[0]`。
+投影派发前把两项都设为 `4`。世界选中 `Mac_Equip` 时的值为 `4/0`，两者的差异是装备值写入时机。后续反汇编已经确认普通变量绑定读角色根图值表。是否因提前写入而走到其他片段，还需对照实际选择器生效索引和过滤前的激活记录。 [当前判定和对照步骤](../panel-equip-projection-20261204/README.md#retest)

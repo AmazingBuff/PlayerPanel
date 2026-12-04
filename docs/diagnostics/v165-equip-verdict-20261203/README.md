@@ -85,7 +85,7 @@ v165 当时建议保留投影的默认关闭配置，并单独检查 Unequip 的
 
 本次确认了 11 处调用该 `ActorState` 虚槽的位置。对两个原生整数 setter 的直接调用和固定字符串成员的交叉引用中，只找到 `0x6C70A9` 这一个专门按该名字写图的位置。脚本和 MOD 行为图按运行时数据写入的路径仍可能存在。
 
-`Actor::OnItemEquipped` 还在 `0x66B96D` 调用 `AE37974`，由 `0x69D188` 更新独立的 `iRightHandType`。空手换钉锤的 `0→4` 会跳过上表的清零分支。世界时间线先记录 `iRightHandType 0→4`，进入装备态 `10` 后约 `0.494` 秒才记录 `iRightHandEquipped 0→4`。v149 的钉锤替换片段在 `0.500` 秒有 `weaponDraw` 标记。这两份记录的时机吻合，世界钉锤那一轮的实际写入栈仍待采集。 [世界时间线](../world-equip-truth-20261203/README.md#装备序列钉锤-000139b8) · [v149 标记日志](../CharacterPanel-v149-binding-value-proof-20261201.log#L553)
+`Actor::OnItemEquipped` 在 `0x66B96D` 调用 `AE37974`，由 `0x69D188` 更新 `iRightHandType`。空手换钉锤的 `0→4` 会跳过上表的清零分支。v169 的实测写入栈记录了拔出处理器在 `Mac_Equip` 节点出现约 484 ms 后写入 `iRightHandEquipped=4`。v149 的钉锤替换片段在 `0.500` 秒有 `weaponDraw` 标记。 [世界时间线](../panel-equip-projection-20261204/README.md#world) · [v169 写入归因](../v169-writer-attribution-20261203/README.md) · [v149 标记日志](../CharacterPanel-v149-binding-value-proof-20261201.log#L553)
 
 ## 测试机复核
 

@@ -7,7 +7,7 @@
 - 身份 `CharacterPanel-scenegraph-panel-clip-projection-v152-load-recipe-20261201-b48e15d9d8-cl94faaed0c6-20261201T144238Z`，`runtime=1-6-1170-0`。
 - 实验档：`PanelClipProjection=true`、`ClipActivateWatch=true`、`DetailedAnimationTrace=true`、`DisplayPose=false`、`IndependentGraph=off`。
 - **零崩溃**：`crash-2026-12-01-22-27-18.log` 仍是 v151 那一份，本轮无新 crash 文件。
-- 日志 [CharacterPanel-v152-projection-fallback-20261201.log](CharacterPanel-v152-projection-fallback-20261201.log)（621,762 B）。
+- 日志 [CharacterPanel-v152-projection-fallback-20261201.log](../CharacterPanel-v152-projection-fallback-20261201.log)（621,762 B）。
 
 ## 投影行（全部四条）
 

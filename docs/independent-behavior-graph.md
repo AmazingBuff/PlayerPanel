@@ -8,7 +8,7 @@
 
 ## 当前结论
 
-> **2026-12-04 增补（面板装备投影 / 独立候选图选名线）**：G1–G6 的判词是历史快照，不改写。本轮 v154–v175 的调查结论见文末[独立候选图选名线收官](#projection-line-conclusion-20261204)：**真实装备流程不经 58377 事件驱动，投影的 `dispatch(WeapEquip)` 走了一条世界侧不走的入口；应复刻「引擎写变量 → 状态机按条件转移」，而非在事件路径上补条件。**
+> **2026-12-04 面板装备投影**。v151–v175 的结果归入[投影测试归档](diagnostics/panel-equip-projection-20261204/README.md)。站立剑片段已有事件回放正控，钉锤多轮回退停在模式检查。世界 652 变量源图曾记录 `WeapEquip`，后续需以真实状态、选择器索引和过滤前片段名定位差异。
 
 | 关卡 | 当前结果 | 证据边界 |
 | --- | --- | --- |
@@ -5591,44 +5591,10 @@ key 至少为完整 clip 名 + clip-node 指针 + binding-index，并以 actor/r
 ---
 
 <a id="projection-line-conclusion-20261204"></a>
-## 独立候选图选名线收官（2026-12-04，v154–v175）
+## 站立装备投影测试（2026-12-04，v151–v175）
 
-> 本节记录「让独立候选图在面板内参与动作选取、避免 fallback」这条调查线的确定性结论。逐轮原始判读见 [build.md 的 v154–v175 段](build.md) 与 `docs/diagnostics/v15x-*`/`v16x-*`/`v17x-*`。
+[归档](diagnostics/panel-equip-projection-20261204/README.md)保留逐轮结果、世界激活时序、失效采样的边界及 Git 恢复入口。v159/v160 在派发当步捕获站立 `1HM_Equip`。右手类型回到钉锤槽位 `4` 后，测试仍未得到可用的站立 `Mac_Equip`。v157、v158、v173、v174 的 `capture-calls=1 single-play=0` 表明观察到的激活未通过播放模式检查，过滤前原名待采。
 
-### 目标与最终判断
+九状态 `Default_State` 的 `WeapEquip(2)` 边从内部状态 `0` 到 `10`。子图变量绑定经 owner 映射读取角色根图值表，BFR 引用目标自身的空值表及 `currentDefaultState` 的首尾读数均不足以判定转移是否发生。 [状态表与反汇编](diagnostics/panel-equip-projection-20261204/README.md#native)
 
-目标是让隔离图自己选出站立装备 clip，而不是由旧 selector 路径兜底。v165 起 Equip 播放已修好（`Smooth Moveset - Mace`），但**那个正确结果来自旧 selector，不是投影**。投影本身始终 `no-standing-equip-activation`。
-
-**最终判断：投影走了一条真实世界不走的入口。** 它调用 `REL::ID(58377)` 派发 `WeapEquip` 事件；而 2026-10-31 的 E2 探针（本文 `2240`/`2565` 行）已判明「真实装备/卸下流程不经 58377 可见的事件驱动——引擎代码直接写图变量、状态机按变量条件转移」。v52 亦记着 `WeapEquip` 注入能推进候选相位，但真实流程不走它。因此**不该在事件路径上补条件，该复刻「变量序列 → 状态机按条件转移」**。
-
-### 支撑证据链
-
-| 环节 | 结论 | 来源 |
-| --- | --- | --- |
-| 世界侧确实激活 `Mac_Equip` | 拔刀那一帧新增 15 节点：`Mac_Equip`/`MacEquipMSG`/`Weap_Equip_MSG`/`WeapEquipRoot`/`WeapEquip.hkb`/`WeapEquipBFR`，父链 `WeapEquipRoot → Weap_Equip_MSG → Mac_Equip` | [v168 verdict](diagnostics/v168-world-probe-20261203/verdict.md) |
-| 两阶段假设被否 | 类型写入在背包内装备时发生（`OnItemEquipped 0x66BA85`），拔刀时 `RightHandWeaponDrawHandler 0x7B803E` 再写一次属确认刷新；节点激活比后者早 484 ms | [v169 writer](diagnostics/v169-writer-attribution-20261203/README.md) |
-| 写入是同步直写 | `AE32886 → AE32932 → 0xBB683D: mov [rax+rcx*4], ebp`，直写 `hkbVariableValueSet` values 数组，无队列 | [静态核实](diagnostics/v169-writer-attribution-20261203/write-path-static.md) |
-| 子图是 shareable | `WeapEquip.hkb`/`WeapEquipBFR` 均 `copy=3`；`UpdateSync` 只对 `cloneState==2` 转发，实测 7/7 条 `copy-state=3 skipped` | [v170/v171 verdict](diagnostics/v170-child-sync-probe-20261204/verdict-v171.md) |
-| 三种解释被排除 | 写入未落地（直写）、写错图（写的是私有图自己的数组）、索引不匹配（共享同一 `hkbBehaviorGraphData`） | [v170](diagnostics/v170-child-sync-probe-20261204/verdict.md) |
-| 投影的状态机没转移 | `currentDefaultState` 全程 0、`bIsInMT` 全程 1；世界侧 `0→10→1` 与 `1→0`。子图刚激活即被收回（97→111→97） | [v174 verdict](diagnostics/v172-path-one-check-20261204/verdict-v174.md) |
-| 缺的是变量序列 | 世界侧实测 `IsEquipping 0→1` / `currentDefaultState 0→10` / `bIsInMT 1→0` / `iRightHandEquipped 0→4` / `bAttached 0→1` / `IsAttackReady 0→1` / `currentDefaultState 10→1` / `IsEquipping 1→0`；投影只写 10 个 `Input_Names` | [路径 A](diagnostics/v175-path-a-20261204/README.md) |
-
-### 已撤回的错误结论
-
-- **v166「世界不激活 `Mac_Equip`」「投影图内捕获路线在原理上判死」**——该轮在暂停背包内采集（`snapshot=paused-source`），图不步进。已在 [v166 verdict](diagnostics/v166-source-node-trace-20261203/verdict.md) 顶部加更正横幅。
-- **「父图→子图复制有延迟」**——`copy=3` 的 shareable 子图直接共值，无延迟。
-- **「投影需要两阶段 update」**——世界侧的类型写入与事件相隔数秒真实时间，不是一次请求内的两次 update。
-
-### 仪器缺陷（本线修掉的）
-
-`settle-3` 对单帧节点系统性失明（改每帧比对）、节点 delta 被变量账本 800 行预算连坐（拆独立预算）、调用栈硬编码 `0x140000000` 导致 ASLR 后全零（改取运行时模块段）、BFR 采样按 vtable 取第一个节点取错对象（改按名匹配）。
-
-### 开放项与下一步
-
-1. **离线分类**：把世界侧那 8 个变化变量按 `hkbVariableInfo::RoleFlags.FLAG_OUTPUT` 分成输入型/输出型。`bIsInMT`（`MT_Behavior_State::isActive` 的 kGet 输出，v163 写 0 被覆盖回 1）与 `currentDefaultState` 是输出型，写它们无效；只有输入型可写。零运行风险，应最先做。
-2. **改造投影驱动**：去掉（或保留但不依赖）`dispatch(WeapEquip)`，按世界时序写入输入型域变量，让状态机条件转移自行发生；输出型变量只作判据，不写。
-3. 长期项不变：K5-5 / K2-C1 / A17 / 装载 teardown NO-GO / 1stP 超集 / `currentDefaultState=11` 瞬态 / Unequip 的 OAR 替换缺失 / CommonLibSSE v17 升级（须重核 1.6.1170 布局）。
-
-### 当前安装位
-
-v174 DLL `82F340D2…`，运行档 `PanelClipProjection=true`、`IndependentGraph=off`、`DisplayPose=false`、`SourceChildSyncProbe=true`、`SourceVariableWriteProbe=true`、`SourceNodeTrace=true`、`SourceTimeline=on`。回退链见 `dist/v17x-*/`。
+世界在 `4/0` 时已激活 `Mac_Equip`，约 484 ms 后写入装备值 `4`。现有投影实测覆盖 `4/1` 和 `4/4`，`4/0` 的隔离图对照仍待上机。 [时间线与复核](diagnostics/panel-equip-projection-20261204/README.md#retest)

@@ -135,6 +135,8 @@ With detailed tracing enabled, per-query `OAR QUERY` diagnostics publish **one f
 
 ### Standing equip clip projection
 
+The [v151–v175 test archive](diagnostics/panel-equip-projection-20261204/README.md) records the standing sword capture, mace fallbacks and the remaining runtime comparison.
+
 `[Experiment] PanelClipProjection=false` is the default. On AE 1.6.1170, enabling it at startup tries one temporary native graph evaluation per actual right-hand one-handed weapon equip in the paused inventory. Unequip, left-only changes, other weapon families, panel open, and appearance refresh use their existing paths.
 
 `AnimationController::request` calls `standing_equip_base` with the previous and target right-hand types. A changed left hand or an unsupported previous right-hand form uses the selector fallback. Each trial uses a fresh null-holder native shell (`63555`) and loads through `63585`. The project, authored root, behavior data and animation binding set must match the source. The character, world transform, event queue, pose, mutable nodes and runtime maps are request-owned. The loader supplies the setup and shared asset references.

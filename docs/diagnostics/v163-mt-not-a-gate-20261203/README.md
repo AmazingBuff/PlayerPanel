@@ -6,7 +6,7 @@
 
 - 身份 `CharacterPanel-scenegraph-panel-clip-projection-v163-clear-mt-20261203-351cd7409c-cl94faaed0c6-20261202T170012Z`。
 - 进程 27988 启动、11600 执行两次装备请求。
-- 产物：[完整面板日志](CharacterPanel-v163-session.log)（SHA-256 `05aaf628…6254c31`）。
+- 产物：`CharacterPanel-v163-session.log`（完整原始文件未随仓库归档）（SHA-256 `05aaf628…6254c31`）。
 
 ## 写入被覆盖
 

@@ -1233,11 +1233,7 @@ namespace animation::behavior_graph::panel_clip_projection
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=setup-ready "
             "active={} sneak={} locomotion={} right-type={} right-equipped={}",
             actor_id, request, before.size(), readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped));
-        // v162 diagnostics: G6 records a real equip as currentDefaultState 0 -> 10 -> 1 with
-        // iState 0 -> 9 and IsEquipping/bEquipUnequip transitions, while this projection only
-        // writes nine input words. Dump the whole domain-sync set from the private graph
-        // before and after the drive so the next round can see which words exist, what they
-        // start at, and whether the event moves them at all.
+        // Record the domain words before dispatch and after the full drive.
         const auto log_domain = [&](std::string_view tag)
         {
             std::string row;
@@ -1269,23 +1265,12 @@ namespace animation::behavior_graph::panel_clip_projection
                 actor_id, request, tag, row);
         };
         log_domain("setup-ready");
-        // v165: the SourceTimeline transient capture (2026-12-03, docs/diagnostics/
-        // world-equip-truth-20261203) settles both words against a real mace equip:
-        //   iRightHandType      0 -> 4   (index 35, 0.015 s after the equipment revision)
-        //   iRightHandEquipped  0 -> 4   (index 179, ~4.4 s later)
-        // Both carry the WEAPON_TYPE, not a boolean equipped flag. D3's five-word set used
-        // iRightHandEquipped=1 because that run observed a one-handed sword (type 1); v159
-        // copied it as a universal constant, so every weapon looked like a sword and the
-        // panel resolved Gunslicer's sword replacement instead of Smooth Mace.
-        // iRightHandType is also the hkbManualSelectorGenerator index (n=13), so 4 selects
-        // the mace branch there as well - the two readings are not in conflict.
+        // The archived world draw selects the mace with type 4 and equipped 0.
+        // The draw handler writes equipped 4 about 484 ms later. See
+        // docs/diagnostics/panel-equip-projection-20261204/README.md#world.
         window.inputs[Right_Type].value = weapon_type;
         window.inputs[Right_Equipped].value = weapon_type;
-        // v163: G6's v41 world sequence clears bIsInMT 1->0 as the equip begins (46.823,
-        // ~0.2 s after currentDefaultState enters 10). v162 showed the private graph sitting
-        // at bIsInMT=1 with currentDefaultState=0 for the whole drive, and WeapEquip moved
-        // no domain word at all. Writing this one word is the cheapest way to tell a gated
-        // event from an event the engine normally follows with its own domain writes.
+        // The v163 trial writes 0 here and reads 1 at the end of the drive.
         window.inputs[In_Move_Template].value = 0;
         write_inputs(window);
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=dispatch event=WeapEquip id={} "
@@ -1302,12 +1287,9 @@ namespace animation::behavior_graph::panel_clip_projection
         static const REL::Relocation<SamplingBranch> sample{ REL::ID(63581) };
         const auto drive_step = [&](float timestep)
         {
-            // v158: replicate the G2-verified recipe from drive_graph_step rather than the
-            // bare 58329 hkbBehaviorGraph::Update call. v157 showed dispatch moving active
-            // 97 to 111 while three 58329 updates left it at 111 with single-play=0: the
-            // engine only rebuilds active nodes and activates clip generators when its own
-            // per-frame wrapper runs. Order and record layout follow
-            // drive_step_policy.h / independent_graph.cpp exactly.
+            // Use the engine per-frame entry after dispatch. v158 first
+            // recorded an active-set change during this update. Dispatch can
+            // already rebuild the active set and activate clips at step 0.
             pipeline(&scratch->shell(), &scratch->shell());
             graph->updateActiveNodes = true;
             alignas(8) std::array<std::byte, 0x30> record{};
@@ -1327,10 +1309,8 @@ namespace animation::behavior_graph::panel_clip_projection
             checked = window.clip_count;
             return collect_standing_clips(*graph, clips, before, base, actor_id, request, phase, step);
         };
-        // v172: path-one check. The children that decide the equip branch are shareable and read
-        // the source graph's value array, while the projection writes its own private one. Sample
-        // the child's table on both sides of the dispatch so one run can settle whether it already
-        // holds the target weapon type or still sees the pre-write value.
+        // Sample the reference target around dispatch. Native variable binding
+        // resolves through the owner and reads the character's root value set.
         sample_child_values(*graph, "before-dispatch");
         window.armed = true;
         dispatch(graph, scratch->context(), &event);
@@ -1346,9 +1326,7 @@ namespace animation::behavior_graph::panel_clip_projection
             write_inputs(window);
             drive_step(Time_Step);
             if (!window.capture.failure.empty()) return fallback(window.capture.failure, "update");
-            // v172: sample after the first update, when the reference target has been activated and
-            // its value array exists. Sampling before the dispatch found no reference node at all
-            // (active=97), so that instant cannot answer what the child reads.
+            // Check whether the reference remains active after the first update.
             if (step == 1)
                 sample_child_values(*graph, "after-update-1");
             if (!collect("update", step)) return fallback("active-topology-unavailable", "update");

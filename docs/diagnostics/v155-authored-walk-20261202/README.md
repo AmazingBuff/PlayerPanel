@@ -6,7 +6,7 @@
 
 - 身份 `CharacterPanel-scenegraph-panel-clip-projection-v155-pose-sync-slot-20261202-ec062d9d42-cl94faaed0c6-20261202T144624Z`。
 - 进程 23560 启动、3024 执行三次装备请求（request 2 / 6 / 10）。
-- 产物：[完整面板日志](CharacterPanel-v155-session.log)（SHA-256 `61fe8b73…853ead0a`）。
+- 产物：`CharacterPanel-v155-session.log`（完整原始文件未随仓库归档）（SHA-256 `61fe8b73…853ead0a`）。
 
 ## 已通过的门
 

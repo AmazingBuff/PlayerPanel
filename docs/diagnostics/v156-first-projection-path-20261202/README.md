@@ -2,11 +2,13 @@
 
 **结论：v156 是这条线第一次跑通"钩子 → 装载 → 作者遍历 → 建图 → 激活 → 派发 → 拆除"的全链路。v153 的 teardown 崩溃和 v155 的遍历预算问题都没有复现。但投影片段仍未产出（三次都是 `no-standing-equip-activation`），另有两次异常需要判断：request 2 的源图快照 `changed`、以及 `private-character` 三次同址。**
 
+> 复核见[投影测试归档](../panel-equip-projection-20261204/README.md#rounds)。v157 证实壳地址来自栈槽复用，源图快照变化集中于 `cloneState`，且有一次激活未通过模式检查。
+
 ## 现场
 
 - 身份 `CharacterPanel-scenegraph-panel-clip-projection-v156-authored-walk-budget-20261202-44a342fbfb-cl94faaed0c6-20261202T150621Z`。
 - 进程 22376 启动、28000 执行三次装备请求（request 2 / 6 / 9）。
-- 产物：[完整面板日志](CharacterPanel-v156-session.log)（SHA-256 `1cf6bfe8…b445f7aa`）。
+- 产物：`CharacterPanel-v156-session.log`（完整原始文件未随仓库归档）（SHA-256 `1cf6bfe8…b445f7aa`）。
 - 安装：DLL `E0C7BA05…`、PDB `221FA0E2…`，INI 与 v155 相同（`PanelClipProjection=true`、`DisplayPose=false`、`IndependentGraph=off`）。
 
 ## 已通过的完整链路
@@ -81,10 +83,6 @@ request=9 private-character=0x80f41ab100 private-event-queue=0x26772fe8510 priva
 
 **尚未验证**：三次请求是否真的新建了三个 shell（`63555` 各调一次），还是 `std::optional::emplace` 复用了同一对象。日志里的 `outer-graph` 三次各不相同（`0x26772fcc780 / 0x26773009040 / 0x2677308fcc0`），与 `private-graph` 一致，说明**图确实每次新建**；`private-character` 同址更可能是栈复用。
 
-## 下一步（按优先级）
+## 后续验证
 
-1. **问题二先行**：把 `active-identities` 拆成逐字段哈希（`template/clone/behavior/unk88/userData/id/cloneState` 各一个），并在 `dispatch` 前加一次中间快照。若只有 `userData` 变，判定为引擎正常刷新并放宽判据；若 `nodeClone`/`cloneState` 变，立即停止该路线。
-2. **投影片段**：在 `update` 循环里补一行活动节点计数（`active=97→?`），确认是否发生 v8e 记录过的 97→92；给 `capture_clip` 加一个"hook 被调用"的计数器，区分"没有 clip 激活"与"捕获被过滤"。
-3. **shell 身份**：在 `ScratchShell` 构造与析构各打一次 `this` 指针，确认三次是否真的三次新建。
-
-这三点都是只读诊断，不改判定逻辑，风险可控。
+v157、v158 和后续的判读已归档。 [逐轮结果](../panel-equip-projection-20261204/README.md#rounds)

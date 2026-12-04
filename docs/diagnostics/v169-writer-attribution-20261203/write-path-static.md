@@ -1,6 +1,6 @@
 # v169 静态核实：变量写入是同步直写（2026-12-03）
 
-**结论：`SetGraphVariableInt`（`AE32886`）同步直写 `hkbVariableValueSet` 的 int32 数组，无队列、无延迟、无脏标记，且不推进图。因此「写入未落地」不是投影写 4 失败的原因。**
+**结论**。`AE32886` 遍历图管理器中的图，按名写入变量。实际指令 `0xBB683D` 同步写入 `hkbVariableValueSet` 的 int32 数组，该调用不会推进图更新。
 
 ## 完整调用链
 
@@ -15,10 +15,10 @@ AE32886 (0x54B7B0)  IAnimationGraphManagerHolder::SetGraphVariableInt
 
 AE32932 (0x54D720)
   遍历图管理器持有的图（[rbx+0x50] 计数，[rbx+0x48] 数组），每图一次：
-  E8 B3 8F 66 00    call 0xBB678E
+  E8 B3 8F 66 00    call 0xBB6790
   尾部 [0x54D830..] 仅做变量索引还原与析构，无图更新调用
 
-0xBB678E（每图写入）
+0xBB6790（每图写入）
   48 63 41 08       movsxd rax, [rcx+8]      ; rax = 变量索引
   85 C0             test eax, eax
   3B 47 18          cmp  eax, [rdi+18h]      ; 越界检查（count 在 +0x18）
@@ -36,33 +36,7 @@ AE32932 (0x54D720)
 
 ## 对投影的诊断意义
 
-此前假设「v161 写 `iRightHandType=4` 不捕获，是因为写入未在变量槽落地」——**该假设被证伪**。
-
-剩余两种解释，都有静态线索支持：
-
-### A. 写到了错误的图
-
-`AE32932` 只遍历**图管理器持有的图**。投影走的是隔离图路线（`63555` 建私有壳 + `63585` 装载），这个私有图是否登记在同一个 `IAnimationGraphManagerHolder` 的数组里，**尚未确认**。若不登记，写入落不到它上面。
-
-### B. 选择器读的是子图自己的变量表
-
-静态 dump 显示同一个名字在不同图里有不同索引：
-
-| 图 | 绑定 | 索引 |
-| --- | --- | --- |
-| `0_Master.hkb` `root/Root/mg` | `selectedGeneratorIndex ← iRightHandType` | `var[35]` |
-| `weapequip.hkb` `WeapRightReplace_ForceEquipState` | `selectedGeneratorIndex ← iRightHandType` | `var[12]` |
-
-如果主图与子图各有独立变量表，只写主图那份不会让子图的选择器看到新值。
-
-## 下一步的判别方法
-
-在投影里读取私有图的 `variableValueSet`，写入前后各取样一次，直接观察：
-
-- 写入后**私有图**的槽位值变了 → 走 B：子图变量表未同步
-- 写入后私有图槽位**没变** → 走 A：私有图不在写入遍历范围
-
-这是一个只读、离线的判定，不需要新增探针——现有 `SourceControl` 快照已经会读变量字，只要把范围扩到私有图即可。
+投影通过 `write_inputs` 直接写入自己的根图变量数组。原生绑定以当前子图的 `variableIDMap` 和角色根图的映射解析索引，例如 `weapequip.hkx` 的局部 `var[12]` 对应根图中的 `iRightHandType`（该轮索引 `35`）。要观察赋值传到哪一层，应读取 `Weap_Equip_MSG+0x58` 和实际枚举子节点使用的 `+0x59`。 [根图绑定反汇编](../panel-equip-projection-20261204/README.md#native)
 
 ## 证据来源
 

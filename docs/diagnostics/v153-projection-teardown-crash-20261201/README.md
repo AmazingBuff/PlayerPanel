@@ -6,7 +6,7 @@
 
 - 身份 `CharacterPanel-scenegraph-panel-clip-projection-v153-race-paths-20261201-45ab223656-cl94faaed0c6-20261201T145158Z`。
 - 站位、暂停背包、右手装备单手武器。进程存活 1:32。
-- 产物：[崩溃报告](crash-2026-12-01-23-00-51.log) · [面板日志](CharacterPanel-v153-crash-20261201.log)。
+- 产物：`crash-2026-12-01-23-00-51.log`（完整原始文件未随仓库归档） · `CharacterPanel-v153-crash-20261201.log`（完整原始文件未随仓库归档）。
 
 ## 日志：装载第一次成功
 

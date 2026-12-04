@@ -1,5 +1,9 @@
 # 诊断证据保留与恢复
 
+## 站立装备投影测试归档（2026-12-04）
+
+[测试结果 v151–v175](panel-equip-projection-20261204/README.md)记录早期基础设施回退、剑片段正控和钉锤模式拒绝。退役文档的原路径、Git blob 与恢复命令见[过期材料与恢复](panel-equip-projection-20261204/README.md#retired)。
+
 ## 待上机测试
 
 - [ ] **原生 clip 激活取名（2026-11-30）**。用 OAR 现有 `Activate` hook 和 PlayerPanel 的 F7 采样，对照同一把单手剑站立时的首次及重复拔出。按 [上机步骤与判读](../oar-hooks.md#native-clip-activation-test) 保留同一会话的两个日志。

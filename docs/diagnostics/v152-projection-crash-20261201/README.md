@@ -8,7 +8,7 @@
 - 操作：站立、背包界面（暂停）内右手装备单手武器。
 - 结果：`EXCEPTION_ACCESS_VIOLATION`，`mov rax, [rcx]`，`rcx = 0`。进程存活 2:41。
 
-产物：[崩溃报告](crash-2026-12-01-22-27-18.log) · [面板日志](CharacterPanel-v151-crash-20261201.log)。
+产物：`crash-2026-12-01-22-27-18.log`（完整原始文件未随仓库归档） · `CharacterPanel-v151-crash-20261201.log`（完整原始文件未随仓库归档）。
 
 ## 栈
 

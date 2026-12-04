@@ -6,7 +6,7 @@
 
 - 身份 `CharacterPanel-scenegraph-panel-clip-projection-v160-no-confirm-20261203-ab72124070-cl94faaed0c6-20261202T160742Z`。
 - 进程 32152 启动、22872 跑多轮装备/卸下。
-- 产物：[完整面板日志](CharacterPanel-v160-session.log)（SHA-256 `0f9660be…62157e2a`）。
+- 产物：`CharacterPanel-v160-session.log`（完整原始文件未随仓库归档）（SHA-256 `0f9660be…62157e2a`）。
 
 ## 投影链路已全部打通
 
