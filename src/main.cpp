@@ -1,127 +1,121 @@
-#include "config/config.h"
-#include "input/input.h"
-#include "preview/preview_actor.h"
-#include "render/frame_hook.h"
-#include "render/panel/panel_menu.h"
-#include "render/panel/panel_renderer.h"
+//
+// Created by AmazingBuff on 2026/09/28.
+//
+
+#include "character/character_manager.h"
+#include "panel/panel_monitor.h"
+#include "render/renderer.h"
 #include "render/shader_manager.h"
-#include <spdlog/sinks/basic_file_sink.h>
+#include "render/studio/light.h"
+#include "input/input.h"
+#include "animation/oar/hooks.h"
+#include "animation/oar/clip_activate.h"
+#include "animation/dac/session.h"
+#include "animation/behavior_graph/g6_ledger.h"
+#include "animation/behavior_graph/panel_clip_projection.h"
+#include "animation/behavior_graph/probe_liveness.h"
+#include "animation/behavior_graph/child_sync_probe.h"
+#include "animation/behavior_graph/variable_write_probe.h"
+#include "animation/behavior_graph/source_timeline.h"
+#include "animation/settings.h"
 
 namespace
 {
     constexpr spdlog::level::level_enum Log_Level = spdlog::level::info;
-    void initialize_log()
+    void initialize_log() noexcept
     {
-        std::optional<std::filesystem::path> path = logger::log_directory();
+        std::optional<std::filesystem::path> path = SKSE::log::log_directory();
         if (!path)
-            SKSE::stl::report_and_fail("Failed to find standard logging directory"sv);
+            return;
 
         *path /= fmt::format("{}.log"sv, Plugin::Plugin_Name);
         std::shared_ptr<spdlog::sinks::basic_file_sink_mt> sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path->string(), true);
         std::shared_ptr<spdlog::logger> log = std::make_shared<spdlog::logger>("global log"s, std::move(sink));
 
         log->set_level(Log_Level);
-        log->flush_on(Log_Level);
+        log->flush_on(spdlog::level::warn);
 
         spdlog::set_default_logger(std::move(log));
-        spdlog::set_pattern("%g(%#): [%^%l%$] %v"s);
-    }
+        spdlog::flush_every(std::chrono::seconds(1));
+        spdlog::set_pattern("[%Y-%m-%d %H:%M:%S.%e] [thread %t] %g(%#): [%^%l%$] %v"s);
 
-    // The swap chain may not exist yet when the data is loaded, so every later session message
-    // retries the same idempotent install instead of installing a second hook.
-    void install_frame_hook()
-    {
-        (void)PLUGIN_NAMESPACE::FrameHook::instance().install(&PLUGIN_NAMESPACE::PreviewActor::on_frame);
-        (void)PLUGIN_NAMESPACE::FrameHook::instance().install(&PLUGIN_NAMESPACE::PanelRenderer::on_frame);
-        (void)PLUGIN_NAMESPACE::FrameHook::instance().install_present(&PLUGIN_NAMESPACE::PanelRenderer::on_present);
-    }
-
-    // Gives back everything the panel took from the player-visible state. The panel's menu is hidden
-    // first, which is what returns the engine's cursor and input context, and only then are the panel's
-    // device objects and the preview released.
-    void release_panel_state()
-    {
-        PLUGIN_NAMESPACE::PanelRenderer::instance().set_panel_open(false);
-        PLUGIN_NAMESPACE::PanelRenderer::instance().request_release();
-        PLUGIN_NAMESPACE::PanelMenu::set_open(false);
     }
 
     void message_handler(SKSE::MessagingInterface::Message* message) noexcept
     {
-        if (!message)
-            return;
-        try
+        switch (message->type)
         {
-            switch (message->type)
+        case SKSE::MessagingInterface::kPostPostLoad:
+            (void)PLUGIN_NAMESPACE::oar::install_hooks();
+            break;
+        case SKSE::MessagingInterface::kDataLoaded:
+            PLUGIN_NAMESPACE::animation::load_settings();
+            PLUGIN_NAMESPACE::animation::behavior_graph::install_probe_liveness();
+            PLUGIN_NAMESPACE::animation::behavior_graph::install_variable_write_probe();
+            PLUGIN_NAMESPACE::animation::behavior_graph::install_child_sync_probe();
+            if (PLUGIN_NAMESPACE::animation::panel_clip_projection_enabled())
+                PLUGIN_NAMESPACE::animation::behavior_graph::panel_clip_projection::install();
+            // Installed after load_settings because the key gates whether activations are
+            // recorded; the detour itself is harmless and stays dormant when the key is off.
+            if (PLUGIN_NAMESPACE::animation::clip_activate_watch())
             {
-            case SKSE::MessagingInterface::kDataLoaded:
-                PLUGIN_NAMESPACE::PanelMenu::install();
-                PLUGIN_NAMESPACE::InputManager::install();
-                install_frame_hook();
-                // The D3D11 device may not exist yet, in which case this attempt only reports that it
-                // was skipped; the renderer makes the attempt that counts as soon as it has a device.
-                // Compiling here as well keeps the first panel frame from paying for the compilation,
-                // and a skipped or failed attempt is expected at this point, so it is not fatal.
-                (void)PLUGIN_NAMESPACE::ShaderManager::instance().compile();
-                break;
-            case SKSE::MessagingInterface::kPreLoadGame:
-                release_panel_state();
-                PLUGIN_NAMESPACE::PreviewActor::instance().destroy();
-                break;
-            case SKSE::MessagingInterface::kNewGame:
-            case SKSE::MessagingInterface::kPostLoadGame:
-                release_panel_state();
-                PLUGIN_NAMESPACE::PreviewActor::instance().destroy();
-                PLUGIN_NAMESPACE::PanelMenu::install();
-                PLUGIN_NAMESPACE::InputManager::install();
-                install_frame_hook();
-                break;
-            case SKSE::MessagingInterface::kSaveGame:
-                PLUGIN_NAMESPACE::Setting::instance().save();
-                break;
-            default:
-                break;
+                std::string error;
+                if (PLUGIN_NAMESPACE::oar::clip_activate::install(&error))
+                    logger::info("CLIP ACTIVATE watch installed (hkbClipGenerator::Activate)");
+                else
+                    logger::warn("CLIP ACTIVATE watch unavailable: {}", error);
             }
-        }
-        catch (...)
-        {
-            try { logger::error("Feature message handler failed"); } catch (...) {}
+            PLUGIN_NAMESPACE::dac::install();
+            (void)PLUGIN_NAMESPACE::ShaderManager::instance().compile();
+            PLUGIN_NAMESPACE::Renderer::install();
+            PLUGIN_NAMESPACE::PanelMonitor::instance().install();
+            PLUGIN_NAMESPACE::CharacterManager::instance().install();
+            PLUGIN_NAMESPACE::InputManager::install();
+            logger::info("SCENEGRAPH BUILD {} runtime={} backend=scene-graph animation=isolated-OAR-query hotkeys=F7-recapture-or-timeline F8-toggle",
+                Plugin::Plugin_Build_Identity, REL::Module::get().version().string());
+
+            break;
+        case SKSE::MessagingInterface::kPreLoadGame:
+        case SKSE::MessagingInterface::kNewGame:
+            PLUGIN_NAMESPACE::animation::behavior_graph::invalidate_source_timeline();
+            PLUGIN_NAMESPACE::animation::behavior_graph::invalidate_probe_liveness();
+            PLUGIN_NAMESPACE::dac::reset_world();
+            PLUGIN_NAMESPACE::CharacterManager::instance().clear_previews();
+            // C-G6 v1: the save-boundary ledger row lands after the invalidation
+            // chain so the offline pass reads the chain as complete.
+            PLUGIN_NAMESPACE::animation::behavior_graph::log_g6_ledger(
+                message->type == SKSE::MessagingInterface::kPreLoadGame ? "preload-game" : "newgame", 0, 0);
+
+            break;
+        default:
+            break;
         }
     }
 }
 
 extern "C" DLLEXPORT bool SKSEPlugin_Load(SKSE::LoadInterface const* skse)
 {
-    REL::Module::reset();  // Clib-NG bug workaround
+    REL::Module::reset();
 
     initialize_log();
     logger::info("{} v{}"sv, Plugin::Plugin_Name, Plugin::Plugin_Version.string());
 
     SKSE::Init(skse);
-    try
-    {
-        PLUGIN_NAMESPACE::Setting::instance().load();
-    }
-    catch (...)
-    {
-        return false;
-    }
-    auto* messaging = SKSE::GetMessagingInterface();
-    if (!messaging || !messaging->RegisterListener(message_handler))
-        return false;
+
+    SKSE::GetMessagingInterface()->RegisterListener(message_handler);
 
     logger::info("{} loaded"sv, Plugin::Plugin_Name);
     return true;
 }
 
-extern "C" DLLEXPORT constinit auto SKSEPlugin_Version = [] {
-    SKSE::PluginVersionData v;
-    v.PluginVersion(Plugin::Plugin_Version);
-    v.PluginName(Plugin::Plugin_Name);
-    v.AuthorName(Plugin::Plugin_Author);
-    v.UsesAddressLibrary();
-    v.UsesNoStructs();
-    return v;
+extern "C" DLLEXPORT constinit auto SKSEPlugin_Version = []{
+    SKSE::PluginVersionData version;
+    version.PluginVersion(Plugin::Plugin_Version);
+    version.PluginName(Plugin::Plugin_Name);
+    version.AuthorName(Plugin::Plugin_Author);
+    version.CompatibleVersions({ SKSE::RUNTIME_SSE_1_6_1170 });
+    version.MinimumRequiredXSEVersion(REL::Version(2, 2, 6, 0));
+    return version;
 }();
 
 extern "C" DLLEXPORT bool SKSEPlugin_Query(SKSE::QueryInterface const*, SKSE::PluginInfo* info)

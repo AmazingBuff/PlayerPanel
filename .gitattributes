@@ -1,0 +1,86 @@
+# This document accumulated mixed line endings plus three NUL bytes and a stray
+# CR, which made Git classify it as binary (-text) and bury every real change
+# behind a whole-file diff. Pin it to LF so future edits stay reviewable.
+docs/independent-behavior-graph.md text eol=lf
+
+# Calibration manifests hash raw artifact and working-tree source bytes.
+# Keep the captured CRLF and terminal blank lines in archived outputs.
+docs/diagnostics/g5-calibration-a-20261111/** -text whitespace=cr-at-eol,-blank-at-eof
+src/animation/behavior_graph/pose_capture_policy.h text eol=lf
+tests/pose_calibration_capture.cpp text eol=lf
+tools/calibration/calibrate_pose.py text eol=lf
+tools/cal2_adjudicate.py text eol=lf
+tools/cal2_adjudicate_test.py text eol=lf
+tools/cal1b_calibrate.py text eol=lf
+tools/cal1b_calibrate_test.py text eol=lf
+tools/cal1c_time.py text eol=lf
+tools/cal1c_time_test.py text eol=lf
+tools/gate4_pair.py text eol=lf
+tools/gate4_pair_test.py text eol=lf
+tools/gate4_clock.py text eol=lf
+tools/gate4_clock_test.py text eol=lf
+src/animation/behavior_graph/pose_content_policy.h text eol=crlf
+src/animation/behavior_graph/independent_graph.cpp text eol=crlf
+src/animation/behavior_graph/source_timeline.cpp text eol=crlf
+
+src/animation/behavior_graph/observation_policy.h text eol=lf
+tests/behavior_graph_observation_test.cpp text eol=lf
+config/CharacterPanel.ini text eol=crlf
+docs/diagnostics/g5-observation-v2-20261112/** -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/g5-observation-v2a-20261112/** -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5cal-v96a-observation-v2-run1-20261112-2157.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5e2b-b3b4-v97-run1-20261112-2302.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5e2b-b3b4-v97a-run1-20261112-2317.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5e2b-b3b4-v97b-run1-20261113-0003.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5e2b-b3b4-v97c-run1-20261113-0023.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5e2b-b3b4-v97d-run1-20261113-0031.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5k3c-v98-run1-20261113-0048.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5k3c-v98-run1-20261113-0048.bin -text -diff
+docs/diagnostics/CharacterPanel-g5k3s-v99-crash-20261113-0100.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5k3s-v99a-run1-20261113-0108.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5k3s-v99b-run1-20261113-0115.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5k3s-v99b-run1-20261113-0115.bin -text -diff
+docs/diagnostics/CharacterPanel-g5cal-control-b-v100-run1-20261114-1349.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5cal-control-b-v100a-run2-20261114-1359.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5cal2-run1-20261115-2059.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5cal2-run1-20261115-2059.bin -text -diff
+docs/diagnostics/CharacterPanel-g5cal-grid-CharacterPanel-scenegraph-v104-g5cal2-grid-d61a6e19b9-cl94faaed0c6-20261115T073547Z-20261115T125913Z.bin -text -diff
+docs/diagnostics/CharacterPanel-g5cal2-run2-20261115-2129.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5cal-grid-CharacterPanel-scenegraph-v104-g5cal2-grid-d61a6e19b9-cl94faaed0c6-20261115T073547Z-20261115T132909Z.bin -text -diff
+docs/diagnostics/CharacterPanel-g5cal2-run3-20261115-2135.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5cal-grid-CharacterPanel-scenegraph-v104-g5cal2-grid-d61a6e19b9-cl94faaed0c6-20261115T073547Z-20261115T133459Z.bin -text -diff
+docs/diagnostics/g5-cal2-20261115/run1-adjudication/** text eol=lf
+docs/diagnostics/g5-cal2-20261115/mt_idle_female_truth_grid121.txt text eol=lf
+docs/diagnostics/g5-cal2-20261115/batch-2of3-adjudication/** text eol=lf
+docs/diagnostics/g5-cal2-20261115/batch-2of3-adjudication/cal2-cross-process-diff.bin -text -diff
+docs/diagnostics/g5-cal2-20261115/batch-3of3-adjudication/** text eol=lf
+docs/diagnostics/g5-cal2-20261115/batch-3of3-adjudication/cal2-cross-process-diff.bin -text -diff
+docs/diagnostics/g5-cal1b-20261115/calibration/** text eol=lf
+docs/diagnostics/g5-cal1c-coverage-timing-20261115/** text eol=lf
+docs/diagnostics/g5-g4-cov-20261115/** text eol=lf
+docs/diagnostics/g5-g4-clock-20261116/** text eol=lf
+docs/diagnostics/g5-aux-track-audit-20261116/** text eol=lf
+docs/diagnostics/g5-gate4-freeze-20261116/** text eol=lf
+docs/diagnostics/g5-cal-joint-acceptance-20261116/** text eol=lf
+docs/diagnostics/g5-time-20261115/** text eol=lf
+docs/diagnostics/session-summary-20261115-cal1b.md text eol=lf
+docs/diagnostics/CharacterPanel-g5k1-census-v101-run1-20261114-1411.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5k1-source-census-v101a-run1-20261114-1420.log -text whitespace=cr-at-eol,-blank-at-eof
+docs/diagnostics/CharacterPanel-g5k1-source-census-v101b-run2-20261114-1424.log -text whitespace=cr-at-eol,-blank-at-eof
+# Session summary is an indexed narrative document; keep its bytes exact.
+docs/diagnostics/session-summary-20261114.md -text
+
+# Parent-chain run artifacts are hashed as written; keep their bytes verbatim.
+docs/diagnostics/g5-transition-probe-v6-20261120/run1-candidate/** -text
+docs/diagnostics/g5-transition-probe-v6-20261120/run1-candidate/*.bin -diff
+docs/diagnostics/g5-clip-clock-probe-20261120/run1-candidate/** -text
+docs/diagnostics/g5-clip-clock-probe-20261120/run1-candidate/*.bin -diff
+docs/diagnostics/g5-clip-capture-probe-20261120/run1-candidate/** -text
+docs/diagnostics/g5-clip-capture-probe-20261120/run1-candidate/*.bin -diff
+docs/diagnostics/g5-clip-weight-probe-20261120/run1-candidate/** -text
+docs/diagnostics/g5-clip-weight-probe-20261120/run1-candidate/*.bin -diff
+docs/diagnostics/g5-clip-sweep-probe-20261120/run1-candidate/** -text
+docs/diagnostics/g5-clip-sweep-probe-20261120/run1-candidate/*.bin -diff
+docs/diagnostics/g5-clip-sweep-wide-20261120/run1-candidate/** -text
+docs/diagnostics/g5-clip-sweep-wide-20261120/run1-candidate/*.bin -diff
+docs/g5-transition-window.md text eol=lf

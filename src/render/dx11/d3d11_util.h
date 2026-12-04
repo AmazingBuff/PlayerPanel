@@ -1,27 +1,18 @@
 //
-// Created by AmazingBuff on 2026/09/21.
-//
-// Ported from Highlight-Lootable-Corpses (https://github.com/AmazingBuff/Highlight-Lootable-Corpses.git),
-// src/render/dx11/d3d11_util.h, commit 7a7c51e. Both repositories are GPL-3.0 with the same author.
+// Created by AmazingBuff on 2026/9/13.
 //
 
 #pragma once
 
-#include <REX/W32/D3D11.h>
-#include <cstdint>
+#include "REX/W32/COMPTR.h"
+#include "REX/W32/D3D11_1.h"
 
 PLUGIN_NAMESPACE_BEGIN
 
-// Compiles one entry point from an embedded HLSL source string. Returns the bytecode blob, or
-// nullptr after logging the compiler diagnostics; D3DCompile always produces a blob or an error
-// blob, never both.
-[[nodiscard]] REX::W32::ID3DBlob* compile_shader(char const* source, char const* entry, char const* target, char const* name, char const* log_prefix);
+bool create_vertex_shader(REX::W32::ID3D11Device* device, char const* source, char const* entry, char const* name, REX::W32::ID3D11VertexShader** shader, REX::W32::ID3DBlob** blob);
+bool create_pixel_shader(REX::W32::ID3D11Device* device, char const* source, char const* entry, char const* name, REX::W32::ID3D11PixelShader** shader);
+bool render_target_dimensions(REX::W32::ID3D11RenderTargetView* target, uint32_t& width, uint32_t& height);
 
-// Saves every D3D11 state a private pass overwrites and puts it back on destruction. The captured
-// set is deliberately wider than any single pass needs: render targets, depth-stencil view, blend
-// state, depth-stencil state, rasterizer state, viewport, scissor rectangle, input layout,
-// primitive topology, vertex and index buffers, vertex and pixel shaders with their class
-// instances, vertex and pixel constant buffers, pixel shader resources and the pixel sampler.
 class D3D11StateCapture
 {
 public:
@@ -32,13 +23,21 @@ public:
     D3D11StateCapture(D3D11StateCapture&&) = delete;
     D3D11StateCapture& operator=(D3D11StateCapture const&) = delete;
     D3D11StateCapture& operator=(D3D11StateCapture&&) = delete;
-
-    void capture();
-    void restore() const;
 private:
-    REX::W32::ID3D11DeviceContext* m_ref_context;
+    void capture();
+    void restore() const noexcept;
 
-    REX::W32::ID3D11RenderTargetView* m_render_target;
+    static constexpr uint32_t Render_Target_Count = REX::W32::D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT;
+    static constexpr uint32_t Max_Unordered_Access_View_Count = REX::W32::D3D11_PS_CS_UAV_REGISTER_COUNT;
+    static constexpr uint32_t Vertex_Buffer_Count = 2;
+    static constexpr uint32_t Class_Instance_Count = 256;
+    static constexpr uint32_t Constant_Buffer_Count = REX::W32::D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT;
+
+    REX::W32::ID3D11DeviceContext* m_ref_context;
+    REX::W32::ComPtr<REX::W32::ID3D11DeviceContext1> m_context1;
+
+    REX::W32::ID3D11RenderTargetView* m_render_targets[Render_Target_Count];
+    REX::W32::ID3D11UnorderedAccessView* m_unordered_access_views[Max_Unordered_Access_View_Count];
     REX::W32::ID3D11DepthStencilView* m_depth_stencil;
     REX::W32::ID3D11BlendState* m_blend;
     float m_blend_factor[4];
@@ -52,22 +51,68 @@ private:
     REX::W32::D3D11_RECT m_scissor_rects[REX::W32::D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE];
     REX::W32::ID3D11InputLayout* m_input_layout;
     REX::W32::D3D11_PRIMITIVE_TOPOLOGY m_topology;
-    REX::W32::ID3D11Buffer* m_vertex_buffer;
-    uint32_t m_vertex_stride;
-    uint32_t m_vertex_offset;
+    REX::W32::ID3D11Buffer* m_vertex_buffers[Vertex_Buffer_Count];
+    uint32_t m_vertex_strides[Vertex_Buffer_Count];
+    uint32_t m_vertex_offsets[Vertex_Buffer_Count];
     REX::W32::ID3D11Buffer* m_index_buffer;
     REX::W32::DXGI_FORMAT m_index_format;
     uint32_t m_index_offset;
     REX::W32::ID3D11VertexShader* m_vertex_shader;
-    REX::W32::ID3D11ClassInstance* m_vertex_instances[8];
+    REX::W32::ID3D11ClassInstance* m_vertex_instances[Class_Instance_Count];
     uint32_t m_vertex_instance_count;
     REX::W32::ID3D11PixelShader* m_pixel_shader;
-    REX::W32::ID3D11ClassInstance* m_pixel_instances[8];
+    REX::W32::ID3D11ClassInstance* m_pixel_instances[Class_Instance_Count];
     uint32_t m_pixel_instance_count;
-    REX::W32::ID3D11Buffer* m_vertex_cbs[2];
-    REX::W32::ID3D11Buffer* m_pixel_cbs[2];
+    REX::W32::ID3D11GeometryShader* m_geometry_shader;
+    REX::W32::ID3D11ClassInstance* m_geometry_instances[Class_Instance_Count];
+    uint32_t m_geometry_instance_count;
+    REX::W32::ID3D11HullShader* m_hull_shader;
+    REX::W32::ID3D11ClassInstance* m_hull_instances[Class_Instance_Count];
+    uint32_t m_hull_instance_count;
+    REX::W32::ID3D11DomainShader* m_domain_shader;
+    REX::W32::ID3D11ClassInstance* m_domain_instances[Class_Instance_Count];
+    uint32_t m_domain_instance_count;
+    REX::W32::ID3D11Buffer* m_vertex_cbs[Constant_Buffer_Count];
+    REX::W32::ID3D11Buffer* m_pixel_cbs[Constant_Buffer_Count];
+    uint32_t m_vertex_cb_first[Constant_Buffer_Count];
+    uint32_t m_vertex_cb_count[Constant_Buffer_Count];
+    uint32_t m_pixel_cb_first[Constant_Buffer_Count];
+    uint32_t m_pixel_cb_count[Constant_Buffer_Count];
     REX::W32::ID3D11ShaderResourceView* m_pixel_srvs[3];
     REX::W32::ID3D11SamplerState* m_pixel_sampler;
+};
+
+class RenderTarget
+{
+public:
+    // depth_format == DXGI_FORMAT_UNKNOWN: no depth target (colour-only scratch targets).
+    RenderTarget(REX::W32::DXGI_FORMAT color_format, REX::W32::DXGI_FORMAT depth_format);
+    ~RenderTarget();
+    RenderTarget(RenderTarget const&) = delete;
+    RenderTarget& operator=(RenderTarget const&) = delete;
+
+    bool init(REX::W32::ID3D11Device* device, uint32_t width, uint32_t height);
+    void release();
+
+    [[nodiscard]] bool matches(REX::W32::ID3D11Device* device, uint32_t width, uint32_t height) const;
+    [[nodiscard]] REX::W32::ID3D11RenderTargetView* rtv() const noexcept { return m_rtv; }
+    [[nodiscard]] REX::W32::ID3D11DepthStencilView* dsv() const noexcept { return m_dsv; }
+    [[nodiscard]] REX::W32::ID3D11ShaderResourceView* srv() const noexcept { return m_srv; }
+    // The colour texture itself, for the forensic readback (evidence.cpp).
+    [[nodiscard]] REX::W32::ID3D11Texture2D* texture() const noexcept { return m_texture; }
+    [[nodiscard]] uint32_t width() const noexcept { return m_width; }
+    [[nodiscard]] uint32_t height() const noexcept { return m_height; }
+private:
+    REX::W32::DXGI_FORMAT m_color_format;
+    REX::W32::DXGI_FORMAT m_depth_format;
+    REX::W32::ID3D11Device* m_ref_device;
+    REX::W32::ID3D11Texture2D* m_texture;
+    REX::W32::ID3D11Texture2D* m_depth_texture;
+    REX::W32::ID3D11DepthStencilView* m_dsv;
+    REX::W32::ID3D11RenderTargetView* m_rtv;
+    REX::W32::ID3D11ShaderResourceView* m_srv;
+    uint32_t m_width;
+    uint32_t m_height;
 };
 
 PLUGIN_NAMESPACE_END

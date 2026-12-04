@@ -1,0 +1,1356 @@
+//
+// Created by AmazingBuff on 2026/12/01.
+//
+#include "animation/behavior_graph/panel_clip_projection.h"
+
+#include "animation/behavior_graph/domain_sync_policy.h"
+#include "animation/behavior_graph/child_sync_probe.h"
+#include "animation/behavior_graph/panel_clip_projection_policy.h"
+#include "animation/behavior_graph/transition_parent_chain_policy.h"
+#include "animation/oar/clip_activate.h"
+
+#include "RE/B/BShkbAnimationGraph.h"
+#include "RE/H/hkContainerAllocators.h"
+#include "RE/H/hkMemoryAllocator.h"
+#include "RE/H/hkMemoryRouter.h"
+#include "RE/H/hkaSkeleton.h"
+#include "RE/H/hkbAnimationBindingSet.h"
+#include "RE/H/hkbBehaviorGraph.h"
+#include "RE/H/hkbBehaviorGraphData.h"
+#include "RE/H/hkbCharacterData.h"
+#include "RE/H/hkbCharacterSetup.h"
+#include "RE/H/hkbClipGenerator.h"
+#include "RE/H/hkbProjectData.h"
+#include "RE/H/hkbStateMachine.h"
+#include "RE/H/hkbSymbolIdMap.h"
+#include "RE/T/TESNPC.h"
+#include "RE/T/TESRace.h"
+
+#include <Windows.h>
+#include <detours/detours.h>
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <optional>
+#include <span>
+#include <string>
+#include <type_traits>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+PLUGIN_NAMESPACE_BEGIN
+namespace animation::behavior_graph::panel_clip_projection
+{
+    namespace
+    {
+        constexpr std::uintptr_t Monitor_Tls_Rva = 0x31B1570;
+        constexpr std::size_t Word_Array_Offset = 0x10;
+        constexpr std::int32_t Start_State_Binding_Offset = 0x68 + 1; // AE stores member offsets one-based.
+        constexpr std::size_t Capture_Limit = 24;
+        constexpr std::size_t Name_Bytes = 256;
+        // v155 game run: the walk rejected BillyysGroup_Root (an hkbStateMachine) with
+        // reason=child-limit. hkbStateMachine::GetChildren (0xAD86D0) enumerates every
+        // state's child generator when kActiveOnly is clear, so a large state machine
+        // legitimately returns far more than the original 512-entry ceiling. The walk
+        // still has to see all of them - window.authored is what private_active_nodes
+        // uses to reject an active node that still points at a shared template - so the
+        // per-node ceiling is raised and the observed maximum is logged instead.
+        constexpr std::size_t Authored_Node_Limit = 262144;
+        constexpr std::int32_t Authored_Child_Limit = 32768;
+        constexpr std::size_t Queue_Header_Bytes = 0x21;
+        constexpr std::size_t Children_Slot = 9;
+        constexpr std::size_t Clone_Slot = 0xC;
+        constexpr std::size_t Sync_Slot = 0x19;
+        constexpr std::uintptr_t Graph_Update_Rva = 0xAB1890;
+        constexpr std::uint8_t Update_Steps = 3;
+        constexpr float Time_Step = 1.0f / 60.0f;
+        constexpr std::array<std::uint8_t, 10> Native_Update_Entry{
+            0x48, 0x89, 0x5C, 0x24, 0x10, 0x4C, 0x89, 0x44, 0x24, 0x18
+        };
+        constexpr std::array<std::uint8_t, 16> Native_Graph_Update_Entry{
+            0x48, 0x8B, 0xC4, 0x55, 0x56, 0x48, 0x81, 0xEC, 0xA8, 0x00, 0x00, 0x00, 0x48, 0x83, 0x7A, 0x08
+        };
+        constexpr std::array<std::uint8_t, 10> Bindings_Entry{
+            0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18
+        };
+        constexpr std::array<std::uint8_t, 6> Default_Update_Entry{ 0x48, 0x83, 0x49, 0x30, 0x01, 0xC3 };
+        constexpr std::array<std::uint8_t, 13> Shared_Clone_Entry{
+            0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0xC6, 0x41, 0x42, 0x03
+        };
+        constexpr std::array<std::uint8_t, 11> Conditional_Clone_Entry{
+            0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x83, 0x79, 0x10, 0x00
+        };
+        constexpr std::array<std::uint8_t, 16> Mirror_Clone_Entry{
+            0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x41, 0x10, 0x48, 0x8B, 0xD9, 0x48, 0x85, 0xC0
+        };
+        constexpr std::array<std::uint8_t, 5> Allocating_Clone_Entry{ 0x48, 0x89, 0x5C, 0x24, 0x08 };
+
+        using ConstructShell = RE::BShkbAnimationGraph* (*)(RE::BShkbAnimationGraph*, RE::Actor*, bool);
+        using DestroyShell = void (*)(RE::BShkbAnimationGraph*);
+        using LoadGraph = bool (*)(RE::BShkbAnimationGraph*, const char*, bool);
+        using BuildContext = void (*)(RE::hkbContext*, RE::hkbCharacter*, void*, void*, void*);
+        using ActivateCharacter = void (*)(RE::hkbCharacter*);
+        using DispatchEvent = void (*)(RE::hkbBehaviorGraph*, RE::hkbContext const&, RE::hkbEvent const*);
+        using UpdateGraph = void (*)(RE::hkbBehaviorGraph*, RE::hkbContext&, float);
+        using UpdateActiveNodes = void (*)(RE::hkbBehaviorGraph*, RE::hkbContext&, void*);
+        using CloneNode = RE::hkbNode* (*)(RE::hkbNode*, RE::hkbBehaviorGraph*);
+        using SyncBindings = bool (*)(RE::hkbBindable*, RE::hkbContext const&, bool);
+        using UpdateNode = void (*)(RE::hkbNode*, RE::hkbContext const&, float);
+        // v158: the G2-verified per-frame recipe operates on the outer
+        // BShkbAnimationGraph shell, not the inner hkbBehaviorGraph. 63587 is the
+        // engine's complete wrapper (context build, preupdate, behavior update, event
+        // drain, pose apply, generation bookkeeping); 63602 is the per-graph pipeline
+        // pass; 63581 is the sampling branch generation entry.
+        using EngineUpdateWrapper = void (*)(RE::BShkbAnimationGraph*, void*, std::uintptr_t);
+        using FramePipeline = void (*)(RE::BShkbAnimationGraph*, RE::BShkbAnimationGraph*);
+        using SamplingBranch = void (*)(RE::BShkbAnimationGraph*, std::uint16_t);
+
+        struct CloneEntry
+        {
+            std::uintptr_t clone_rva;
+            std::uint64_t copy_id;
+            std::uint16_t bytes;
+        };
+
+        constexpr std::array<CloneEntry, 12> Guarded_Clones{{
+            { 0xAB2160, 0, 0 }, { 0xACCE30, 0, 0 }, { 0xAEAF10, 0, 0 },
+            { 0xAEBAB0, 59602, 0x60 }, { 0xAF02D0, 59731, 0xB0 }, { 0xAF6E20, 59777, 0x60 },
+            { 0xAF9380, 59793, 0x60 }, { 0xAFA210, 59813, 0x58 }, { 0xAFBA10, 59842, 0x58 },
+            { 0xAFC270, 59847, 0x68 }, { 0xAFC9D0, 59857, 0x90 }, { 0xAFCCC0, 59863, 0xA0 }
+        }};
+
+        // AE 1.6.1170 stock slot-12 entries that unconditionally allocate and tail-call a copy constructor.
+        constexpr std::array<std::uintptr_t, 60> Allocating_Clones{
+            0xACE3B0, 0xAD8E50, 0xAE79D0, 0xAE93D0, 0xAE9920, 0xAEA760, 0xAEB430, 0xAEBD60,
+            0xAEC490, 0xAEC6B0, 0xAEC8E0, 0xAECB30, 0xAECD90, 0xAED2E0, 0xAED720, 0xAEE6C0,
+            0xAEF270, 0xAEF800, 0xAEFFC0, 0xAF1250, 0xAF5930, 0xAF5C70, 0xAF63C0, 0xAF76E0,
+            0xAF9800, 0xAFA410, 0xAFAB90, 0xAFCF10, 0xAFD750, 0xAFEA30, 0xAFED00, 0xAFEEE0,
+            0xAFF2D0, 0xB00140, 0xB015A0, 0xB02990, 0xB946B0, 0xB95530, 0xB960F0, 0xB96B70,
+            0xB97670, 0xB97FB0, 0xB98C20, 0xB990D0, 0xB999E0, 0xB99D20, 0xB9A230, 0xB9A7D0,
+            0xB9AC70, 0xB9B2B0, 0xB9B660, 0xB9B8A0, 0xB9BBB0, 0xB9BEB0, 0xB9D640, 0xB9E590,
+            0xB9E970, 0xB9EFB0, 0xB9F2B0, 0xB9F6A0
+        };
+
+        template <class Function>
+        struct NativeHook
+        {
+            Function chain{};
+            std::uintptr_t address{};
+            std::array<std::uint8_t, 5> patch{};
+        };
+
+        enum InputSlot : std::size_t
+        {
+            Sneak, Locomotion, Right_Type, Right_Equipped, Left_Type, Left_Equipped, Magic, Left_Magic, Right_Magic,
+            In_Move_Template
+        };
+        constexpr std::array Input_Names{
+            "iIsInSneak", "iSyncIdleLocomotion", "iRightHandType", "iRightHandEquipped", "iLeftHandType",
+            "iLeftHandEquipped", "iMagicEquipped", "bMLh_Ready", "bMRh_Ready", "bIsInMT"
+        };
+
+        struct InputWord
+        {
+            std::int32_t index;
+            std::int32_t value;
+        };
+
+        struct CapturedClip
+        {
+            std::array<char, Name_Bytes> name;
+            RE::hkbClipGenerator const* clip;
+            RE::hkbBehaviorGraph const* owner;
+            std::uint16_t id;
+        };
+
+        struct ActiveIdentity
+        {
+            RE::hkbNode const* authored;
+            RE::hkbBehaviorGraph const* owner;
+            bool operator==(ActiveIdentity const&) const = default;
+        };
+
+        struct Window
+        {
+            oar::clip_activate::ProjectionCapture capture;
+            RE::hkbBehaviorGraph const* source_graph;
+            RE::hkMemoryAllocator* heap;
+            std::unordered_set<RE::hkbNode const*> authored;
+            std::span<RE::hkbVariableValue const> source_words;
+            std::span<RE::hkbVariableValue> private_words;
+            std::array<InputWord, Input_Names.size()> inputs;
+            std::array<CapturedClip, Capture_Limit> clips;
+            std::size_t clip_count;
+            std::uint32_t active_rebuilds;
+            bool armed;
+            // v157 diagnostics: capture_clip runs for every clip the private graph touches.
+            // capture_calls counts every invocation once armed; single_play_calls counts the
+            // ones that passed the kModeSinglePlay gate. Together they separate "no clip was
+            // activated at all" from "clips activated but were filtered out".
+            std::size_t capture_calls;
+            std::size_t single_play_calls;
+        };
+
+        NativeHook<UpdateActiveNodes> s_rebuild;
+        NativeHook<SyncBindings> s_bindings;
+        NativeHook<UpdateNode> s_default_update;
+        NativeHook<UpdateGraph> s_linked_update;
+        std::array<NativeHook<CloneNode>, Guarded_Clones.size()> s_clones;
+        std::uintptr_t s_behavior_vtable = 0;
+        std::uintptr_t s_reference_vtable = 0;
+        std::uintptr_t s_reference_pose_vtable = 0;
+        bool s_installed = false;
+        thread_local Window* s_window = nullptr;
+
+        class RebuildScope final
+        {
+        public:
+            explicit RebuildScope(Window& window) noexcept { s_window = &window; }
+            ~RebuildScope() { s_window = nullptr; }
+            RebuildScope(RebuildScope const&) = delete;
+            RebuildScope& operator=(RebuildScope const&) = delete;
+        };
+
+        class ScratchShell final
+        {
+        public:
+            ScratchShell(Window& window, std::uint32_t actor, std::uint64_t request) :
+                m_window(window), m_actor(actor), m_request(request)
+            {
+                static const REL::Relocation<ConstructShell> construct{ REL::ID(63555) };
+                m_shell = construct(reinterpret_cast<RE::BShkbAnimationGraph*>(m_storage.data()), nullptr, false);
+                // v157 diagnostics: the v156 log showed the same private-character address in
+                // all three requests while private-graph differed. This line and the one in
+                // ~ScratchShell decide whether the optional reused one stack slot or three
+                // separate shells were really constructed.
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=shell this={} storage={}",
+                    m_actor, m_request, static_cast<void const*>(this), static_cast<void const*>(m_storage.data()));
+            }
+
+            ~ScratchShell()
+            {
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=shell-destroy this={}",
+                    m_actor, m_request, static_cast<void const*>(this));
+                m_window.armed = false;
+                RE::hkbBehaviorGraph* const outer_graph = m_shell->behaviorGraph;
+                const bool stop = outer_graph && outer_graph == m_window.capture.root &&
+                    outer_graph == character().behaviorGraph.get() && outer_graph->isActive && outer_graph->activeNodes;
+                if (outer_graph && !stop)
+                {
+                    // 63556 unconditionally calls Deactivate when +208 is set.
+                    // Drop that owned reference on a cold exit. The inner reference stays with 63556.
+                    m_shell->behaviorGraph = nullptr;
+                    outer_graph->RemoveReference();
+                }
+                static const REL::Relocation<DestroyShell> destroy{ REL::ID(63556) };
+                destroy(m_shell);
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=cleanup path={} outer-graph={}",
+                    m_actor, m_request, stop ? "active-stop" : "cold-release", static_cast<void const*>(outer_graph));
+            }
+
+            ScratchShell(ScratchShell const&) = delete;
+            ScratchShell& operator=(ScratchShell const&) = delete;
+
+            [[nodiscard]] RE::hkbCharacter& character() noexcept { return m_shell->characterInstance; }
+            [[nodiscard]] RE::BShkbAnimationGraph& shell() noexcept { return *m_shell; }
+            [[nodiscard]] bool isolated() const noexcept
+            {
+                return !m_shell->holder && !m_shell->physicsWorld && !m_shell->characterInstance.world;
+            }
+
+            [[nodiscard]] RE::hkbContext& context()
+            {
+                // Native traversal temporarily stores a borrowed pointer map at +0x10.
+                // v152: 58315 returns void and fills the caller's context (the verified
+                // context_builder_t signature in independent_graph.cpp); the earlier
+                // pointer-returning declaration read whatever happened to be in RAX.
+                static const REL::Relocation<BuildContext> build{ REL::ID(58315) };
+                RE::hkbContext& context = *reinterpret_cast<RE::hkbContext*>(m_context.data());
+                build(std::addressof(context), &character(), nullptr, nullptr, nullptr);
+                return context;
+            }
+
+        private:
+            alignas(16) std::array<std::byte, sizeof(RE::BShkbAnimationGraph)> m_storage{};
+            alignas(16) std::array<std::byte, sizeof(RE::hkbContext)> m_context{};
+            Window& m_window;
+            RE::BShkbAnimationGraph* m_shell;
+            std::uint32_t m_actor;
+            std::uint64_t m_request;
+        };
+
+        template <class Type, std::size_t Size>
+        bool machine_bytes(std::uintptr_t address, std::array<Type, Size> const& bytes) noexcept
+        {
+            return std::memcmp(reinterpret_cast<void const*>(address), bytes.data(), sizeof(bytes)) == 0;
+        }
+
+        template <class Function, std::size_t Size>
+        bool prepare_hook(NativeHook<Function>& hook, std::uintptr_t address, std::array<std::uint8_t, Size> const& prefix)
+        {
+            if (!machine_bytes(address, prefix)) return false;
+            hook.address = address;
+            hook.chain = reinterpret_cast<Function>(address);
+            return true;
+        }
+
+        template <class Function>
+        LONG attach(NativeHook<Function>& hook, Function thunk)
+        {
+            return DetourAttach(reinterpret_cast<PVOID*>(&hook.chain), reinterpret_cast<PVOID>(thunk));
+        }
+
+        template <class Function>
+        void record_patch(NativeHook<Function>& hook)
+        {
+            std::memcpy(hook.patch.data(), reinterpret_cast<void const*>(hook.address), hook.patch.size());
+        }
+
+        template <class Function>
+        bool hook_intact(NativeHook<Function> const& hook) noexcept
+        {
+            return machine_bytes(hook.address, hook.patch);
+        }
+
+        std::uintptr_t node_vtable(RE::hkbBindable const& node) noexcept
+        {
+            return *reinterpret_cast<std::uintptr_t const*>(&node);
+        }
+
+        bool shared_wrapper(RE::hkbBindable const& node) noexcept
+        {
+            const std::uintptr_t vtable = node_vtable(node);
+            return vtable == s_reference_vtable || vtable == s_behavior_vtable || vtable == s_reference_pose_vtable;
+        }
+
+        bool has_bindings(RE::hkbBindable const& node) noexcept
+        {
+            return (node.variableBindingSet && !node.variableBindingSet->bindings.empty()) || !node.cachedBindables.empty();
+        }
+
+        bool scratch_context(RE::hkbContext const& context) noexcept
+        {
+            return s_window && context.character && context.character == s_window->capture.character &&
+                context.character->behaviorGraph.get() == s_window->capture.root;
+        }
+
+        bool oar_code(std::uintptr_t address) noexcept
+        {
+            HMODULE owner = nullptr;
+            const HMODULE oar = GetModuleHandleW(L"OpenAnimationReplacer.dll");
+            return oar && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                reinterpret_cast<LPCWSTR>(address), &owner) && owner == oar;
+        }
+
+        void linked_update_thunk(RE::hkbBehaviorGraph* graph, RE::hkbContext& context, float timestep)
+        {
+            if (scratch_context(context) && context.behavior && graph != s_window->capture.root) return;
+            s_linked_update.chain(graph, context, timestep);
+        }
+
+        bool sync_bindings_thunk(RE::hkbBindable* node, RE::hkbContext const& context, bool activation)
+        {
+            if (scratch_context(context) && shared_wrapper(*node))
+            {
+                // The authored wrappers have no runtime bindings. AC1660 would still fill
+                // their shared cache on first use, so leave that callback to world traversal.
+                if (has_bindings(*node))
+                    s_window->capture.failure = "shared-wrapper-bindings";
+                return false;
+            }
+            return s_bindings.chain(node, context, activation);
+        }
+
+        void default_update_thunk(RE::hkbNode* node, RE::hkbContext const& context, float timestep)
+        {
+            if (scratch_context(context) && shared_wrapper(*node)) return;
+            s_default_update.chain(node, context, timestep);
+        }
+
+        template <std::size_t Index>
+        RE::hkbNode* clone_thunk(RE::hkbNode* node, RE::hkbBehaviorGraph* graph)
+        {
+            if (!s_window || !graph || graph != s_window->capture.root) return s_clones[Index].chain(node, graph);
+            constexpr CloneEntry entry = Guarded_Clones[Index];
+            if constexpr (entry.copy_id == 0)
+            {
+                // The private forward map owns the returned reference. AB7090 releases
+                // its values without requiring a clone-state write on the shared wrapper.
+                node->AddReference();
+                return node;
+            }
+            else
+            {
+                using CopyNode = RE::hkbNode* (*)(RE::hkbNode*, RE::hkbNode const*);
+                static const REL::Relocation<CopyNode> copy{ REL::ID(entry.copy_id) };
+                // The native Clone contract allocates this exact size on the Havok heap.
+                RE::hkbNode* const storage = static_cast<RE::hkbNode*>(s_window->heap->BlockAlloc(entry.bytes));
+                storage->memSizeAndFlags = entry.bytes;
+                return copy(storage, node);
+            }
+        }
+
+        template <std::size_t... Index>
+        constexpr auto make_clone_thunks(std::index_sequence<Index...>) noexcept
+        {
+            return std::array<CloneNode, sizeof...(Index)>{ &clone_thunk<Index>... };
+        }
+
+        constexpr auto Clone_Thunks = make_clone_thunks(std::make_index_sequence<Guarded_Clones.size()>{});
+
+        bool shared_callbacks_intact() noexcept
+        {
+            const std::uintptr_t base = REL::Module::get().base();
+            auto const* const graph = reinterpret_cast<std::uintptr_t const*>(s_behavior_vtable);
+            auto const* const reference = reinterpret_cast<std::uintptr_t const*>(s_reference_vtable);
+            auto const* const pose = reinterpret_cast<std::uintptr_t const*>(s_reference_pose_vtable);
+            const auto plain_lifecycle = [base](std::uintptr_t const* slots)
+            {
+                return slots[4] == base + 0xAB7D00 && slots[5] == base + 0xAB7E10 &&
+                    slots[6] == base + 0xAB7D80 && slots[7] == base + 0xAB7D10;
+            };
+            const std::uintptr_t linked_update = s_linked_update.address ? s_linked_update.address : base + Graph_Update_Rva;
+            return graph[4] == base + 0xAB1780 && graph[5] == linked_update &&
+                graph[6] == base + 0xAB1F30 && graph[7] == base + 0xAB1F70 &&
+                machine_bytes(base + Graph_Update_Rva, Native_Graph_Update_Entry) &&
+                plain_lifecycle(reference) && reference[Sync_Slot] == base + 0xACCE90 &&
+                // 1.6.1170 slot 25 of VTABLE_hkbReferencePoseGenerator is 0xAC1C60 (ID 58538).
+                // v154 shipped 58533 (0xAC1B10, the graph vtable's slot 19) and the self-check
+                // rejected every install with reason=shared-node-callbacks.
+                plain_lifecycle(pose) && pose[Sync_Slot] == REL::ID(58538).address() &&
+                graph[Clone_Slot] == s_clones[0].address && reference[Clone_Slot] == s_clones[1].address &&
+                pose[Clone_Slot] == s_clones[2].address;
+        }
+
+        struct AuthoredChild
+        {
+            RE::hkbNode const* node;
+            std::uint64_t flags;
+        };
+
+        struct ChildArray
+        {
+            AuthoredChild* data;
+            std::int32_t size;
+            std::uint32_t capacity_and_flags;
+        };
+
+        struct ChildCollector
+        {
+            ChildArray* children;
+            std::uint64_t flags;
+        };
+
+        static_assert(sizeof(AuthoredChild) == 0x10 && sizeof(ChildArray) == 0x10 && sizeof(ChildCollector) == 0x10);
+
+        class AuthoredChildren final
+        {
+        public:
+            AuthoredChildren() = default;
+            ~AuthoredChildren()
+            {
+                if ((m_children.capacity_and_flags & 0x80000000) == 0)
+                {
+                    const auto capacity = static_cast<std::int32_t>(m_children.capacity_and_flags & 0x3FFFFFFF);
+                    RE::hkContainerHeapAllocator::GetSingleton()->BufFree(m_children.data, capacity * sizeof(AuthoredChild));
+                }
+            }
+
+            AuthoredChildren(AuthoredChildren const&) = delete;
+            AuthoredChildren& operator=(AuthoredChildren const&) = delete;
+
+            [[nodiscard]] bool collect(RE::hkbNode const& node, std::uintptr_t address)
+            {
+                using GetChildren = void (*)(RE::hkbNode const*, unsigned, ChildCollector*);
+                m_children.size = 0;
+                ChildCollector collector{ &m_children, 0 };
+                reinterpret_cast<GetChildren>(address)(&node, 0, &collector);
+                return m_children.size >= 0 && m_children.size <= Authored_Child_Limit;
+            }
+
+            [[nodiscard]] std::span<AuthoredChild const> items() const noexcept
+            {
+                return { m_children.data, static_cast<std::size_t>(m_children.size) };
+            }
+
+        private:
+            ChildArray m_children{ nullptr, 0, 0x80000000 };
+        };
+
+        bool within(REL::Segment const& segment, std::uintptr_t address, std::size_t bytes) noexcept
+        {
+            return address >= segment.address() && bytes <= segment.size() && address - segment.address() <= segment.size() - bytes;
+        }
+
+        std::string_view name_of(RE::hkStringPtr const& name) noexcept;
+
+        struct AuthoredRejection
+        {
+            const RE::hkbNode* node;
+            std::uintptr_t clone;
+            std::string_view reason;
+        };
+
+        std::optional<AuthoredRejection> preflight_authored(Window& window, RE::hkbNode const& root)
+        {
+            const REL::Module& module = REL::Module::get();
+            const REL::Segment code = module.segment(REL::Segment::textx);
+            const REL::Segment read_only = module.segment(REL::Segment::rdata);
+            const std::uintptr_t base = module.base();
+            AuthoredChildren children;
+            std::unordered_set<std::uintptr_t> inspected_vtables;
+            std::vector<RE::hkbNode const*> pending{ &root };
+            window.authored.insert(&root);
+            std::int32_t widest_children = 0;
+            RE::hkbNode const* widest_node = nullptr;
+            for (std::size_t i = 0; i < pending.size(); ++i)
+            {
+                RE::hkbNode const& node = *pending[i];
+                const std::uintptr_t vtable = node_vtable(node);
+                if (!within(read_only, vtable, (Clone_Slot + 1) * sizeof(void*)))
+                    return AuthoredRejection{ &node, 0, "non-native-vtable" };
+                auto const* const slots = reinterpret_cast<std::uintptr_t const*>(vtable);
+                const std::uintptr_t clone = slots[Clone_Slot];
+                if (node.cloneState.get() == RE::hkbNode::CloneState::kClone)
+                    return AuthoredRejection{ &node, clone, "runtime-clone-in-authored-tree" };
+                if (shared_wrapper(node) && has_bindings(node))
+                    return AuthoredRejection{ &node, clone, "shared-node-bindings" };
+                if (inspected_vtables.insert(vtable).second)
+                {
+                    const std::uintptr_t clone_rva = clone - base;
+                    const bool guarded = std::ranges::any_of(Guarded_Clones, [clone_rva](CloneEntry const& entry)
+                    { return entry.clone_rva == clone_rva; });
+                    if (!guarded && (!std::ranges::binary_search(Allocating_Clones, clone_rva) ||
+                        !machine_bytes(clone, Allocating_Clone_Entry)))
+                        return AuthoredRejection{ &node, clone, "unverified-clone" };
+                    if (!within(code, slots[Children_Slot], 8))
+                        return AuthoredRejection{ &node, clone, "non-native-children" };
+                    const auto children_target = reinterpret_cast<std::uintptr_t>(
+                        DetourCodeFromPointer(reinterpret_cast<void*>(slots[Children_Slot]), nullptr));
+                    if (!within(code, children_target, 1))
+                        return AuthoredRejection{ &node, clone, "intercepted-children" };
+                }
+                if (!children.collect(node, slots[Children_Slot]))
+                    return AuthoredRejection{ &node, clone, "child-limit" };
+                if (children.items().size() > static_cast<std::size_t>(widest_children))
+                {
+                    widest_children = static_cast<std::int32_t>(children.items().size());
+                    widest_node = &node;
+                }
+                for (AuthoredChild const& child : children.items())
+                {
+                    if (!child.node || !window.authored.insert(child.node).second) continue;
+                    if (pending.size() == Authored_Node_Limit)
+                        return AuthoredRejection{ &node, clone, "node-limit" };
+                    pending.push_back(child.node);
+                }
+            }
+            logger::info("PANEL CLIP PROJECTION phase=authored-walk outcome=complete nodes={} widest-children={} "
+                "widest-node='{}'", window.authored.size(), widest_children,
+                widest_node ? name_of(widest_node->name) : std::string_view{});
+            return std::nullopt;
+        }
+
+        std::string_view name_of(RE::hkStringPtr const& name) noexcept
+        {
+            char const* const value = name.c_str();
+            return value ? std::string_view(value) : std::string_view{};
+        }
+
+        std::int32_t name_index(RE::hkArray<RE::hkStringPtr> const& names, std::string_view name) noexcept
+        {
+            if (!names.data() || names.size() <= 0 || names.size() > 0x8000) return -1;
+            for (std::int32_t index = 0; index < names.size(); ++index)
+                if (name_of(names[index]) == name) return index;
+            return -1;
+        }
+
+        std::int32_t equip_event(RE::hkbBehaviorGraph const& graph) noexcept
+        {
+            const std::int32_t local = name_index(graph.data->stringData->eventNames, "WeapEquip");
+            if (local < 0 || local >= graph.data->eventInfos.size()) return -1;
+            RE::hkReferencedObject const* const map = graph.eventIDMap.get();
+            if (!map) return local;
+            const auto& external = static_cast<RE::hkbSymbolIdMap const&>(*map).internalToExternalMap;
+            return external.data() && local < external.size() ? external[local] : -1;
+        }
+
+        template <class ValueSet>
+        auto words_of(ValueSet& values) noexcept
+        {
+            using Array = RE::hkArray<RE::hkbVariableValue>;
+            using WordArray = std::conditional_t<std::is_const_v<ValueSet>, Array const, Array>;
+            using Bytes = std::conditional_t<std::is_const_v<ValueSet>, std::byte const, std::byte>;
+            auto& words = *reinterpret_cast<WordArray*>(reinterpret_cast<Bytes*>(&values) + Word_Array_Offset);
+            using Word = std::remove_pointer_t<decltype(words.data())>;
+            return words.data() && words.size() > 0 && words.size() <= 0x8000
+                ? std::span<Word>{ words.data(), static_cast<std::size_t>(words.size()) }
+                : std::span<Word>{};
+        }
+
+        void write_inputs(Window const& window) noexcept
+        {
+            for (InputWord const& input : window.inputs)
+            {
+                if (input.index < 0) continue;
+                window.private_words[static_cast<std::size_t>(input.index)].i = input.value;
+            }
+        }
+
+        bool private_runtime(Window const& window, RE::hkbBehaviorGraph const& graph) noexcept
+        {
+            RE::hkbBehaviorGraph const& source = *window.source_graph;
+            return graph.activeNodes && graph.activeNodes != source.activeNodes &&
+                (!source.activeNodes || graph.activeNodes->data() != source.activeNodes->data() || !graph.activeNodes->data()) &&
+                graph.activeNodeTemplateToIndexMap && graph.activeNodeTemplateToIndexMap != source.activeNodeTemplateToIndexMap &&
+                graph.activeNodesChildrenIndices && graph.activeNodesChildrenIndices != source.activeNodesChildrenIndices &&
+                graph.nodeTemplateToCloneMap && graph.nodeTemplateToCloneMap != source.nodeTemplateToCloneMap &&
+                graph.nodeCloneToTemplateMap && graph.nodeCloneToTemplateMap != source.nodeCloneToTemplateMap &&
+                (!graph.stateListenerTemplateToCloneMap || graph.stateListenerTemplateToCloneMap != source.stateListenerTemplateToCloneMap);
+        }
+
+        bool private_active_nodes(Window const& window, RE::hkbBehaviorGraph const& graph) noexcept
+        {
+            if (!private_runtime(window, graph) || graph.activeNodes->size() <= 0 ||
+                std::cmp_greater(graph.activeNodes->size(), Parent_Chain_Active_Node_Limit))
+                return false;
+            for (RE::hkbNodeInfo const& item : *graph.activeNodes)
+            {
+                if (!item.nodeClone || !item.nodeTemplate || !item.behavior) return false;
+                if (shared_wrapper(*item.nodeClone)) continue;
+                if (window.authored.contains(item.nodeClone) || (window.source_graph->activeNodes &&
+                    std::ranges::any_of(*window.source_graph->activeNodes, [&item](RE::hkbNodeInfo const& source)
+                    { return source.nodeClone == item.nodeClone; })))
+                    return false;
+            }
+            return true;
+        }
+
+        void update_active_nodes_thunk(RE::hkbBehaviorGraph* graph, RE::hkbContext& context, void* native_arg)
+        {
+            Window* const window = s_window;
+            if (!window || graph != window->capture.root || context.character != window->capture.character)
+            {
+                s_rebuild.chain(graph, context, native_arg);
+                return;
+            }
+
+            if (window->private_words.empty())
+            {
+                if (graph->isActive && graph->variableValueSet && private_runtime(*window, *graph))
+                {
+                    const std::span<RE::hkbVariableValue> words = words_of(*graph->variableValueSet);
+                    if (words.data() != window->source_words.data() &&
+                        std::ranges::all_of(window->inputs, [words](InputWord const& input)
+                        { return input.index < 0 || static_cast<std::size_t>(input.index) < words.size(); }))
+                        window->private_words = words;
+                }
+                if (window->private_words.empty())
+                {
+                    window->capture.failure = "private-values-unavailable";
+                    return;
+                }
+            }
+            write_inputs(*window);
+            ++window->active_rebuilds;
+            s_rebuild.chain(graph, context, native_arg);
+            if (window->capture.failure.empty() && !private_active_nodes(*window, *graph))
+                window->capture.failure = "active-runtime-not-private";
+        }
+
+        void capture_clip(void* state, RE::hkbClipGenerator const& clip, RE::hkbContext const& context) noexcept
+        {
+            Window& window = *static_cast<Window*>(state);
+            if (!window.armed) return;
+            ++window.capture_calls;
+            if (clip.mode.get() != RE::hkbClipGenerator::kModeSinglePlay) return;
+            ++window.single_play_calls;
+            if (window.clip_count == window.clips.size())
+            {
+                window.capture.failure = "capture-overflow";
+                return;
+            }
+            char const* const name = clip.animationName.c_str();
+            if (!name || !*name) return;
+            std::size_t size = 0;
+            while (size < Name_Bytes && name[size]) ++size;
+            if (size == Name_Bytes)
+            {
+                window.capture.failure = "capture-name-too-long";
+                return;
+            }
+            CapturedClip& item = window.clips[window.clip_count++];
+            std::memcpy(item.name.data(), name, size + 1);
+            item.clip = &clip;
+            item.owner = context.behavior;
+            item.id = clip.id;
+        }
+
+        RE::hkbAnimationBindingSet const* binding_set(RE::hkbCharacter const& character) noexcept
+        {
+            if (character.animationBindingSet) return character.animationBindingSet.get();
+            return character.setup ? character.setup->animationBindingSet.get() : nullptr;
+        }
+
+        bool selected_start(RE::hkbNodeInfo const& parent, RE::hkbNodeInfo const& child,
+            RE::hkbBehaviorGraph const* owner, std::string_view driver) noexcept
+        {
+            static const std::uintptr_t vtable = RE::VTABLE_hkbStateMachine[0].address();
+            if (!owner || !owner->data || !owner->data->stringData || parent.behavior != owner || !parent.nodeClone ||
+                *reinterpret_cast<std::uintptr_t const*>(parent.nodeClone) != vtable)
+                return false;
+            const auto& machine = static_cast<RE::hkbStateMachine const&>(*parent.nodeClone);
+            const std::int32_t state_index = machine.currentStateIndexAndEntered >> 1;
+            if (!machine.isActive || machine.currentStateID != 0 || machine.startStateID != 0 ||
+                state_index >= machine.states.size() || !machine.variableBindingSet)
+                return false;
+            RE::hkbStateMachine::StateInfo const* const state = machine.states[state_index];
+            if (!state || (state->unk58 != child.nodeTemplate && state->unk58 != child.nodeClone)) return false;
+            const auto& names = owner->data->stringData->variableNames;
+            for (auto const& binding : machine.variableBindingSet->bindings)
+                if (binding.memberOffset == Start_State_Binding_Offset && binding.variableIndex >= 0 &&
+                    binding.variableIndex < names.size() && binding.bindingMode == RE::hkbVariableBindingSet::BindingMode::kGet &&
+                    name_of(names[binding.variableIndex]) == driver)
+                    return true;
+            return false;
+        }
+
+        RE::hkbNode const* standing_branch(std::span<RE::hkbNodeInfo const> nodes, ParentChainTopology const& path,
+            RE::hkbBehaviorGraph const* owner) noexcept
+        {
+            const std::span edges{ path.edges.data(), path.edge_count };
+            for (ParentChainEdge const& edge : edges)
+            {
+                RE::hkbNodeInfo const& posture = nodes[edge.parent];
+                if (!selected_start(posture, nodes[static_cast<std::size_t>(edge.child)], owner, Input_Names[Sneak])) continue;
+                for (ParentChainEdge const& incoming : edges)
+                    if (incoming.child == edge.parent && selected_start(nodes[incoming.parent], posture, owner, Input_Names[Locomotion]))
+                        return posture.nodeClone;
+            }
+            return nullptr;
+        }
+
+        std::span<RE::hkbNodeInfo const> active_nodes(RE::hkbBehaviorGraph const& graph) noexcept
+        {
+            RE::NodeList const* const nodes = graph.activeNodes;
+            if (!nodes || !nodes->data() || nodes->size() <= 0 || std::cmp_greater(nodes->size(), Parent_Chain_Active_Node_Limit))
+                return {};
+            return { nodes->data(), static_cast<std::size_t>(nodes->size()) };
+        }
+
+        constexpr std::uint64_t Snapshot_Hash_Start = 14695981039346656037ull;
+
+        std::uint64_t snapshot_hash(std::span<std::byte const> bytes, std::uint64_t hash = Snapshot_Hash_Start) noexcept
+        {
+            for (std::byte value : bytes)
+                hash = (hash ^ std::to_integer<std::uint8_t>(value)) * 1099511628211ull;
+            return hash;
+        }
+
+        struct SourceSnapshot
+        {
+            void const* graph;
+            void const* active;
+            void const* words;
+            void const* queue;
+            std::size_t active_count;
+            std::size_t word_count;
+            std::uint64_t active_hash;
+            std::uint64_t word_hash;
+            std::uint64_t queue_hash;
+            // v157 diagnostics: active_hash is a single FNV mixture of seven fields, so a
+            // difference cannot say which field moved. These keep one hash per field; the
+            // log compares them side by side to separate the engine's own userData refresh
+            // from a write into a shared node.
+            std::array<std::uint64_t, 7> field_hash;
+
+            // v158: the byte-wise operator== treats a cloneState bit flip as a source
+            // change, but v157 showed that field moving once (request 2) while the six
+            // pointer and identity fields stayed constant, and request 4 then started from
+            // request 2's settled value. cloneState is hkbNode::CloneState, an engine-owned
+            // bit on shared nodes, so a change there is not a write into the template body.
+            // Stability therefore compares everything except that one field. active_hash is
+            // also excluded because it mixes cloneState into the same FNV stream; the
+            // per-field hashes below cover the same data with the exclusion applied.
+            [[nodiscard]] bool stable_against(SourceSnapshot const& other) const noexcept
+            {
+                if (graph != other.graph || active != other.active || words != other.words || queue != other.queue ||
+                    active_count != other.active_count || word_count != other.word_count ||
+                    word_hash != other.word_hash || queue_hash != other.queue_hash)
+                    return false;
+                for (std::size_t field = 0; field < field_hash.size(); ++field)
+                    if (field != Clone_State_Field && field_hash[field] != other.field_hash[field]) return false;
+                return true;
+            }
+
+            enum : std::size_t { Clone_State_Field = 6 };
+
+            bool operator==(SourceSnapshot const&) const = default;
+            [[nodiscard]] bool complete() const noexcept { return active && words && queue; }
+        };
+
+        SourceSnapshot source_snapshot(RE::hkbCharacter const& character) noexcept
+        {
+            const RE::hkbBehaviorGraph* const graph = character.behaviorGraph.get();
+            const void* const queue = character.eventQueue.get();
+            SourceSnapshot snapshot{};
+            snapshot.graph = graph;
+            snapshot.queue = queue;
+            if (!graph || !graph->variableValueSet || !queue) return snapshot;
+
+            const auto words = words_of(static_cast<RE::hkbVariableValueSet const&>(*graph->variableValueSet));
+            const auto nodes = active_nodes(*graph);
+            if (words.empty() || nodes.empty()) return snapshot;
+            snapshot.words = words.data();
+            snapshot.word_count = words.size();
+            snapshot.word_hash = snapshot_hash(std::as_bytes(words));
+            snapshot.active = nodes.data();
+            snapshot.active_count = nodes.size();
+            snapshot.active_hash = Snapshot_Hash_Start;
+            snapshot.field_hash.fill(Snapshot_Hash_Start);
+            for (RE::hkbNodeInfo const& node : nodes)
+            {
+                const std::array<std::uint64_t, 7> fields{
+                    reinterpret_cast<std::uintptr_t>(node.nodeTemplate), reinterpret_cast<std::uintptr_t>(node.nodeClone),
+                    reinterpret_cast<std::uintptr_t>(node.behavior), node.unk88,
+                    node.nodeClone ? node.nodeClone->userData : 0,
+                    node.nodeClone ? node.nodeClone->id : std::uint16_t{},
+                    node.nodeTemplate ? static_cast<std::uint8_t>(node.nodeTemplate->cloneState.get()) : std::uint8_t{}
+                };
+                snapshot.active_hash = snapshot_hash(std::as_bytes(std::span{ fields }), snapshot.active_hash);
+                for (std::size_t field = 0; field < fields.size(); ++field)
+                    snapshot.field_hash[field] = snapshot_hash(std::as_bytes(std::span{ &fields[field], 1 }), snapshot.field_hash[field]);
+            }
+            snapshot.queue_hash = snapshot_hash({ static_cast<std::byte const*>(queue), Queue_Header_Bytes });
+            return snapshot;
+        }
+
+        class SourceControl final
+        {
+        public:
+            SourceControl(RE::hkbCharacter const& character, std::uint32_t actor, std::uint64_t request) :
+                m_character(character), m_actor(actor), m_request(request), m_before(source_snapshot(character))
+            {
+                trace(m_before, "before", m_before.complete() ? "recorded" : "unavailable");
+            }
+
+            ~SourceControl()
+            {
+                if (m_before.complete() && !m_reported) (void)finish();
+            }
+
+            SourceControl(SourceControl const&) = delete;
+            SourceControl& operator=(SourceControl const&) = delete;
+
+            [[nodiscard]] bool ready() const noexcept { return m_before.complete(); }
+
+            // v157 diagnostics: a snapshot taken between dispatch and cleanup narrows down
+            // when the source graph's active identity moved, if it moved at all.
+            void checkpoint(std::string_view tag)
+            {
+                if (!m_before.complete()) return;
+                const SourceSnapshot now = source_snapshot(m_character);
+                if (!now.complete()) return;
+                std::string moved;
+                for (std::size_t field = 0; field < Field_Names.size(); ++field)
+                {
+                    if (now.field_hash[field] == m_before.field_hash[field]) continue;
+                    if (!moved.empty()) moved += ',';
+                    moved += Field_Names[field];
+                }
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=source-checkpoint tag={} "
+                    "fields-moved='{}' active={} active-count={}->{}", m_actor, m_request, tag, moved,
+                    static_cast<void const*>(now.active), m_before.active_count, now.active_count);
+            }
+
+            [[nodiscard]] bool finish()
+            {
+                const SourceSnapshot after = source_snapshot(m_character);
+                const bool unchanged = after.complete() && after.stable_against(m_before);
+                m_reported = true;
+                trace(after, "after-cleanup", unchanged ? "stable" : after.complete() ? "changed" : "unavailable");
+                if (after.complete())
+                {
+                    std::string moved;
+                    for (std::size_t field = 0; field < Field_Names.size(); ++field)
+                    {
+                        if (after.field_hash[field] == m_before.field_hash[field]) continue;
+                        if (!moved.empty()) moved += ',';
+                        moved += Field_Names[field];
+                    }
+                    if (!moved.empty())
+                        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=source-control "
+                            "fields-moved='{}' accepted={} active={} active-count={}->{}", m_actor, m_request, moved,
+                            unchanged ? "true" : "false", static_cast<void const*>(m_before.active),
+                            m_before.active_count, after.active_count);
+                }
+                return unchanged;
+            }
+
+        private:
+            static constexpr std::array Field_Names{
+                "template", "clone", "behavior", "unk88", "userData", "id", "cloneState"
+            };
+
+            void trace(SourceSnapshot const& snapshot, std::string_view when, std::string_view outcome) const
+            {
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=source-control when={} outcome={} "
+                    "graph={} active={} active-count={} active-identities={:016x} words={} word-count={} word-hash={:016x} "
+                    "queue={} queue-header-21={:016x} field-hash=[{:016x},{:016x},{:016x},{:016x},{:016x},{:016x},{:016x}]",
+                    m_actor, m_request, when, outcome, snapshot.graph, snapshot.active, snapshot.active_count, snapshot.active_hash,
+                    snapshot.words, snapshot.word_count, snapshot.word_hash, snapshot.queue, snapshot.queue_hash,
+                    snapshot.field_hash[0], snapshot.field_hash[1], snapshot.field_hash[2], snapshot.field_hash[3],
+                    snapshot.field_hash[4], snapshot.field_hash[5], snapshot.field_hash[6]);
+            }
+
+            RE::hkbCharacter const& m_character;
+            std::uint32_t m_actor;
+            std::uint64_t m_request;
+            SourceSnapshot m_before;
+            bool m_reported = false;
+        };
+
+        bool collect_standing_clips(RE::hkbBehaviorGraph const& graph, std::span<CapturedClip const> clips,
+            std::span<ActiveIdentity const> before, UniqueBase& base, std::uint32_t actor_id, std::uint64_t request,
+            std::string_view phase, unsigned step)
+        {
+            if (clips.empty()) return true;
+            const std::span nodes = active_nodes(graph);
+            const auto* const children = reinterpret_cast<RE::hkArray<std::int32_t> const*>(graph.activeNodesChildrenIndices.get());
+            if (nodes.empty() || !children || !children->data() || children->size() <= 0 ||
+                std::cmp_greater(children->size(), Parent_Chain_Child_Index_Limit))
+                return false;
+
+            const std::span child_indices{ children->data(), static_cast<std::size_t>(children->size()) };
+            std::array<ParentChainChildRange, Parent_Chain_Active_Node_Limit> ranges;
+            for (std::size_t i = 0; i < nodes.size(); ++i)
+            {
+                // AE NodeInfo stores child count at +0x70 and the first child index at +0x74.
+                std::array<std::int32_t, 2> native_range;
+                std::memcpy(native_range.data(), &nodes[i].unk70, sizeof(native_range));
+                ranges[i] = { native_range[1], native_range[0] };
+            }
+            for (CapturedClip const& clip : clips)
+            {
+                auto const found = std::ranges::find_if(nodes, [&clip](RE::hkbNodeInfo const& node)
+                { return node.unk88 && node.nodeClone == clip.clip && node.behavior == clip.owner && node.nodeClone->id == clip.id; });
+                if (found == nodes.end() || !found->nodeTemplate ||
+                    std::ranges::contains(before, ActiveIdentity{ found->nodeTemplate, found->behavior }))
+                    continue;
+                const ParentChainTopology path = trace_parent_chain({ ranges.data(), nodes.size() }, child_indices,
+                    static_cast<std::size_t>(found - nodes.begin()));
+                if (path.status != ParentChainStatus::e_ok) return false;
+                RE::hkbNode const* const posture = standing_branch(nodes, path, clip.owner);
+                if (!posture) continue;
+                base.consider(clip.name.data());
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase={} step={} base='{}' "
+                    "node='{}' node-id={} owner='{}' owner-address={} posture-node='{}' standing-state=0 new-active=true",
+                    actor_id, request, phase, step, clip.name.data(), name_of(found->nodeClone->name), clip.id,
+                    name_of(clip.owner->name), static_cast<void const*>(clip.owner), name_of(posture->name));
+            }
+            return true;
+        }
+    }
+
+    void install()
+    {
+        if (s_installed) return;
+        if (REL::Module::get().version() != SKSE::RUNTIME_SSE_1_6_1170)
+        {
+            logger::warn("PANEL CLIP PROJECTION hooks=unavailable reason=unsupported-runtime");
+            return;
+        }
+
+        const std::uintptr_t base = REL::Module::get().base();
+        s_behavior_vtable = RE::VTABLE_hkbBehaviorGraph[0].address();
+        s_reference_vtable = RE::VTABLE_hkbBehaviorReferenceGenerator[0].address();
+        s_reference_pose_vtable = RE::VTABLE_hkbReferencePoseGenerator[0].address();
+        const std::uintptr_t graph_update_slot = reinterpret_cast<std::uintptr_t const*>(s_behavior_vtable)[5];
+        if (graph_update_slot != base + Graph_Update_Rva)
+        {
+            if (!oar_code(graph_update_slot) ||
+                DetourCodeFromPointer(reinterpret_cast<void*>(graph_update_slot), nullptr) != reinterpret_cast<void*>(graph_update_slot))
+            {
+                logger::warn("PANEL CLIP PROJECTION hooks=unavailable reason=linked-update-chain");
+                return;
+            }
+            s_linked_update.address = graph_update_slot;
+            s_linked_update.chain = reinterpret_cast<UpdateGraph>(graph_update_slot);
+        }
+
+        if (!prepare_hook(s_rebuild, REL::ID(60079).address(), Native_Update_Entry) ||
+            !prepare_hook(s_bindings, REL::ID(58522).address(), Bindings_Entry) ||
+            !prepare_hook(s_default_update, REL::ID(58420).address(), Default_Update_Entry))
+        {
+            logger::warn("PANEL CLIP PROJECTION hooks=unavailable reason=graph-isolation-entry");
+            return;
+        }
+        for (std::size_t index = 0; index < Guarded_Clones.size(); ++index)
+        {
+            CloneEntry const& entry = Guarded_Clones[index];
+            const std::uintptr_t address = base + entry.clone_rva;
+            const bool prepared = entry.copy_id == 0 ? prepare_hook(s_clones[index], address, Shared_Clone_Entry) :
+                entry.copy_id == 59813 ? prepare_hook(s_clones[index], address, Mirror_Clone_Entry) :
+                prepare_hook(s_clones[index], address, Conditional_Clone_Entry);
+            if (!prepared)
+            {
+                logger::warn("PANEL CLIP PROJECTION hooks=unavailable reason=clone-entry rva={:#x}", entry.clone_rva);
+                return;
+            }
+        }
+        if (!shared_callbacks_intact())
+        {
+            logger::warn("PANEL CLIP PROJECTION hooks=unavailable reason=shared-node-callbacks");
+            return;
+        }
+        std::string error;
+        if (!oar::clip_activate::install(&error, true))
+        {
+            logger::warn("PANEL CLIP PROJECTION hooks=unavailable reason={}", error);
+            return;
+        }
+
+        LONG result = DetourTransactionBegin();
+        if (result == NO_ERROR)
+        {
+            result = DetourUpdateThread(GetCurrentThread());
+            if (result == NO_ERROR) result = attach(s_rebuild, &update_active_nodes_thunk);
+            if (result == NO_ERROR) result = attach(s_bindings, &sync_bindings_thunk);
+            if (result == NO_ERROR) result = attach(s_default_update, &default_update_thunk);
+            if (result == NO_ERROR && s_linked_update.address) result = attach(s_linked_update, &linked_update_thunk);
+            for (std::size_t index = 0; index < s_clones.size() && result == NO_ERROR; ++index)
+                result = attach(s_clones[index], Clone_Thunks[index]);
+            if (result == NO_ERROR) result = DetourTransactionCommit();
+            else DetourTransactionAbort();
+        }
+        if (result != NO_ERROR)
+        {
+            logger::warn("PANEL CLIP PROJECTION hooks=unavailable reason=graph-isolation-detour code={}", result);
+            return;
+        }
+        record_patch(s_rebuild);
+        record_patch(s_bindings);
+        record_patch(s_default_update);
+        if (s_linked_update.address) record_patch(s_linked_update);
+        for (auto& hook : s_clones) record_patch(hook);
+        s_installed = true;
+        logger::info("PANEL CLIP PROJECTION hooks=installed activate-route={}", oar::clip_activate::projection_route());
+    }
+
+    std::string standing_equip_base(RE::BShkbAnimationGraph const& source, int previous_weapon_type, int weapon_type,
+        std::uint32_t actor_id, std::uint64_t request)
+    {
+        const auto fallback = [&](std::string_view reason, std::string_view detail = {}) -> std::string
+        {
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=equip "
+                "outcome=fallback reason={} detail='{}'", actor_id, request, reason, detail);
+            return {};
+        };
+        const std::string_view route = oar::clip_activate::projection_route();
+        if (!s_installed || route.empty() || !shared_callbacks_intact() || !hook_intact(s_rebuild) ||
+            !hook_intact(s_bindings) || !hook_intact(s_default_update) ||
+            (s_linked_update.address && !hook_intact(s_linked_update)) ||
+            !std::ranges::all_of(s_clones, [](auto const& hook) { return hook_intact(hook); }))
+            return fallback("hooks-unavailable-or-changed");
+        if (s_window) return fallback("nested-request");
+
+        RE::hkMemoryRouter const* const router = RE::hkMemoryRouter::GetInstancePtr();
+        const auto* const monitor_slot = reinterpret_cast<std::uint32_t const*>(REL::Module::get().base() + Monitor_Tls_Rva);
+        if (!router || !router->Heap || !TlsGetValue(*monitor_slot)) return fallback("havok-thread-unavailable");
+
+        RE::hkbCharacter const& original = source.characterInstance;
+        RE::hkbBehaviorGraph const* const source_graph = original.behaviorGraph.get();
+        RE::hkbCharacterSetup const* const setup = original.setup.get();
+        RE::hkaSkeleton const* const skeleton = setup ? setup->animationSkeleton.get() : nullptr;
+        RE::hkbAnimationBindingSet const* const bindings = binding_set(original);
+        if (!source_graph || !source_graph->rootGenerator || !source_graph->data || !source_graph->data->stringData ||
+            active_nodes(*source_graph).empty() ||
+            !source_graph->variableValueSet || !original.projectData || !source.projectDBData || !skeleton || !setup->data ||
+            !bindings || !skeleton->referencePose.data() ||
+            skeleton->bones.size() <= 0 || skeleton->referencePose.size() != skeleton->bones.size())
+            return fallback("source-project-unavailable");
+
+        Window window{};
+        window.source_graph = source_graph;
+        window.heap = router->Heap;
+        window.capture.state = &window;
+        window.capture.observe = &capture_clip;
+        window.source_words = words_of(*static_cast<RE::hkbVariableValueSet const*>(source_graph->variableValueSet.get()));
+        RE::hkbBehaviorGraphData const& data = *source_graph->data;
+        std::int32_t source_sneak = 0;
+        for (std::size_t i = 0; i < Input_Names.size(); ++i)
+        {
+            const std::int32_t index = name_index(data.stringData->variableNames, Input_Names[i]);
+            if (index < 0 || index >= data.variableInfos.size() || static_cast<std::size_t>(index) >= window.source_words.size())
+            {
+                // v163: bIsInMT is an optional precondition word. A graph without it keeps
+                // working; the slot is marked absent so the write loop skips it.
+                if (i == In_Move_Template)
+                {
+                    window.inputs[i] = { -1, 0 };
+                    continue;
+                }
+                return fallback("input-unavailable", Input_Names[i]);
+            }
+            const RE::hkbVariableInfo::VariableType type = data.variableInfos[index].m_type.get();
+            if (type < RE::hkbVariableInfo::VARIABLE_TYPE_BOOL || type > RE::hkbVariableInfo::VARIABLE_TYPE_INT32 ||
+                ((i == Right_Type || i == Right_Equipped) && type == RE::hkbVariableInfo::VARIABLE_TYPE_BOOL))
+                return fallback("input-type", Input_Names[i]);
+            const std::int32_t word = window.source_words[static_cast<std::size_t>(index)].i;
+            const std::int32_t observed = type == RE::hkbVariableInfo::VARIABLE_TYPE_BOOL ? (word & 0xFF) != 0 : word;
+            if (i == Sneak) source_sneak = observed;
+            // v159: the pre-dispatch seed is the source graph's own value for every slot.
+            // v158 seeded Right_Type and Right_Equipped with previous_weapon_type, which are
+            // hand-class and equipped-flag words, not WEAPON_TYPEs.
+            window.inputs[i] = { index, i <= Locomotion ? 0 : observed };
+        }
+
+        RebuildScope rebuild_scope(window);
+        oar::clip_activate::ProjectionScope clip_scope(window.capture);
+        SourceControl source_control(original, actor_id, request);
+        if (!source_control.ready()) return fallback("source-control-unavailable");
+
+        // v152: the G2-verified construct/load recipe replaces the unverified 58341 clone.
+        // 63585 takes a NUL-terminated full project path and resolves it against the global
+        // hkbProjectData registry. v153: the single `behaviorPath + projectName` candidate was
+        // rejected in game (detail='DefaultFemale'), because the source's stringData behavior
+        // path is empty and projectName is extension-less. The race fields the 2026-10-24
+        // loader audit registered are now tried first, in the same order and with the same
+        // bounded budget, and a rejected candidate unwinds to a bare shell.
+        const RE::hkbProjectData* const project = original.projectData.get();
+        const RE::hkbProjectStringData* const strings = project ? project->stringData.get() : nullptr;
+        const char* const behavior_path = strings && !strings->behaviorPath.empty() ? strings->behaviorPath.c_str() : "";
+        const std::string source_project_name = source.projectName.c_str();
+
+        std::array<std::pair<char const*, std::string>, 4> tries{};
+        std::size_t try_count = 0;
+        const auto push_try = [&tries, &try_count](char const* origin, char const* value)
+        {
+            if (!value || !*value || try_count == tries.size()) return;
+            for (std::size_t existing = 0; existing < try_count; ++existing)
+                if (tries[existing].second == value) return;
+            tries[try_count++] = { origin, std::string(value) };
+        };
+
+        const RE::Actor* const holder = source.holder;
+        const RE::TESRace* race = nullptr;
+        std::size_t sex = 0;
+        if (holder && holder->GetActorBase())
+        {
+            if (const RE::TESNPC* const npc = holder->GetActorBase()->As<RE::TESNPC>())
+                sex = npc->GetSex() == RE::SEX::kFemale ? 1u : 0u;
+            race = holder->GetRace();
+        }
+        if (race)
+        {
+            push_try("race-bg-model", race->behaviorGraphs[sex].model.c_str());
+            push_try("race-project-name", race->behaviorGraphProjectNames[sex].c_str());
+            push_try("race-root-name", race->rootBehaviorGraphNames[sex].c_str());
+        }
+        std::string rebuilt(behavior_path);
+        if (!rebuilt.empty() && rebuilt.back() != '\\' && rebuilt.back() != '/') rebuilt += '\\';
+        rebuilt += source_project_name;
+        push_try("string-data-rebuilt", rebuilt.c_str());
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=paths sex={} "
+            "behavior-path='{}' project-name='{}' candidates={}", actor_id, request, sex, behavior_path,
+            source_project_name, try_count);
+
+        static const REL::Relocation<LoadGraph> load_project{ REL::ID(63585) };
+        std::optional<ScratchShell> scratch;
+        for (std::size_t index = 0; index < try_count; ++index)
+        {
+            ScratchShell& candidate = scratch.emplace(window, actor_id, request);
+            const bool loaded = load_project(&candidate.shell(), tries[index].second.c_str(), false);
+            RE::hkbCharacter const& candidate_character = candidate.character();
+            RE::hkbBehaviorGraph const* const candidate_graph = candidate_character.behaviorGraph.get();
+            const bool matching = loaded && candidate_character.projectData.get() == project &&
+                candidate.shell().projectDBData == source.projectDBData && candidate_graph && candidate_graph->data.get() == &data &&
+                candidate_graph->rootGenerator == source_graph->rootGenerator &&
+                binding_set(candidate_character) == bindings;
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=load-try {}/{} "
+                "source={} path='{}' outcome={}", actor_id, request, index + 1, try_count,
+                tries[index].first, tries[index].second, matching ? "matched" : loaded ? "project-mismatch" : "rejected");
+            if (matching) break;
+            scratch.reset();
+        }
+        if (!scratch) return fallback("project-load-unavailable", source_project_name);
+
+        RE::hkbCharacter& character = scratch->character();
+        if (!scratch->isolated() || !character.eventQueue || !character.worldFromModel ||
+            character.eventQueue.get() == original.eventQueue.get() || character.worldFromModel == original.worldFromModel ||
+            character.poseLocal || !character.setup || character.setup->animationSkeleton.get() != skeleton ||
+            character.setup->data.get() != setup->data.get())
+            return fallback("private-character-unavailable");
+        RE::hkbBehaviorGraph* const graph = character.behaviorGraph.get();
+        if (graph == source_graph || graph != scratch->shell().behaviorGraph || !graph->rootGenerator ||
+            graph->isActive || graph->activeNodes || graph->activeNodeTemplateToIndexMap || graph->activeNodesChildrenIndices ||
+            graph->variableValueSet || !graph->nodeTemplateToCloneMap || !graph->nodeCloneToTemplateMap ||
+            graph->nodeTemplateToCloneMap == source_graph->nodeTemplateToCloneMap ||
+            graph->nodeCloneToTemplateMap == source_graph->nodeCloneToTemplateMap)
+            return fallback("loaded-runtime-not-private");
+        const std::int32_t event_id = equip_event(*graph);
+        if (event_id < 0) return fallback("weapequip-unavailable");
+        if (const auto rejection = preflight_authored(window, *graph->rootGenerator))
+        {
+            const std::uintptr_t module_base = REL::Module::get().base();
+            const std::uintptr_t relative = rejection->clone >= module_base ? rejection->clone - module_base : 0;
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=authored-check status=rejected "
+                "node='{}' node-id={} clone-address={:#x} clone-rva={:#x} reason={}",
+                actor_id, request, name_of(rejection->node->name), rejection->node->id, rejection->clone, relative, rejection->reason);
+            return fallback("unsupported-authored-node", rejection->reason);
+        }
+
+        window.capture.character = &character;
+        window.capture.root = graph;
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=setup source-sneak={} "
+            "source-graph={} private-graph={} shared-authored-root={} private-character={} private-event-queue={} "
+            "project={} bindings={} authored-nodes={} initial-right={} target-right={} activate-route={}",
+            actor_id, request, source_sneak, static_cast<void const*>(source_graph), static_cast<void const*>(graph),
+            graph->rootGenerator.get() == source_graph->rootGenerator.get(), static_cast<void const*>(&character),
+            static_cast<void const*>(character.eventQueue.get()), static_cast<void const*>(project), static_cast<void const*>(bindings),
+            window.authored.size(),
+            previous_weapon_type, weapon_type, route);
+
+        static const REL::Relocation<ActivateCharacter> activate{ REL::ID(58453) };
+        activate(&character);
+        if (!window.capture.failure.empty()) return fallback(window.capture.failure, "setup");
+        const std::span initial_nodes = active_nodes(*graph);
+        if (!graph->isActive || initial_nodes.empty() || !character.poseLocal || character.poseLocal == original.poseLocal ||
+            window.active_rebuilds == 0)
+            return fallback("private-activation-incomplete");
+        std::array<ActiveIdentity, Parent_Chain_Active_Node_Limit> initial_active;
+        const std::span<ActiveIdentity const> before{ initial_active.data(), initial_nodes.size() };
+        std::ranges::transform(initial_nodes, initial_active.begin(), [](RE::hkbNodeInfo const& node)
+        { return ActiveIdentity{ node.nodeTemplate, node.behavior }; });
+
+        const auto readback = [&window](InputSlot input)
+        {
+            const std::int32_t index = window.inputs[input].index;
+            return index < 0 ? -1 : window.private_words[static_cast<std::size_t>(index)].i;
+        };
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=setup-ready "
+            "active={} sneak={} locomotion={} right-type={} right-equipped={}",
+            actor_id, request, before.size(), readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped));
+        // Record the domain words before dispatch and after the full drive.
+        const auto log_domain = [&](std::string_view tag)
+        {
+            std::string row;
+            for (std::string_view const name : animation::behavior_graph::Domain_Sync_Variable_Names)
+            {
+                const std::int32_t index = name_index(data.stringData->variableNames, name);
+                if (!row.empty()) row += ' ';
+                row += name;
+                row += '=';
+                if (index < 0 || static_cast<std::size_t>(index) >= window.private_words.size()) row += "missing";
+                else row += std::to_string(window.private_words[static_cast<std::size_t>(index)].i);
+            }
+            // v164: 0_master_v3 dump line 9234 gates the WeapEquip transition into state 10
+            // on EXPR[IsNPC == 0]. IsNPC has only a type=0 (variable -> member) binding in the
+            // dump and no in-graph writer, so its value comes from whatever created the
+            // character. The private character is built by 63555, so this row says whether
+            // the new shell got the player flag at all.
+            for (std::string_view const name : { std::string_view{ "IsNPC" }, std::string_view{ "IsPlayer" },
+                std::string_view{ "iIsPlayer" } })
+            {
+                const std::int32_t index = name_index(data.stringData->variableNames, name);
+                row += ' ';
+                row += name;
+                row += '=';
+                if (index < 0 || static_cast<std::size_t>(index) >= window.private_words.size()) row += "missing";
+                else row += std::to_string(window.private_words[static_cast<std::size_t>(index)].i);
+            }
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=domain tag={} values='{}'",
+                actor_id, request, tag, row);
+        };
+        log_domain("setup-ready");
+        // The archived world draw selects the mace with type 4 and equipped 0.
+        // The draw handler writes equipped 4 about 484 ms later. See
+        // docs/diagnostics/panel-equip-projection-20261204/README.md#world.
+        window.inputs[Right_Type].value = weapon_type;
+        window.inputs[Right_Equipped].value = weapon_type;
+        // The v163 trial writes 0 here and reads 1 at the end of the drive.
+        window.inputs[In_Move_Template].value = 0;
+        write_inputs(window);
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=dispatch event=WeapEquip id={} "
+            "sneak={} locomotion={} right-type={} right-equipped={} left-type={} left-equipped={} magic={} left-ready={} right-ready={} in-mt={}",
+            actor_id, request, event_id, readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped),
+            readback(Left_Type), readback(Left_Equipped), readback(Magic), readback(Left_Magic), readback(Right_Magic),
+            readback(In_Move_Template));
+
+        RE::hkbEvent event{};
+        event.id = static_cast<RE::hkbEventBase::SystemEventIDs>(event_id);
+        static const REL::Relocation<DispatchEvent> dispatch{ REL::ID(58377) };
+        static const REL::Relocation<FramePipeline> pipeline{ REL::ID(63602) };
+        static const REL::Relocation<EngineUpdateWrapper> engine_update{ REL::ID(63587) };
+        static const REL::Relocation<SamplingBranch> sample{ REL::ID(63581) };
+        const auto drive_step = [&](float timestep)
+        {
+            // Use the engine per-frame entry after dispatch. v158 first
+            // recorded an active-set change during this update. Dispatch can
+            // already rebuild the active set and activate clips at step 0.
+            pipeline(&scratch->shell(), &scratch->shell());
+            graph->updateActiveNodes = true;
+            alignas(8) std::array<std::byte, 0x30> record{};
+            std::memcpy(record.data(), &timestep, sizeof(timestep));
+            record[0x2B] = std::byte{ 1 };
+            record[0x2C] = std::byte{ 1 };
+            record[0x2E] = std::byte{ 1 };
+            engine_update(&scratch->shell(), record.data(), 0);
+            scratch->shell().numAnimBones = static_cast<std::uint16_t>(character.numPoseLocal);
+            sample(&scratch->shell(), static_cast<std::uint16_t>(scratch->shell().numAnimBones));
+        };
+        UniqueBase base;
+        std::size_t checked = 0;
+        const auto collect = [&](std::string_view phase, unsigned step)
+        {
+            const std::span clips{ window.clips.data() + checked, window.clip_count - checked };
+            checked = window.clip_count;
+            return collect_standing_clips(*graph, clips, before, base, actor_id, request, phase, step);
+        };
+        // Sample the reference target around dispatch. Native variable binding
+        // resolves through the owner and reads the character's root value set.
+        sample_child_values(*graph, "before-dispatch");
+        window.armed = true;
+        dispatch(graph, scratch->context(), &event);
+        sample_child_values(*graph, "after-dispatch");
+        if (!window.capture.failure.empty()) return fallback(window.capture.failure, "dispatch");
+        if (!collect("dispatch", 0)) return fallback("active-topology-unavailable", "dispatch");
+        source_control.checkpoint("after-dispatch");
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=step step=0 active={} captured={}",
+            actor_id, request, active_nodes(*graph).size(), window.clip_count);
+
+        for (unsigned step = 1; step <= Update_Steps; ++step)
+        {
+            write_inputs(window);
+            drive_step(Time_Step);
+            if (!window.capture.failure.empty()) return fallback(window.capture.failure, "update");
+            // Check whether the reference remains active after the first update.
+            if (step == 1)
+                sample_child_values(*graph, "after-update-1");
+            if (!collect("update", step)) return fallback("active-topology-unavailable", "update");
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=step step={} active={} captured={}",
+                actor_id, request, step, active_nodes(*graph).size(), window.clip_count);
+        }
+        source_control.checkpoint("before-cleanup");
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=drive-done steps={} captured={} armed={} "
+            "capture-calls={} single-play={} active={}", actor_id, request, Update_Steps, window.clip_count, window.armed,
+            window.capture_calls, window.single_play_calls, active_nodes(*graph).size());
+        log_domain("drive-done");
+        if (base.ambiguous()) return fallback("ambiguous-base");
+        if (base.name().empty()) return fallback("no-standing-equip-activation");
+        // v160: the confirm step that re-collected clips after all three updates required the
+        // captured clip to still be listable at the end of the drive. v159 showed why that
+        // cannot hold: the equip clip activates during dispatch (new-active=true,
+        // standing-state=0, base=1HM_Equip.hkx) and the graph has already returned to the
+        // idle set by step 1 (active 112 -> 97), so the clip is gone and confirm rejected a
+        // correct result. The dispatch-time capture plus UniqueBase's single-name rule are
+        // the evidence; no post-drive re-collection is needed.
+        std::string resolved(base.name());
+        scratch.reset();
+        if (!source_control.finish()) return fallback("source-control-mismatch");
+        return resolved;
+    }
+}
+PLUGIN_NAMESPACE_END

@@ -50,14 +50,23 @@
       "cacheVariables": {
         "CMAKE_CXX_FLAGS": "/EHsc /MP /W4 /WX"
       },
-      "generator": "Visual Studio 17 2022",
+      "generator": "Visual Studio 18 2026",
       "inherits": [
         "cmake-dev",
         "vcpkg",
         "windows"
       ],
+      "name": "Release"
+    }
+  ],
+  "buildPresets": [
+    {
+      "configuration": "Release",
+      "configurePreset": "Release",
       "name": "Release",
-      "toolset": "v143,version=14.44.35207"
+      "targets": [
+        "CharacterPanel"
+      ]
     }
   ],
   "version": 3
