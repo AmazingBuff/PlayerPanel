@@ -18,8 +18,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstring>
 #include <limits>
+#include <string>
 
 PLUGIN_NAMESPACE_BEGIN
 namespace oar::clip_activate
@@ -76,6 +78,38 @@ namespace oar::clip_activate
         thread_local ProjectionCapture* s_projection = nullptr;
         std::vector<Activation> s_pending;
         std::size_t s_dropped = 0;
+        // v191: a caller-selected graph gets its own ring. The process-wide s_pending is drained
+        // by unrelated readers and evicts entries past Activation_Cap; the 2026-12-06 v190 run
+        // counted foreign-activations=1589 against that cap, proving the watched graph's own
+        // entries were being pushed out before the frame that would have read them.
+        constexpr std::size_t Watched_Cap = 512;
+        // v196: one flag instead of an identity set. See arm_recording() for why the identity
+        // schemes were abandoned.
+        std::atomic<bool> s_recording{ false };
+        std::vector<Activation> s_watched;
+        std::size_t s_watched_dropped = 0;
+
+        // v192: how the owning graph was resolved, and what missed the watch. The v191 run proved
+        // the filter works (foreign-activations=0) but captured almost nothing, which is what a
+        // wrong identity looks like: everything is "foreign" because nothing matches.
+        enum class Graph_Source : std::uint8_t
+        {
+            kUnresolved,      // neither field named a graph
+            kContextField,    // hkbContext::behavior (+0x08) - what the old code used alone
+            kCharacterField   // hkbCharacter::behaviorGraph (+0x58) - the fallback
+        };
+        struct MissedSample
+        {
+            std::uint32_t index;
+            std::string name;
+            RE::hkbBehaviorGraph* graph;
+        };
+        constexpr std::size_t Missed_Samples = 16;
+        std::atomic<std::uint32_t> s_seen{ 0 };
+        std::uint32_t s_without_fallback = 0;
+        std::uint32_t s_via_character = 0;
+        std::uint32_t s_unresolved = 0;
+        std::vector<MissedSample> s_missed_names;
         bool s_installed = false;
 
         bool readable(void const* object, std::size_t size)
@@ -177,12 +211,57 @@ namespace oar::clip_activate
         void record(RE::hkbClipGenerator* clip, RE::hkbContext const& context)
         {
             if (!clip) return;
+
+            // v192: resolve the owning graph through the fallback chain, and count which link
+            // answered. The v190/v191 runs watched for the world graph and captured nothing
+            // except one unequip clip, while every CONTEXT TABLE sample printed ctx-behavior=0x0:
+            // hkbContext::behavior is null on this path, so every world-side activation was
+            // compared null != world_graph and dropped by the per-graph filter. The character's
+            // own behaviorGraph (hkbCharacter +0x58) is the same table 0xAE5080 reads, so it is
+            // the correct authority when the context field is empty.
+            const RE::hkbBehaviorGraph* behavior = context.behavior;
+            const RE::hkbCharacter* const character = context.character;
+            if (!behavior && character) behavior = character->behaviorGraph.get();
+            Graph_Source const source = context.behavior ? Graph_Source::kContextField :
+                behavior ? Graph_Source::kCharacterField : Graph_Source::kUnresolved;
+
+            (void)s_seen.fetch_add(1, std::memory_order_relaxed);
+            if (source == Graph_Source::kContextField) ++s_without_fallback;
+            else if (source == Graph_Source::kCharacterField) ++s_via_character;
+            else ++s_unresolved;
+
+            const std::string name = clip_name(*clip);
+
+            // v196: arm_recording() decides whether anything is copied, and when it is, everything
+            // is. Three pointer-identity schemes failed in a row because the identity is only
+            // revealed together with the event: a filter armed before the activation cannot know
+            // the address the activation will report. The window is short and the volume is low
+            // (v195 measured 26 Activate calls across six seconds against a 512-entry cap), so the
+            // reader gets the full list and picks by clip name.
+            if (!s_recording.load(std::memory_order_acquire))
+            {
+                // Still keep the shared ring current: latest_for() and the ordinary preview depend
+                // on it regardless of any probe window.
+                if (s_pending.size() == Activation_Cap)
+                {
+                    s_pending.erase(s_pending.begin());
+                    ++s_dropped;
+                }
+                s_pending.push_back({ clip, const_cast<RE::hkbBehaviorGraph*>(behavior), name });
+                return;
+            }
+            if (s_watched.size() == Watched_Cap)
+            {
+                s_watched.erase(s_watched.begin());
+                ++s_watched_dropped;
+            }
+            s_watched.push_back({ clip, const_cast<RE::hkbBehaviorGraph*>(behavior), name });
             if (s_pending.size() == Activation_Cap)
             {
                 s_pending.erase(s_pending.begin());
                 ++s_dropped;
             }
-            s_pending.push_back({ clip, context_graph(&context), clip_name(*clip) });
+            s_pending.push_back({ clip, const_cast<RE::hkbBehaviorGraph*>(behavior), std::move(name) });
         }
 
         void activate_thunk(RE::hkbClipGenerator* clip, RE::hkbContext const& context)
@@ -340,6 +419,64 @@ namespace oar::clip_activate
         s_native_activate = nullptr;
         s_pending.clear();
         s_dropped = 0;
+        s_recording.store(false, std::memory_order_release);
+        s_watched.clear();
+        s_watched_dropped = 0;
+    }
+
+    void arm_recording()
+    {
+        // A window just opened: start with an empty ring so its rows belong to this window alone.
+        s_watched.clear();
+        s_watched_dropped = 0;
+        reset_watch_diagnostics();
+        s_recording.store(true, std::memory_order_release);
+    }
+
+    void disarm_recording()
+    {
+        s_recording.store(false, std::memory_order_release);
+    }
+
+    bool recording_armed()
+    {
+        return s_recording.load(std::memory_order_acquire);
+    }
+
+
+    std::vector<Activation> drain_watched()
+    {
+        return s_watched;
+    }
+
+    std::size_t watched_dropped() { return s_watched_dropped; }
+
+    WatchDiagnostics watch_diagnostics()
+    {
+        WatchDiagnostics out;
+        out.seen = s_seen.load(std::memory_order_relaxed);
+        out.without_fallback = s_without_fallback;
+        out.via_character = s_via_character;
+        out.unresolved = s_unresolved;
+        out.missed_count = s_missed_names.size();
+        for (std::size_t i = 0; i < s_missed_names.size() && i < out.missed.size(); ++i)
+        {
+            out.missed[i].index = s_missed_names[i].index;
+            out.missed[i].graph = s_missed_names[i].graph;
+            std::size_t const copied = std::min(s_missed_names[i].name.size(), sizeof(out.missed[i].name) - 1);
+            std::memcpy(out.missed[i].name, s_missed_names[i].name.data(), copied);
+            out.missed[i].name[copied] = '\0';
+        }
+        return out;
+    }
+
+    void reset_watch_diagnostics()
+    {
+        s_seen.store(0, std::memory_order_relaxed);
+        s_without_fallback = 0;
+        s_via_character = 0;
+        s_unresolved = 0;
+        s_missed_names.clear();
     }
 
     bool installed() { return s_installed; }

@@ -9,6 +9,12 @@
 ## 当前结论
 
 > **2026-12-04 增补（面板装备投影 / 独立候选图选名线）**：G1–G6 的判词是历史快照，不改写。本轮 v154–v175 的调查结论见文末[独立候选图选名线收官](#projection-line-conclusion-20261204)：**真实装备流程不经 58377 事件驱动，投影的 `dispatch(WeapEquip)` 走了一条世界侧不走的入口；应复刻「引擎写变量 → 状态机按条件转移」，而非在事件路径上补条件。**
+>
+> **2026-12-05 增补（v176 离线分类，见[诊断](diagnostics/v176-var-role-classification-20261205/README.md)）**：上一行建议的「按 `RoleFlags.FLAG_OUTPUT` 分类」**已执行并证伪**——`0_Master.hkx` 全部 389 个变量 `role.flags` 均为 `FLAG_NONE`（`weapequip` 19 / `1HM_Behavior` 151 同），该文件根本不用这个标志。可用判据改为**绑定方向**（`isActive`/`currentStateId`=图内写，`enable`/`selectedGeneratorIndex`/`startStateId`=图内读，无绑定=引擎外部量），据此 `bIsInMT`/`currentDefaultState` 仍不可写（理由从标志换成绑定源），而 `IsAttackReady`/`bAttached` 在主图**没有任何绑定**。附带修正：`Default_State`（9-state）`startStateId=0` 即 `MT_Behavior_State`，而进入 `Weap_Equip_State` 的 `WeapEquip` 转移只能从 `Weap_Readied_State`（id 1，且 `IsNPC==0`）或 `Weap_Unequip_State` 出发——这解释了 v174 的「内层 97→111、外层恒 0」。**下一轮应先读外层 `currentStateID` 核对起始子态，再谈补变量。**
+>
+> **2026-12-06 增补（v188 世界侧基线，见[诊断](diagnostics/v188-world-equip-probe-20261206/README.md)）**：v170–v187 的全部探针都挂在 `AnimationController::request` 上，而 `SceneGraph::update_monitor` 在面板关闭时直接 `return`（[scene_graph.cpp:345](../../src/character/scene_graph.cpp) 同文件 L340–350）——**所以这一整线测的都是面板展示层，世界角色（面板关）的行为从未被观测**。2026-12-06 00:20:17 那次记录（`ANIMATION PANEL ... original='Animations\mac_equip.hkx'`）发生在 `Panel menu opening=true` 之后，是展示层接管，不能用作「世界侧选了 Mac_Equip」的证据；同理 v187 的 `WORLD SELECTOR` 行也只是面板打开时刻的快照。已部署 **v188**（`5fea72f6…158a7928`，`WorldEquipProbe=true`）：post-UI 帧钩子里按右手武器 `(WEAPON_TYPE, FormID)` 变化开一个 2500 ms 有界窗口，记录世界图自己的 `channel=words`（`iRightHandType` 等）、`channel=clips`（该图自己的 clip 激活序）、`channel=settle`（活跃集里每个 MSM 的 `var`/`selected`/`picked`）。**在它跑出结果之前，「世界侧如何选中 Mac_Equip」没有事实基础，不应再据此推论投影的缺陷。**
+>
+> **2026-12-06 收口（v188–v197，世界侧行为定稿 → [docs/world-equip-behavior.md](../world-equip-behavior.md)）**：上面那轮的十次实测已完成，世界侧装备行为现在是确定的，不再有待测项。**四条硬结论**：(1) `Mac_Equip` 的激活与 `currentDefaultState` 0→10 **同帧**（t=714 ms），不是「变量就位后 selector 再选」；(2) `iRightHandEquipped` 到 t=1221 ms 才变 4，**比激活晚 507 ms，不是激活条件**；(3) `iRightHandType=4` 在 t=0 就已就位，比转段早 714 ms——它是转段输入条件之一，但单独不会触发转段；(4) 同一个 clip 会以**多个图身份**激活（`Mac_Equip` 两次、`graph=0x…02070` 与 `0x…4B470`），所以按图身份过滤的方案全都抓不到它。**另有两处纠正**：selector 链实际是 `Weap_Equip_MSG[selected=4] → MacEquipMSG[selected=0] → Mac_Equip`（推翻「`WeapRightReplace_ForceEquipMSG` 才是 mace 选择器」的旧判断），而 `selected` 必须按**字节**读（binding `member-offset=0x59`，按 int32 读 `+0x58` 只会得到两字节拼接的垃圾值）；`hkbNodeInfo::behavior`(+0x60) 与 `hkbContext::behavior`(+0x08) 经实测**是同一个地址**，抓不到是采样时序（激活先于发现它的帧），不是字段异源。**clip 通道的教训**：不要按图身份过滤——窗口内 `Activate` 总量仅 26–39 次，环容量 512 绰绰有余，v190 的 `foreign-activations=1589` 是每帧重数同一环的假象，四个过滤版本全部失败于此。**投影线待解的唯一问题**：投影 dispatch 能把 `currentDefaultState` 写成 10（`active=111`），但状态机没有真的停在 `Weap_Equip_State`，下一次 `Update` 回滚到 0、`active` 掉回 97；验证方法是读 `hkbStateMachine` 的 `currentStateID`(+0x80) 与内部索引(+0x102)。
 
 | 关卡 | 当前结果 | 证据边界 |
 | --- | --- | --- |
@@ -5625,9 +5631,16 @@ key 至少为完整 clip 名 + clip-node 指针 + binding-index，并以 actor/r
 
 ### 开放项与下一步
 
-1. **离线分类**：把世界侧那 8 个变化变量按 `hkbVariableInfo::RoleFlags.FLAG_OUTPUT` 分成输入型/输出型。`bIsInMT`（`MT_Behavior_State::isActive` 的 kGet 输出，v163 写 0 被覆盖回 1）与 `currentDefaultState` 是输出型，写它们无效；只有输入型可写。零运行风险，应最先做。
-2. **改造投影驱动**：去掉（或保留但不依赖）`dispatch(WeapEquip)`，按世界时序写入输入型域变量，让状态机条件转移自行发生；输出型变量只作判据，不写。
-3. 长期项不变：K5-5 / K2-C1 / A17 / 装载 teardown NO-GO / 1stP 超集 / `currentDefaultState=11` 瞬态 / Unequip 的 OAR 替换缺失 / CommonLibSSE v17 升级（须重核 1.6.1170 布局）。
+1. ~~**离线分类（`FLAG_OUTPUT`）**~~ —— **已执行并证伪（2026-12-05，[v176](diagnostics/v176-var-role-classification-20261205/README.md)）**：`0_Master.hkx` 全部 389 个变量的 `role.flags` 都是 `FLAG_NONE`（`weapequip` 19 / `1HM_Behavior` 151 同），该文件根本不用 `FLAG_OUTPUT`，按它分类只能全判输入型、等于不分类。替代判据是**绑定方向**：`isActive`/`currentStateId` = 图内写（外部写会被回填），`enable`/`selectedGeneratorIndex`/`startStateId` = 图内读（可写）；`IsAttackReady`/`bAttached` 在主图**没有任何绑定**（后者由 `hkbEvaluateExpressionModifier` 图内写）。因此 v175 的「写输入型域变量」方案要按新判据重排：可写的只剩 `iRightHandType`/`iRightHandEquipped`/`bVoiceReady`/`IsEquipping` 这类被节点读取的量。
+2. **改造投影驱动**：去掉（或保留但不依赖）`dispatch(WeapEquip)`，按世界时序写入上项「图内读」的量，让状态机条件转移自行发生；`bIsInMT`/`currentDefaultState` 只作判据不写（依据从 `FLAG_OUTPUT` 改成绑定方向）。
+3. **进入装备态必须从 `Weap_Readied_State`（或 `Weap_Unequip_State`）出发（静态待验）**：`Default_State`（9 states）下 `toState=10`（`Weap_Equip_State`）的转移共四条，全部 `fromNested=0 toNested=0`：
+   - `9234` ← `Weap_Readied_State`，`eventId=2(WeapEquip)`，`cond=EXPR[IsNPC == 0]`
+   - `8946` ← `Weap_Unequip_State`，`eventId=2(WeapEquip)`，`cond=null`
+   - `8836` ← `MT_Behavior_State`，`eventId=2(WeapEquip)`，但 `MT_Behavior_State` 的 state 10 是 `MT_Shield_State`，**不是外层 state 10**
+   - `8855` ← `MT_Behavior_State/MT_Torch_State`，`eventId=21(ShdEquip)`，同样不是外层
+
+   所以 `WeapEquip` 要推进到 `Weap_Equip_State`，当前外层状态必须是 `Weap_Readied_State`（且 `IsNPC==0`）或 `Weap_Unequip_State`。若投影停在 `Default_State` 的其他子态（含它的初始态 `MT_Behavior_State`），事件只会在内层转移，外层不动——这与 v174 观测到的「97→111 转移发生了、`currentDefaultState` 恒 0」一致。应作为下一轮首要核对项（v174 日志已有 `IsNPC=0`/`IsPlayer=1` 行，可直接比对投影起始态）。
+4. 长期项不变：K5-5 / K2-C1 / A17 / 装载 teardown NO-GO / 1stP 超集 / `currentDefaultState=11` 瞬态 / Unequip 的 OAR 替换缺失 / CommonLibSSE v17 升级（须重核 1.6.1170 布局）。
 
 ### 当前安装位
 

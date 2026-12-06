@@ -1331,10 +1331,44 @@ namespace animation::behavior_graph::panel_clip_projection
         // the source graph's value array, while the projection writes its own private one. Sample
         // the child's table on both sides of the dispatch so one run can settle whether it already
         // holds the target weapon type or still sees the pre-write value.
-        sample_child_values(*graph, "before-dispatch");
+        // v177: that sample ran before the child was activated (no value set at all), so it could
+        // not answer. Read all three candidate tables by pointer identity instead: private,
+        // child, source. Pointer equality settles "which array does the selector read" without
+        // depending on when the reference target gets activated. The inputs were already written
+        // just above for the dispatch log, so this only reads.
+        sample_input_tables(*graph, *source_graph, "before-dispatch");
         window.armed = true;
         dispatch(graph, scratch->context(), &event);
-        sample_child_values(*graph, "after-dispatch");
+        sample_input_tables(*graph, *source_graph, "after-dispatch");
+        // v179: the clone-gate census. Every clone/instance/sync consumer tests cloneState for
+        // kClone first, so one distribution line says whether the equip reference is special or
+        // the whole private graph simply never clones.
+        census_clone_gate(*graph, *source_graph, "after-dispatch");
+        // v181: every reference generator's child is listed with its value-table state, so
+        // WeapEquipBFR (child has no table) sits beside MT_BehaviorBFR (child's nodes clone)
+        // in the same run. That comparison separates "loader never recursed" from "this file
+        // is special".
+        log_reference_children(*graph, "private-after-dispatch");
+        // v182: the same listing for the engine's own graph. The private child having no
+        // word array only matters if the source child has one; if both are empty, the
+        // selector must be reading through a different path than its own variableValueSet.
+        log_reference_children(*source_graph, "source-after-dispatch");
+        // v183: the binding reads nodeInfo->nodeClone as a graph (0xAE5080). This prints that
+        // chain for the selector whose member decides the equip branch, in both graphs.
+        // v184: the selector that actually sits in the active set is Weap_Equip_MSG (n=13,
+        // var[12]=iRightHandType); its index 4 is another manual selector, MacEquipMSG, and
+        // that one holds Mac_Equip. WeapRightReplace_ForceEquipMSG is a different n=13
+        // selector with index 4 = Mac_Equip directly, but it is not what runs here.
+        log_selector_addressing(*graph, *source_graph, "Weap_Equip_MSG", "after-dispatch");
+        log_selector_addressing(*graph, *source_graph, "MacEquipMSG", "after-dispatch");
+        // v185: the binding reads context->character->behaviorGraph (0xAE5080 prologue), so
+        // print that object beside the two graphs. This is the table the selector actually
+        // sees, independent of the node's own graph or the BFR child.
+        log_context_table(scratch->context(), *graph, *source_graph, "after-dispatch");
+        // v186: the table and value are already confirmed correct, so the last link is the
+        // bindable itself: is a kGet binding for the selector index actually attached?
+        log_selector_binding(*graph, "Weap_Equip_MSG", "after-dispatch");
+        log_selector_binding(*graph, "MacEquipMSG", "after-dispatch");
         if (!window.capture.failure.empty()) return fallback(window.capture.failure, "dispatch");
         if (!collect("dispatch", 0)) return fallback("active-topology-unavailable", "dispatch");
         source_control.checkpoint("after-dispatch");
@@ -1344,13 +1378,22 @@ namespace animation::behavior_graph::panel_clip_projection
         for (unsigned step = 1; step <= Update_Steps; ++step)
         {
             write_inputs(window);
+            log_context_table(scratch->context(), *graph, *source_graph, "before-update");
             drive_step(Time_Step);
             if (!window.capture.failure.empty()) return fallback(window.capture.failure, "update");
             // v172: sample after the first update, when the reference target has been activated and
             // its value array exists. Sampling before the dispatch found no reference node at all
             // (active=97), so that instant cannot answer what the child reads.
+            // v177: drive-done reports the same three tables, so a run whose child only became
+            // readable at the last step still yields the pointer comparison.
             if (step == 1)
                 sample_child_values(*graph, "after-update-1");
+            sample_input_tables(*graph, *source_graph, step == Update_Steps ? "drive-done" : "after-update");
+            // v179: re-census after the update so the line shows whether the activation walk
+            // changed any entry's cloneState (kDefault -> kClone would mean the engine clones on
+            // demand and the earlier reading was simply too early).
+            if (step == 1 || step == Update_Steps)
+                census_clone_gate(*graph, *source_graph, step == Update_Steps ? "drive-done" : "after-update-1");
             if (!collect("update", step)) return fallback("active-topology-unavailable", "update");
             logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=step step={} active={} captured={}",
                 actor_id, request, step, active_nodes(*graph).size(), window.clip_count);

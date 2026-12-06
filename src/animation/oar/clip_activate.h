@@ -15,7 +15,10 @@
 
 #include "animation/oar/selector_walk_policy.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -76,6 +79,50 @@ namespace oar::clip_activate
 
     // Activations recorded since the last drain, oldest first. The ring drops the oldest
     // entries beyond the cap; dropped() counts them so a truncated window is visible.
+    //
+    // v196: arm_recording() turns the detour's copy on and the shared ring is what a window reads.
+    //
+    // The history is worth keeping because three filtering schemes failed for the same reason: a
+    // pointer identity decided before the events arrive cannot match an identity the engine only
+    // reveals with the event. v190 used the shared ring and mis-counted it (1589 "foreign" rows
+    // was the same 256 entries re-read every frame). v191 filtered on context.behavior and
+    // matched nothing because the field names a subgraph. v193 widened to a set from the active
+    // list; v195 proved nodeInfo.behavior and context.behavior are the same address, but the
+    // activation lands before the frame that would have armed it. So: stop filtering. A six
+    // second window sees ~26 Activate calls, well under the cap, and the reader picks by name.
+    void arm_recording();
+    void disarm_recording();
+    [[nodiscard]] bool recording_armed();
+
+    [[nodiscard]] std::vector<Activation> drain_watched();
+    [[nodiscard]] std::size_t watched_dropped();
+
+    // v192: why the watched ring may be empty even though activations happened.
+    //
+    // The 2026-12-06 runs recorded total_activations in the thousands while the watched ring
+    // held one entry, and every CONTEXT TABLE sample printed ctx-behavior=0x0. That is the
+    // signature of a null identity: hkbContext::behavior (+0x08) is empty on the activate path,
+    // so the old filter compared null against the watched graph and dropped everything. The
+    // counter now separates "context field was set" from "had to fall back to the character",
+    // and the missed samples name up to 16 clips that resolved to some other graph.
+    struct WatchDiagnostics
+    {
+        std::uint32_t seen{ 0 };              // record() calls since the last reset
+        std::uint32_t without_fallback{ 0 };  // context.behavior was non-null
+        std::uint32_t via_character{ 0 };     // resolved through hkbCharacter +0x58
+        std::uint32_t unresolved{ 0 };        // neither field named a graph
+        struct Missed
+        {
+            std::uint32_t index;
+            char name[96];
+            void const* graph;
+        };
+        std::array<Missed, 16> missed{};
+        std::size_t missed_count{ 0 };
+    };
+    [[nodiscard]] WatchDiagnostics watch_diagnostics();
+    void reset_watch_diagnostics();
+
     [[nodiscard]] std::vector<Activation> drain();
     [[nodiscard]] std::size_t dropped();
 

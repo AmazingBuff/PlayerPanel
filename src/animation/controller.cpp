@@ -6,6 +6,7 @@
 
 #include "animation/behavior_graph/independent_graph.h"
 #include "animation/behavior_graph/ownership_probe.h"
+#include "animation/behavior_graph/child_sync_probe.h"
 #include "animation/behavior_graph/panel_clip_projection.h"
 #include "animation/clip.h"
 #include "animation/diagnostic_trace.h"
@@ -46,6 +47,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <unordered_map>
 
@@ -961,6 +963,16 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
             state.actor_id, state.generation, observation.reason, observation.hands[0], observation.hands[1],
             source.IsWeaponDrawn(), build_ms, report,
             equipment_armor_dump(source));
+        // v187: which selector the running world graph drives for this equip. The projection's
+        // active set never contains WeapRightReplace_ForceEquipMSG (var[12] -> Mac_Equip) and
+        // MacEquipMSG is bound to iLeftHandType, so the world side is the only place that can
+        // name the real path.
+        if (state.graph->behaviorGraph)
+        {
+            char actor_tag[16]{};
+            std::snprintf(actor_tag, sizeof(actor_tag), "%08x", state.actor_id);
+            behavior_graph::log_world_selectors(*state.graph->behaviorGraph, actor_tag);
+        }
     }
     const bool equipment_request = observation.reason == "equipment";
     if (torch_only_change && detailed_animation_trace())

@@ -51,6 +51,11 @@ namespace animation
     // for the watched words at every sync. Answers whether the parent->child copy reaches
     // weapequip before the equip selector evaluates. Read-only.
     [[nodiscard]] bool source_child_sync_probe();
+    // v179: after the private graph activates, report every activeNodes entry whose
+    // cloneState is not kClone, and optionally rewrite one entry's cloneState so the next
+    // activation attempt can prove whether that byte is the whole clone gate. Read-only when
+    // the rewrite is disabled; the rewrite path restores the original byte on scope exit.
+    [[nodiscard]] bool candidate_clone_gate_probe();
     // C-VC1: one-shot read-only dump of the candidate's variable table, aligned by name against
     // the source. Requires IndependentGraph != off; writes nothing and calls no native function.
     [[nodiscard]] bool candidate_variable_census();
@@ -156,6 +161,11 @@ namespace animation
     // is closed. Read-only; answers whether normal play ever clears mag_start on.
     // Contract: docs/diagnostics/world-phase-probe-contract-20261125/README.md
     [[nodiscard]] bool world_phase_probe();
+    // v188 (default off): the world-side equip baseline. Every probe since v170 runs only while
+    // the panel is open - SceneGraph::update_monitor returns at scene_graph.cpp:345 when closed -
+    // so what the world graph does on a normal-play equip has never been observed. This key arms
+    // one bounded window per right-hand weapon change with the panel closed. Read-only.
+    [[nodiscard]] bool source_world_equip_probe();
     [[nodiscard]] behavior_graph::ProbeLivenessMode sampling_liveness_mode();
 }
 PLUGIN_NAMESPACE_END
