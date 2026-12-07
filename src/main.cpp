@@ -17,6 +17,7 @@
 #include "animation/behavior_graph/child_sync_probe.h"
 #include "animation/behavior_graph/variable_write_probe.h"
 #include "animation/behavior_graph/source_timeline.h"
+#include "animation/behavior_graph/world_equip_probe.h"
 #include "animation/settings.h"
 
 namespace
@@ -65,6 +66,11 @@ namespace
                 else
                     logger::warn("CLIP ACTIVATE watch unavailable: {}", error);
             }
+            // v188 fix: after the clip watch. The first run reported clip-channel=absent because
+            // this install line ran before clip_activate::install() had attached its detour, even
+            // though ClipActivateWatch was on. The runtime check in sample_activations() reads
+            // installed() fresh, so collection was never affected - only the startup claim was.
+            PLUGIN_NAMESPACE::animation::behavior_graph::install_world_equip_probe();
             PLUGIN_NAMESPACE::dac::install();
             (void)PLUGIN_NAMESPACE::ShaderManager::instance().compile();
             PLUGIN_NAMESPACE::Renderer::install();

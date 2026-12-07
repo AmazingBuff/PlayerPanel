@@ -21,6 +21,7 @@ namespace
     bool g_source_node_trace = false;
     bool g_source_variable_write_probe = false;
     bool g_source_child_sync_probe = false;
+    bool g_candidate_clone_gate_probe = false;
     bool g_candidate_variable_census = false;
     bool g_candidate_input_probe = false;
     std::string g_candidate_input_variable = "IsEquipping";
@@ -48,6 +49,7 @@ bool g_g6_ledger = false;
 bool g_domain_sync = false;
 bool g_domain_dispatch = false;
 bool g_world_phase_probe = false;
+bool g_source_world_equip_probe = false;
     behavior_graph::ProbeLivenessMode g_sampling_liveness_mode = behavior_graph::ProbeLivenessMode::e_off;
 }
 void load_settings()
@@ -76,6 +78,7 @@ void load_settings()
     g_source_node_trace = ini.GetBoolValue("Experiment", "SourceNodeTrace", false);
     g_source_variable_write_probe = ini.GetBoolValue("Experiment", "SourceVariableWriteProbe", false);
     g_source_child_sync_probe = ini.GetBoolValue("Experiment", "SourceChildSyncProbe", false);
+    g_candidate_clone_gate_probe = ini.GetBoolValue("Experiment", "CandidateCloneGateProbe", false);
     g_candidate_variable_census = ini.GetBoolValue("Experiment", "CandidateVariableCensus", false);
     g_candidate_input_probe = ini.GetBoolValue("Experiment", "CandidateInputProbe", false);
     char const* const input_variable = ini.GetValue("Experiment", "CandidateInputVariable", "IsEquipping");
@@ -106,6 +109,7 @@ void load_settings()
     g_domain_sync = ini.GetBoolValue("Experiment", "CandidateDomainSync", false);
     g_domain_dispatch = ini.GetBoolValue("Experiment", "CandidateDomainDispatch", false);
     g_world_phase_probe = ini.GetBoolValue("Experiment", "WorldPhaseProbe", false);
+    g_source_world_equip_probe = ini.GetBoolValue("Experiment", "WorldEquipProbe", false);
     char const* const sampling_liveness = ini.GetValue("Experiment", "SamplingLiveness", "off");
     std::optional<behavior_graph::ProbeLivenessMode> const parsed_sampling_liveness =
         behavior_graph::parse_probe_liveness(sampling_liveness ? std::string_view{ sampling_liveness } : std::string_view{});
@@ -128,6 +132,7 @@ void load_settings()
         g_source_transient_watch, g_source_node_trace, g_source_timeline_graph, g_source_pose_capture);
     logger::info("EXPERIMENT setting SourceVariableWriteProbe={}", g_source_variable_write_probe);
     logger::info("EXPERIMENT setting SourceChildSyncProbe={}", g_source_child_sync_probe);
+    logger::info("EXPERIMENT setting CandidateCloneGateProbe={}", g_candidate_clone_gate_probe);
     logger::info("EXPERIMENT setting CandidateVariableCensus={}", g_candidate_variable_census);
     logger::info("EXPERIMENT setting CandidateInputProbe={} variable='{}' value={}", g_candidate_input_probe,
         g_candidate_input_variable, g_candidate_input_value);
@@ -161,12 +166,15 @@ void load_settings()
         logger::info("EXPERIMENT setting CandidateDomainDispatch=true");
     if (g_world_phase_probe)
         logger::info("EXPERIMENT setting WorldPhaseProbe=true");
+    if (g_source_world_equip_probe)
+        logger::info("EXPERIMENT setting WorldEquipProbe=true");
 }
 UnarmedIdle unarmed_idle_setting() { return g_unarmed_idle; }
 bool g6_ledger_enabled() { return g_g6_ledger; }
 bool domain_sync_enabled() { return g_domain_sync; }
 bool domain_dispatch_enabled() { return g_domain_dispatch; }
 bool world_phase_probe() { return g_world_phase_probe; }
+bool source_world_equip_probe() { return g_source_world_equip_probe; }
 bool detailed_animation_trace() { return g_detailed_animation_trace; }
 bool behavior_graph_probe() { return g_behavior_graph_probe; }
 bool observation_snapshot() { return g_observation_snapshot; }
@@ -197,6 +205,7 @@ bool source_transient_watch() { return g_source_transient_watch; }
 bool source_node_trace() { return g_source_node_trace; }
 bool source_variable_write_probe() { return g_source_variable_write_probe; }
 bool source_child_sync_probe() { return g_source_child_sync_probe; }
+bool candidate_clone_gate_probe() { return g_candidate_clone_gate_probe; }
 bool candidate_variable_census() { return g_candidate_variable_census; }
 bool candidate_input_probe() { return g_candidate_input_probe; }
 std::string const& candidate_input_variable() { return g_candidate_input_variable; }

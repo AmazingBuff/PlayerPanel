@@ -8,7 +8,16 @@
 
 ## 当前结论
 
+> **2026-12-04 增补（面板装备投影 / 独立候选图选名线）**：G1–G6 的判词是历史快照，不改写。本轮 v154–v175 的调查结论见文末[独立候选图选名线收官](#projection-line-conclusion-20261204)：**真实装备流程不经 58377 事件驱动，投影的 `dispatch(WeapEquip)` 走了一条世界侧不走的入口；应复刻「引擎写变量 → 状态机按条件转移」，而非在事件路径上补条件。**
+>
+> **2026-12-05 增补（v176 离线分类，见[诊断](diagnostics/v176-var-role-classification-20261205/README.md)）**：上一行建议的「按 `RoleFlags.FLAG_OUTPUT` 分类」**已执行并证伪**——`0_Master.hkx` 全部 389 个变量 `role.flags` 均为 `FLAG_NONE`（`weapequip` 19 / `1HM_Behavior` 151 同），该文件根本不用这个标志。可用判据改为**绑定方向**（`isActive`/`currentStateId`=图内写，`enable`/`selectedGeneratorIndex`/`startStateId`=图内读，无绑定=引擎外部量），据此 `bIsInMT`/`currentDefaultState` 仍不可写（理由从标志换成绑定源），而 `IsAttackReady`/`bAttached` 在主图**没有任何绑定**。附带修正：`Default_State`（9-state）`startStateId=0` 即 `MT_Behavior_State`，而进入 `Weap_Equip_State` 的 `WeapEquip` 转移只能从 `Weap_Readied_State`（id 1，且 `IsNPC==0`）或 `Weap_Unequip_State` 出发——这解释了 v174 的「内层 97→111、外层恒 0」。**下一轮应先读外层 `currentStateID` 核对起始子态，再谈补变量。**
+>
+> **2026-12-06 增补（v188 世界侧基线，见[诊断](diagnostics/v188-world-equip-probe-20261206/README.md)）**：v170–v187 的全部探针都挂在 `AnimationController::request` 上，而 `SceneGraph::update_monitor` 在面板关闭时直接 `return`（[scene_graph.cpp:345](../../src/character/scene_graph.cpp) 同文件 L340–350）——**所以这一整线测的都是面板展示层，世界角色（面板关）的行为从未被观测**。2026-12-06 00:20:17 那次记录（`ANIMATION PANEL ... original='Animations\mac_equip.hkx'`）发生在 `Panel menu opening=true` 之后，是展示层接管，不能用作「世界侧选了 Mac_Equip」的证据；同理 v187 的 `WORLD SELECTOR` 行也只是面板打开时刻的快照。已部署 **v188**（`5fea72f6…158a7928`，`WorldEquipProbe=true`）：post-UI 帧钩子里按右手武器 `(WEAPON_TYPE, FormID)` 变化开一个 2500 ms 有界窗口，记录世界图自己的 `channel=words`（`iRightHandType` 等）、`channel=clips`（该图自己的 clip 激活序）、`channel=settle`（活跃集里每个 MSM 的 `var`/`selected`/`picked`）。**在它跑出结果之前，「世界侧如何选中 Mac_Equip」没有事实基础，不应再据此推论投影的缺陷。**
+>
+> **2026-12-06 收口（v188–v197，世界侧行为定稿 → [docs/world-equip-behavior.md](../world-equip-behavior.md)）**：上面那轮的十次实测已完成，世界侧装备行为现在是确定的，不再有待测项。**四条硬结论**：(1) `Mac_Equip` 的激活与 `currentDefaultState` 0→10 **同帧**（t=714 ms），不是「变量就位后 selector 再选」；(2) `iRightHandEquipped` 到 t=1221 ms 才变 4，**比激活晚 507 ms，不是激活条件**；(3) `iRightHandType=4` 在 t=0 就已就位，比转段早 714 ms——它是转段输入条件之一，但单独不会触发转段；(4) 同一个 clip 会以**多个图身份**激活（`Mac_Equip` 两次、`graph=0x…02070` 与 `0x…4B470`），所以按图身份过滤的方案全都抓不到它。**另有两处纠正**：selector 链实际是 `Weap_Equip_MSG[selected=4] → MacEquipMSG[selected=0] → Mac_Equip`（推翻「`WeapRightReplace_ForceEquipMSG` 才是 mace 选择器」的旧判断），而 `selected` 必须按**字节**读（binding `member-offset=0x59`，按 int32 读 `+0x58` 只会得到两字节拼接的垃圾值）；`hkbNodeInfo::behavior`(+0x60) 与 `hkbContext::behavior`(+0x08) 经实测**是同一个地址**，抓不到是采样时序（激活先于发现它的帧），不是字段异源。**clip 通道的教训**：不要按图身份过滤——窗口内 `Activate` 总量仅 26–39 次，环容量 512 绰绰有余，v190 的 `foreign-activations=1589` 是每帧重数同一环的假象，四个过滤版本全部失败于此。**投影线待解的唯一问题**：投影 dispatch 能把 `currentDefaultState` 写成 10（`active=111`），但状态机没有真的停在 `Weap_Equip_State`，下一次 `Update` 回滚到 0、`active` 掉回 97；验证方法是读 `hkbStateMachine` 的 `currentStateID`(+0x80) 与内部索引(+0x102)。
+>
 > **2026-12-07 面板装备投影**。v196 在世界拔刀开始时记录到 `Mac_Equip`，此时 `iRightHandEquipped=0`。v191 的钉锤投影派发后短暂读到 `currentDefaultState=10`，首步更新后装备 BFR 脱离活动集。核对九状态机实例、选择器生效索引和过滤前 clip 的步骤见[实测与反汇编对照](diagnostics/panel-equip-projection-20261206/README.md#retest)，较早的剑片段正控见[v151–v175 归档](diagnostics/panel-equip-projection-20261204/README.md)。
+
 
 | 关卡 | 当前结果 | 证据边界 |
 | --- | --- | --- |
@@ -5597,4 +5606,48 @@ key 至少为完整 clip 名 + clip-node 指针 + binding-index，并以 actor/r
 
 九状态 `Default_State` 的 `WeapEquip(2)` 边从内部状态 `0` 到 `10`。子图变量绑定经 owner 映射读取角色根图值表，BFR 引用目标自身的空值表及 `currentDefaultState` 的首尾读数均不足以判定转移是否发生。 [状态表与反汇编](diagnostics/panel-equip-projection-20261204/README.md#native)
 
+目标是让隔离图自己选出站立装备 clip，而不是由旧 selector 路径兜底。v165 起 Equip 播放已修好（`Smooth Moveset - Mace`），但**那个正确结果来自旧 selector，不是投影**。投影本身始终 `no-standing-equip-activation`。
+
 世界在 `4/0` 时已激活 `Mac_Equip`，约 484 ms 后写入装备值 `4`。现有投影实测覆盖 `4/1` 和 `4/4`，`4/0` 的隔离图对照仍待上机。 [时间线与复核](diagnostics/panel-equip-projection-20261204/README.md#retest)
+
+**最终判断：投影走了一条真实世界不走的入口。** 它调用 `REL::ID(58377)` 派发 `WeapEquip` 事件；而 2026-10-31 的 E2 探针（本文 `2240`/`2565` 行）已判明「真实装备/卸下流程不经 58377 可见的事件驱动——引擎代码直接写图变量、状态机按变量条件转移」。v52 亦记着 `WeapEquip` 注入能推进候选相位，但真实流程不走它。因此**不该在事件路径上补条件，该复刻「变量序列 → 状态机按条件转移」**。
+
+### 支撑证据链
+
+| 环节 | 结论 | 来源 |
+| --- | --- | --- |
+| 世界侧确实激活 `Mac_Equip` | 拔刀那一帧新增 15 节点：`Mac_Equip`/`MacEquipMSG`/`Weap_Equip_MSG`/`WeapEquipRoot`/`WeapEquip.hkb`/`WeapEquipBFR`，父链 `WeapEquipRoot → Weap_Equip_MSG → Mac_Equip` | [v168 verdict](diagnostics/v168-world-probe-20261203/verdict.md) |
+| 两阶段假设被否 | 类型写入在背包内装备时发生（`OnItemEquipped 0x66BA85`），拔刀时 `RightHandWeaponDrawHandler 0x7B803E` 再写一次属确认刷新；节点激活比后者早 484 ms | [v169 writer](diagnostics/v169-writer-attribution-20261203/README.md) |
+| 写入是同步直写 | `AE32886 → AE32932 → 0xBB683D: mov [rax+rcx*4], ebp`，直写 `hkbVariableValueSet` values 数组，无队列 | [静态核实](diagnostics/v169-writer-attribution-20261203/write-path-static.md) |
+| 子图是 shareable | `WeapEquip.hkb`/`WeapEquipBFR` 均 `copy=3`；`UpdateSync` 只对 `cloneState==2` 转发，实测 7/7 条 `copy-state=3 skipped` | [v170/v171 verdict](diagnostics/v170-child-sync-probe-20261204/verdict-v171.md) |
+| 三种解释被排除 | 写入未落地（直写）、写错图（写的是私有图自己的数组）、索引不匹配（共享同一 `hkbBehaviorGraphData`） | [v170](diagnostics/v170-child-sync-probe-20261204/verdict.md) |
+| 投影的状态机没转移 | `currentDefaultState` 全程 0、`bIsInMT` 全程 1；世界侧 `0→10→1` 与 `1→0`。子图刚激活即被收回（97→111→97） | [v174 verdict](diagnostics/v172-path-one-check-20261204/verdict-v174.md) |
+| 缺的是变量序列 | 世界侧实测 `IsEquipping 0→1` / `currentDefaultState 0→10` / `bIsInMT 1→0` / `iRightHandEquipped 0→4` / `bAttached 0→1` / `IsAttackReady 0→1` / `currentDefaultState 10→1` / `IsEquipping 1→0`；投影只写 10 个 `Input_Names` | [路径 A](diagnostics/v175-path-a-20261204/README.md) |
+
+### 已撤回的错误结论
+
+- **v166「世界不激活 `Mac_Equip`」「投影图内捕获路线在原理上判死」**——该轮在暂停背包内采集（`snapshot=paused-source`），图不步进。已在 [v166 verdict](diagnostics/v166-source-node-trace-20261203/verdict.md) 顶部加更正横幅。
+- **「父图→子图复制有延迟」**——`copy=3` 的 shareable 子图直接共值，无延迟。
+- **「投影需要两阶段 update」**——世界侧的类型写入与事件相隔数秒真实时间，不是一次请求内的两次 update。
+
+### 仪器缺陷（本线修掉的）
+
+`settle-3` 对单帧节点系统性失明（改每帧比对）、节点 delta 被变量账本 800 行预算连坐（拆独立预算）、调用栈硬编码 `0x140000000` 导致 ASLR 后全零（改取运行时模块段）、BFR 采样按 vtable 取第一个节点取错对象（改按名匹配）。
+
+### 开放项与下一步
+
+1. ~~**离线分类（`FLAG_OUTPUT`）**~~ —— **已执行并证伪（2026-12-05，[v176](diagnostics/v176-var-role-classification-20261205/README.md)）**：`0_Master.hkx` 全部 389 个变量的 `role.flags` 都是 `FLAG_NONE`（`weapequip` 19 / `1HM_Behavior` 151 同），该文件根本不用 `FLAG_OUTPUT`，按它分类只能全判输入型、等于不分类。替代判据是**绑定方向**：`isActive`/`currentStateId` = 图内写（外部写会被回填），`enable`/`selectedGeneratorIndex`/`startStateId` = 图内读（可写）；`IsAttackReady`/`bAttached` 在主图**没有任何绑定**（后者由 `hkbEvaluateExpressionModifier` 图内写）。因此 v175 的「写输入型域变量」方案要按新判据重排：可写的只剩 `iRightHandType`/`iRightHandEquipped`/`bVoiceReady`/`IsEquipping` 这类被节点读取的量。
+2. **改造投影驱动**：去掉（或保留但不依赖）`dispatch(WeapEquip)`，按世界时序写入上项「图内读」的量，让状态机条件转移自行发生；`bIsInMT`/`currentDefaultState` 只作判据不写（依据从 `FLAG_OUTPUT` 改成绑定方向）。
+3. **进入装备态必须从 `Weap_Readied_State`（或 `Weap_Unequip_State`）出发（静态待验）**：`Default_State`（9 states）下 `toState=10`（`Weap_Equip_State`）的转移共四条，全部 `fromNested=0 toNested=0`：
+   - `9234` ← `Weap_Readied_State`，`eventId=2(WeapEquip)`，`cond=EXPR[IsNPC == 0]`
+   - `8946` ← `Weap_Unequip_State`，`eventId=2(WeapEquip)`，`cond=null`
+   - `8836` ← `MT_Behavior_State`，`eventId=2(WeapEquip)`，但 `MT_Behavior_State` 的 state 10 是 `MT_Shield_State`，**不是外层 state 10**
+   - `8855` ← `MT_Behavior_State/MT_Torch_State`，`eventId=21(ShdEquip)`，同样不是外层
+
+   所以 `WeapEquip` 要推进到 `Weap_Equip_State`，当前外层状态必须是 `Weap_Readied_State`（且 `IsNPC==0`）或 `Weap_Unequip_State`。若投影停在 `Default_State` 的其他子态（含它的初始态 `MT_Behavior_State`），事件只会在内层转移，外层不动——这与 v174 观测到的「97→111 转移发生了、`currentDefaultState` 恒 0」一致。应作为下一轮首要核对项（v174 日志已有 `IsNPC=0`/`IsPlayer=1` 行，可直接比对投影起始态）。
+4. 长期项不变：K5-5 / K2-C1 / A17 / 装载 teardown NO-GO / 1stP 超集 / `currentDefaultState=11` 瞬态 / Unequip 的 OAR 替换缺失 / CommonLibSSE v17 升级（须重核 1.6.1170 布局）。
+
+### 当前安装位
+
+v174 DLL `82F340D2…`，运行档 `PanelClipProjection=true`、`IndependentGraph=off`、`DisplayPose=false`、`SourceChildSyncProbe=true`、`SourceVariableWriteProbe=true`、`SourceNodeTrace=true`、`SourceTimeline=on`。回退链见 `dist/v17x-*/`。
+

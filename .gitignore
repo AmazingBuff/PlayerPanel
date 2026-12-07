@@ -2,6 +2,8 @@
 /build
 # Retain the historical scene-copy build directory exclusion
 /build-scopy
+# Per-round alternative build tree (2.3 GB, VS 2026 toolchain probe)
+/build-v*/
 
 # Agent
 .dsh/

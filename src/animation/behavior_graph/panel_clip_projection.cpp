@@ -1233,7 +1233,11 @@ namespace animation::behavior_graph::panel_clip_projection
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=setup-ready "
             "active={} sneak={} locomotion={} right-type={} right-equipped={}",
             actor_id, request, before.size(), readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped));
-        // Record the domain words before dispatch and after the full drive.
+        // v162 diagnostics: G6 records a real equip as currentDefaultState 0 -> 10 -> 1 with
+        // iState 0 -> 9 and IsEquipping/bEquipUnequip transitions, while this projection only
+        // writes nine input words. Dump the whole domain-sync set from the private graph
+        // before and after the drive so the next round can see which words exist, what they
+        // start at, and whether the event moves them at all.
         const auto log_domain = [&](std::string_view tag)
         {
             std::string row;
@@ -1265,12 +1269,23 @@ namespace animation::behavior_graph::panel_clip_projection
                 actor_id, request, tag, row);
         };
         log_domain("setup-ready");
-        // The archived world draw selects the mace with type 4 and equipped 0.
-        // The draw handler writes equipped 4 about 484 ms later. See
-        // docs/diagnostics/panel-equip-projection-20261204/README.md#world.
+        // v165: the SourceTimeline transient capture (2026-12-03, docs/diagnostics/
+        // world-equip-truth-20261203) settles both words against a real mace equip:
+        //   iRightHandType      0 -> 4   (index 35, 0.015 s after the equipment revision)
+        //   iRightHandEquipped  0 -> 4   (index 179, ~4.4 s later)
+        // Both carry the WEAPON_TYPE, not a boolean equipped flag. D3's five-word set used
+        // iRightHandEquipped=1 because that run observed a one-handed sword (type 1); v159
+        // copied it as a universal constant, so every weapon looked like a sword and the
+        // panel resolved Gunslicer's sword replacement instead of Smooth Mace.
+        // iRightHandType is also the hkbManualSelectorGenerator index (n=13), so 4 selects
+        // the mace branch there as well - the two readings are not in conflict.
         window.inputs[Right_Type].value = weapon_type;
         window.inputs[Right_Equipped].value = weapon_type;
-        // The v163 trial writes 0 here and reads 1 at the end of the drive.
+        // v163: G6's v41 world sequence clears bIsInMT 1->0 as the equip begins (46.823,
+        // ~0.2 s after currentDefaultState enters 10). v162 showed the private graph sitting
+        // at bIsInMT=1 with currentDefaultState=0 for the whole drive, and WeapEquip moved
+        // no domain word at all. Writing this one word is the cheapest way to tell a gated
+        // event from an event the engine normally follows with its own domain writes.
         window.inputs[In_Move_Template].value = 0;
         write_inputs(window);
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=dispatch event=WeapEquip id={} "
@@ -1287,9 +1302,12 @@ namespace animation::behavior_graph::panel_clip_projection
         static const REL::Relocation<SamplingBranch> sample{ REL::ID(63581) };
         const auto drive_step = [&](float timestep)
         {
-            // Use the engine per-frame entry after dispatch. v158 first
-            // recorded an active-set change during this update. Dispatch can
-            // already rebuild the active set and activate clips at step 0.
+            // v158: replicate the G2-verified recipe from drive_graph_step rather than the
+            // bare 58329 hkbBehaviorGraph::Update call. v157 showed dispatch moving active
+            // 97 to 111 while three 58329 updates left it at 111 with single-play=0: the
+            // engine only rebuilds active nodes and activates clip generators when its own
+            // per-frame wrapper runs. Order and record layout follow
+            // drive_step_policy.h / independent_graph.cpp exactly.
             pipeline(&scratch->shell(), &scratch->shell());
             graph->updateActiveNodes = true;
             alignas(8) std::array<std::byte, 0x30> record{};
@@ -1309,12 +1327,48 @@ namespace animation::behavior_graph::panel_clip_projection
             checked = window.clip_count;
             return collect_standing_clips(*graph, clips, before, base, actor_id, request, phase, step);
         };
-        // Sample the reference target around dispatch. Native variable binding
-        // resolves through the owner and reads the character's root value set.
-        sample_child_values(*graph, "before-dispatch");
+        // v172: path-one check. The children that decide the equip branch are shareable and read
+        // the source graph's value array, while the projection writes its own private one. Sample
+        // the child's table on both sides of the dispatch so one run can settle whether it already
+        // holds the target weapon type or still sees the pre-write value.
+        // v177: that sample ran before the child was activated (no value set at all), so it could
+        // not answer. Read all three candidate tables by pointer identity instead: private,
+        // child, source. Pointer equality settles "which array does the selector read" without
+        // depending on when the reference target gets activated. The inputs were already written
+        // just above for the dispatch log, so this only reads.
+        sample_input_tables(*graph, *source_graph, "before-dispatch");
         window.armed = true;
         dispatch(graph, scratch->context(), &event);
-        sample_child_values(*graph, "after-dispatch");
+        sample_input_tables(*graph, *source_graph, "after-dispatch");
+        // v179: the clone-gate census. Every clone/instance/sync consumer tests cloneState for
+        // kClone first, so one distribution line says whether the equip reference is special or
+        // the whole private graph simply never clones.
+        census_clone_gate(*graph, *source_graph, "after-dispatch");
+        // v181: every reference generator's child is listed with its value-table state, so
+        // WeapEquipBFR (child has no table) sits beside MT_BehaviorBFR (child's nodes clone)
+        // in the same run. That comparison separates "loader never recursed" from "this file
+        // is special".
+        log_reference_children(*graph, "private-after-dispatch");
+        // v182: the same listing for the engine's own graph. The private child having no
+        // word array only matters if the source child has one; if both are empty, the
+        // selector must be reading through a different path than its own variableValueSet.
+        log_reference_children(*source_graph, "source-after-dispatch");
+        // v183: the binding reads nodeInfo->nodeClone as a graph (0xAE5080). This prints that
+        // chain for the selector whose member decides the equip branch, in both graphs.
+        // v184: the selector that actually sits in the active set is Weap_Equip_MSG (n=13,
+        // var[12]=iRightHandType); its index 4 is another manual selector, MacEquipMSG, and
+        // that one holds Mac_Equip. WeapRightReplace_ForceEquipMSG is a different n=13
+        // selector with index 4 = Mac_Equip directly, but it is not what runs here.
+        log_selector_addressing(*graph, *source_graph, "Weap_Equip_MSG", "after-dispatch");
+        log_selector_addressing(*graph, *source_graph, "MacEquipMSG", "after-dispatch");
+        // v185: the binding reads context->character->behaviorGraph (0xAE5080 prologue), so
+        // print that object beside the two graphs. This is the table the selector actually
+        // sees, independent of the node's own graph or the BFR child.
+        log_context_table(scratch->context(), *graph, *source_graph, "after-dispatch");
+        // v186: the table and value are already confirmed correct, so the last link is the
+        // bindable itself: is a kGet binding for the selector index actually attached?
+        log_selector_binding(*graph, "Weap_Equip_MSG", "after-dispatch");
+        log_selector_binding(*graph, "MacEquipMSG", "after-dispatch");
         if (!window.capture.failure.empty()) return fallback(window.capture.failure, "dispatch");
         if (!collect("dispatch", 0)) return fallback("active-topology-unavailable", "dispatch");
         source_control.checkpoint("after-dispatch");
@@ -1324,11 +1378,22 @@ namespace animation::behavior_graph::panel_clip_projection
         for (unsigned step = 1; step <= Update_Steps; ++step)
         {
             write_inputs(window);
+            log_context_table(scratch->context(), *graph, *source_graph, "before-update");
             drive_step(Time_Step);
             if (!window.capture.failure.empty()) return fallback(window.capture.failure, "update");
-            // Check whether the reference remains active after the first update.
+            // v172: sample after the first update, when the reference target has been activated and
+            // its value array exists. Sampling before the dispatch found no reference node at all
+            // (active=97), so that instant cannot answer what the child reads.
+            // v177: drive-done reports the same three tables, so a run whose child only became
+            // readable at the last step still yields the pointer comparison.
             if (step == 1)
                 sample_child_values(*graph, "after-update-1");
+            sample_input_tables(*graph, *source_graph, step == Update_Steps ? "drive-done" : "after-update");
+            // v179: re-census after the update so the line shows whether the activation walk
+            // changed any entry's cloneState (kDefault -> kClone would mean the engine clones on
+            // demand and the earlier reading was simply too early).
+            if (step == 1 || step == Update_Steps)
+                census_clone_gate(*graph, *source_graph, step == Update_Steps ? "drive-done" : "after-update-1");
             if (!collect("update", step)) return fallback("active-topology-unavailable", "update");
             logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=step step={} active={} captured={}",
                 actor_id, request, step, active_nodes(*graph).size(), window.clip_count);
