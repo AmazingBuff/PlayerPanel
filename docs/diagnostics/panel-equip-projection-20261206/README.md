@@ -2,7 +2,7 @@
 
 2026-12-07。汇总 `oar-idle3` 的 v176–v197 测试记录，并与 `main` 上的 Skyrim AE 1.6.1170 反汇编对照。实测钉锤为 `000139B8`。`4/0` 依次表示 `iRightHandType=4`、`iRightHandEquipped=0`。 [来源提交](https://github.com/AmazingBuff/PlayerPanel/commit/025d06725f8e543cb92e29548be3a27a9794df67) · [v151–v175 归档](../panel-equip-projection-20261204/README.md)
 
-**当前结论。** 正常拔刀时，世界图在 `4/0` 下激活了 `Mac_Equip`。面板投影仍返回 `no-standing-equip-activation`。v191 记录到派发后短暂的装备状态词，以及首步更新后装备引用脱离活动集。
+**当前结论。** 正常拔刀时，世界图在 `4/0` 下激活了 `Mac_Equip`。面板投影仍返回 `no-standing-equip-activation`。v191 记录到派发后短暂的装备状态词，以及首步更新后装备引用脱离活动集。站立选片链在 `4/0` 和 `4/4` 下的静态推导相同，提前写入的运行期影响见[变量依赖](#right-hand-equipped-dependency)与[实机对照](#retest)。
 
 <a id="world"></a>
 ## 世界侧轨迹
@@ -32,6 +32,21 @@ v191 的世界活动集直接读到 `Weap_Equip_MSG[4] → MacEquipMSG[0] → Ma
 3. **子图取值与站立分支。** BFR 引入 `WeapEquip.hkb` 的节点。`0xAE5080` 从 `ctx.character->behaviorGraph` 取根图值表，经当前 owner 和根图的 `variableIDMap` 将局部索引映为根词槽。`Weap_Equip_MSG` 的 `iRightHandType` 在子图为 `12`，在本次根图为 `35`。BFR 目标自身空值表的日志只反映该对象自身。站立装备路径还要经 `WeapEquipRoot` 的普通装备态和 `iSyncIdleLocomotion=0`、`iIsInSneak=0` 两级。 [根图绑定路径](../panel-equip-projection-20261204/README.md#native) · [站立子树](../g5-transition-probe-v5-20261119/hkx/weapequip_weap_equip_subtree.txt#L6)
 4. **生效索引与激活。** `0xAE911E` 把生效索引写入 `+0x59` 的单字节，`0xAE9288` 读该字节枚举子节点。旧探针从 `+0x58` 读 `int32` 得到的 `1028` 含相邻字节。`updateActiveNodes` 的递归在 `0xAD6F3D` 同步绑定，再在 `0xAD6F4E` 调节点的 `Activate`。普通 clip 的 `Activate` 为 `0xACD750`，可从 `+0x48` 和 `+0x72` 取原名及播放模式。投影回调先按 `kModeSinglePlay` 过滤，再读原名。收集器随后校验活动父链和站立分支，控制器用取得的基础片段名查询 OAR。 [采集代码](../../../src/animation/behavior_graph/panel_clip_projection.cpp#L663) · [回退与 OAR 入口](../../../src/animation/controller.cpp#L1064)
 
+<a id="right-hand-equipped-dependency"></a>
+### `iRightHandEquipped` 提前写入的影响
+
+`RightHandWeaponDrawHandler` 传入拔出标记，经 `AE38821` 取实际右手武器的图类型，通过 `FixedStrings+0x3A0` 指定 `iRightHandEquipped`，最后由 `0xBB683D` 写一个 `int32` 图变量。在本次根图中，`iRightHandType` 和 `iRightHandEquipped` 分别是槽 `35` 和 `179`，即变量值数组基址的 `+0x8C` 和 `+0x2CC`。这两个槽号对应归档项目，实机须按变量名确认。 [写入链](../v169-writer-attribution-20261203/write-path-static.md) · [v176 根图变量普查](https://github.com/AmazingBuff/PlayerPanel/blob/025d06725f8e543cb92e29548be3a27a9794df67/docs/diagnostics/v176-var-role-classification-20261205/README.md#L35)
+
+| 原生读写点 | 选片时的含义 |
+| --- | --- |
+| `0xB0490A` → `0xB04A02` → `0xB04A25` | 读 `Binding::variableIndex(+0x1C)`，结合 owner 和根图映射解析出 `R14D`，据此定位根图值数组中的单个 `int32` 槽。 |
+| `0xB04D50` / `0xB04D53` → `0xB050BE` | 直接标量成员的实际偏移是 `memberOffset - 1`。日志的 `member-offset=0x59` 对应写入选择器的 `+0x58`，写入宽度为一个字节。 |
+| `0xAE95A4` → `0xAE911E` / `0xAE914F` → `0xAE9288` / `0xAE9294` | 读 `+0x58` 的请求索引，按子节点数限幅，在 Activate 或 Update 时将生效索引写到 `+0x59`。活动子节点枚举以该字节索引生成器数组。 |
+
+已核对的父链中，`RootBoneSwitch_MSG` 读 `iRightHandType`，`DualWieldShieldBoneRootMSG` 读 `iLeftHandType`。进入 `Weap_Equip_State(10)` 的 `WeapEquip(2)` 边为 `cond=null`。抵达站立装备子树后，`Weap_Equip_MSG` 读 `iRightHandType`（子图 `12` → 根图 `35`），`MacEquipMSG` 读 `iLeftHandType`（子图 `13`）。在状态、父链、映射和左手类型 `0` 相同的前提下，静态代入 `4/0` 与 `4/4` 都得到 `Weap_Equip_MSG[4] → MacEquipMSG[0] → Mac_Equip`。 [主图绑定日志](../CharacterPanel-v138f-crash-20261130.log#L83) · [站立子树](../g5-transition-probe-v5-20261119/hkx/weapequip_weap_equip_subtree.txt#L14) · [钉锤左手子槽](../g5-transition-probe-v5-20261119/hkx/weapequip_weap_equip_subtree.txt#L114)
+
+`0_Master` 的六个 `iRightHandEquipped` 绑定可由 v138f 日志定位到 `JumpStanding_MSG`、`JumpFast_MSG`、`JumpFall_MSG`、`JumpLand_MSG`、`JumpFallDirectional_MSG`、`JumpLandDirectional_MSG`。如果读取该槽的选择器处于活动路径，且新旧索引指向不同的生成器，`hkbManualSelectorGenerator::Update` 在 `0xAE91B6` 设置根图 `updateActiveNodes(+0x12E)`，图在 `0xAB1DF2` 调用 `0xB0FB70` 重建活动集。这个机制可解释间接影响。站立钉锤投影是否遇到这种重建，仍待同一请求的运行期对照。
+
 <a id="projection"></a>
 ## 投影回退的证据
 
@@ -49,15 +64,23 @@ v190 的投影摘录在 `step=0` 附近读到 `currentDefaultState=0`、`IsEquip
 <a id="retest"></a>
 ## 下一轮最小复核
 
-同一存档、同一把右手钉锤、空左手和相同动画项目。面板在暂停背包中按站立状态求值，分别以 `4/0` 和现有 `4/4` 派发，其余步骤一致。世界对照在关背包后正常拔出同一把钉锤。按 build ID、角色、请求和阶段保留完整日志。
+同一存档、同一把右手钉锤 `000139B8`、空左手和相同动画项目。面板在暂停背包中按站立状态求值，为两组各新建私有图。`4/0` 复现正常出鞘前的变量值，`4/4` 复现现有投影的提前写入。从派发前到 `drive-done`，每次写输入时都采用该组的 `iRightHandEquipped` 和相同的其他输入。到绑定时再采实际读数。世界对照在关背包后正常拔出同一把钉锤。按 build ID、角色、请求、组别和阶段保留完整日志。 [早期 A/B 测试构建与设置](../v165-equip-verdict-20261203/README.md#测试机复核)
 
 | 采样点 | 读数 |
 | --- | --- |
 | 派发前、派发返回、首步更新前后 | 九状态 `Default_Behavior` 实例地址、`currentStateID(+0x80)`、`currentStateIndexAndEntered(+0x102)`、`syncVariableIndex(+0x7C)` 映射的根词槽及 `WeapEquipBFR` 活动性。 |
-| `Weap_Equip_MSG` 和 `MacEquipMSG` 生效时 | owner、根图映射值、`+0x59` 的生效索引和选中子节点。 |
-| 每次普通 `Activate`，模式检查前 | 原始 `animationName`、`mode`、节点 ID、owner 及是否属于站立父链。 |
+| `Weap_Equip_MSG` 和 `MacEquipMSG` 绑定及生效时 | 记录 owner 和选择器实例，在 `0xB04A02` 读取 `R14D` 最终根槽号及该槽的变量名和实际值。记录 `+0x58` 的请求索引，在生效索引写入后读 `+0x59` 和选中子节点。 |
+| 每次普通 `Activate`，模式检查前 | 原始 `animationName(+0x48)`、`mode(+0x72)`、节点 ID、owner 及是否属于站立父链。 |
+| 两组活动集出现差异时 | 核对有哪些活动选择器绑定 `iRightHandEquipped`，它们的新旧生成器及是否在 `0xAE91B6` 请求重建。 |
 
-派发前后真实 ID 都是 `0` 时，追踪这次事件命中的状态机和 `0xADF129` 的目标。若读到 `10 → 0`，在首步 `write_inputs → 63602 → 63587 → 63581` 中找第一处变化。若首步后 ID 仍为 `10` 但引用已消失，核对该实例的选中生成器和活动节点重建。若原始 `Activate` 已给出 `Mac_Equip`，按播放模式、活动父链和候选验收逐项核对。实机成功应同时记录投影返回原项目的站立 `Mac_Equip`、源图快照通过及随后 OAR 的替换结果。 [投影驱动](../../../src/animation/behavior_graph/panel_clip_projection.cpp#L1297) · [早期 A/B 诊断记录](../v165-equip-verdict-20261203/README.md#测试机复核)
+| 两组结果 | 判读 |
+| --- | --- |
+| 都读根槽 `35` 的 `4`，两级生效索引都是 `4 → 0` | 提前写入保持了这条选片链的直接结果。若仍回退，继续核对原始激活和采集验收。 |
+| `Weap_Equip_MSG` 实际读到的根槽是 `179` | 当前私有图的映射与归档项目的绑定路径不同。核对局部 `12`、owner、根图映射和该槽的变量名。 |
+| 重复观察到 `4/0` 捕获站立 `Mac_Equip`，`4/4` 回退 | 在此配置下提前赋值能触发回退。用同一请求中最早改变的内部状态、活动节点或过滤前激活定位实际影响。 |
+| 两组都原始激活 `Mac_Equip`，但 `mode` 偏离 `kModeSinglePlay(0)` | 钉锤片段已到达采集入口，回退点在播放模式检查。 |
+
+派发前后真实 ID 都是 `0` 时，追踪这次事件命中的状态机和 `0xADF129` 的目标。若读到 `10 → 0`，在首步 `write_inputs → 63602 → 63587 → 63581` 中找第一处变化。若首步后 ID 仍为 `10` 但引用已消失，核对该实例的选中生成器和活动节点重建。若 `Mac_Equip` 通过播放模式过滤仍回退，继续核对活动父链及唯一候选验收。实机成功应同时记录投影返回原项目的站立 `Mac_Equip`、源图快照通过及随后 OAR 的替换结果。 [投影驱动](../../../src/animation/behavior_graph/panel_clip_projection.cpp#L1297)
 
 <a id="rounds"></a>
 ## 逐轮结果与来源
