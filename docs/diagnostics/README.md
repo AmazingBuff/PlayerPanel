@@ -1,5 +1,9 @@
 # 诊断证据保留与恢复
 
+## 站立装备投影与世界侧拔刀（2026-12-07）
+
+[v176–v197 实测与反汇编对照](panel-equip-projection-20261206/README.md)记录世界侧在 `4/0` 激活 `Mac_Equip`、面板投影首步更新回退及下一轮采样点。
+
 ## 站立装备投影测试归档（2026-12-04）
 
 [测试结果 v151–v175](panel-equip-projection-20261204/README.md)记录早期基础设施回退、剑片段正控和钉锤模式拒绝。退役文档的原路径、Git blob 与恢复命令见[过期材料与恢复](panel-equip-projection-20261204/README.md#retired)。

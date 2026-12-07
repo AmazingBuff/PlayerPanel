@@ -8,7 +8,7 @@
 
 ## 当前结论
 
-> **2026-12-04 面板装备投影**。v151–v175 的结果归入[投影测试归档](diagnostics/panel-equip-projection-20261204/README.md)。站立剑片段已有事件回放正控，钉锤多轮回退停在模式检查。世界 652 变量源图曾记录 `WeapEquip`，后续需以真实状态、选择器索引和过滤前片段名定位差异。
+> **2026-12-07 面板装备投影**。v196 在世界拔刀开始时记录到 `Mac_Equip`，此时 `iRightHandEquipped=0`。v191 的钉锤投影派发后短暂读到 `currentDefaultState=10`，首步更新后装备 BFR 脱离活动集。核对九状态机实例、选择器生效索引和过滤前 clip 的步骤见[实测与反汇编对照](diagnostics/panel-equip-projection-20261206/README.md#retest)，较早的剑片段正控见[v151–v175 归档](diagnostics/panel-equip-projection-20261204/README.md)。
 
 | 关卡 | 当前结果 | 证据边界 |
 | --- | --- | --- |

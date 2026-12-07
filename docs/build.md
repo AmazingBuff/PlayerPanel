@@ -3209,9 +3209,9 @@ SELECTOR WALK detail role=… kind=sm  name='…' vtable=0x… var=35 currentSta
 
 从首次克隆崩溃、项目加载失败，到可用的站立片段捕获以及仍待定位的钉锤回退，逐轮构建、实机结果与原生证据见 [投影测试归档](diagnostics/panel-equip-projection-20261204/README.md#rounds)。历史构建命令、产物哈希及安装回退链可从[归档恢复基线](diagnostics/panel-equip-projection-20261204/README.md#retired)读取。
 
-v159/v160 验证了派发当步捕获站立剑片段。v157、v158、v173、v174 的钉锤失败记录为 `capture-calls=1 single-play=0`。后续观察应按同一请求对齐实际状态机 ID、选择器生效索引及被过滤的片段名。面板的正常钉锤 Equip 结果由旧 selector 和 OAR 提供。 [当前判定与复核](diagnostics/panel-equip-projection-20261204/README.md#verdict)
+v159/v160 验证了派发当步捕获站立剑片段。v157、v158、v173、v174 的钉锤失败记录为 `capture-calls=1 single-play=0`。后续观察应按同一请求对齐实际状态机 ID、选择器生效索引及被过滤的片段名。面板的正常钉锤 Equip 结果由旧 selector 和 OAR 提供。 [早期判定与复核](diagnostics/panel-equip-projection-20261204/README.md#verdict)
 
-当轮构建使用 CommonLibSSE `94faaed0` 和 VS 内置 CMake 4.3.1-msvc1。v174 为最新有实测记录的投影 DLL，v175 是文档轮。 [构建与日志身份](diagnostics/panel-equip-projection-20261204/README.md#builds)
+当轮构建使用 CommonLibSSE `94faaed0` 和 VS 内置 CMake 4.3.1-msvc1。该批实测止于 v174，v175 是文档轮。后续 `oar-idle3` 的构建及实测摘录见[v176–v197 逐轮结果](diagnostics/panel-equip-projection-20261206/README.md#rounds)。 [早期构建与日志身份](diagnostics/panel-equip-projection-20261204/README.md#builds)
 
 ## 装备选名环节调查：结案快照（2026-12-01，v143–v150）
 

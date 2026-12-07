@@ -2,8 +2,10 @@
 
 2026-12-04。覆盖 PlayerPanel `oar-idle3` 的 v151–v175，运行目标为 Skyrim AE 1.6.1170。实测钉锤为 `000139B8`。世界侧取证观察玩家第三人称源图，面板侧在暂停背包内求站立装备片段。`4/0` 等简写依次表示 `iRightHandType` 和 `iRightHandEquipped`。
 
+后续 v176–v197 的世界拔刀时间线、投影回退读数及反汇编对照见[后续归档](../panel-equip-projection-20261206/README.md)。
+
 <a id="verdict"></a>
-## 当前结论
+## 截至 v175 的结论
 
 - **普通选片链已证可用，钉锤投影仍待验证。** v159 在原角色站立和潜行两个请求中都捕获到站立 `DG_1hmEquip`。v160 移除末尾复查后返回了 `1HM_Equip.hkx`，因此证明了派发、捕获、站立父链判定及返回原项目 base 的链路。在钉锤测试里，这个 base 导致 OAR 查询到剑替换。v165 起面板由旧 selector 返回 `Mac_Equip`，OAR 命中 Smooth Moveset 的钉锤替换。投影仍回退。 [v159 捕获](../v159-clip-captured-20261203/README.md) · [v160 正控](../v160-clip-vs-world-20261203/README.md) · [v165 播放结果](../v165-equip-verdict-20261203/README.md)
 - **持续失败发生在首个可用候选进入收集器之前。** v157、v158、v173、v174 的摘录均有 `capture-calls=1 single-play=0`。该计数表示投影的普通 clip 回调收到一次激活，`mode` 检查拒绝了该对象。读取 `animationName` 与验证站立父链都在检查之后。驱动结束仍无候选便返回 `no-standing-equip-activation`。这些记录没有激活的原名，因此保留两种解释，原生选中了别的片段，或者已选中 `Mac_Equip` 但采集规则拒收。 [捕获与收集代码](../../../src/animation/behavior_graph/panel_clip_projection.cpp) · [回退调用](../../../src/animation/controller.cpp)
