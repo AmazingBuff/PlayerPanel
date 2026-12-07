@@ -6,24 +6,37 @@
 
 ## 结果（2026-12-08 run1，4/4 组）
 
-日志 [CharacterPanel-v198-group44-run1.log](CharacterPanel-v198-group44-run1.log)（182,205 B，SHA-256 `4266A2B0…C6CEEC`），构建 `v198-equiv-ab-20261208-7f136f824e`。同一 `request=2` 的读数：
+两轮日志都在本目录：第一轮 `v198` 给出轨迹形状，第二轮 `v199` 补上了缺失的 mode 值。
+
+| 轮次 | 日志 | 字节 | SHA-256 |
+| --- | --- | ---: | --- |
+| v198 | [CharacterPanel-v198-group44-run1.log](CharacterPanel-v198-group44-run1.log) | 182,205 | `4266A2B0…C6CEEC` |
+| v199 | [CharacterPanel-v199-group44-run1.log](CharacterPanel-v199-group44-run1.log) | 182,302 | `B5374615318EC51B4D8C52C11FCAE303FB1EF17503558198CF9696D6EBA58AAD` |
+
+两轮均为 `request=2`、`group=weapon-type`、`right-type=4`、`right-equipped` 预写前 `0`。读数一致：
 
 | 采样点 | 读数 |
 | --- | --- |
-| `setup-ready` | `group=weapon-type`、`state=0`、`state-index=0`、`sync-index=113`、`sync-word=0`、`right-type=4`、`right-equipped=0`、`IsNPC=0`、`IsPlayer=1`、`can-reach-equip=0` |
-| `dispatch` | `right-type=4`、`right-equipped=4`（预写生效） |
+| `setup-ready` | `state=0`、`state-index=0`、`sync-index=113`、`sync-word=0`、`right-type=4`、`right-equipped=0`、`IsNPC=0`、`IsPlayer=1`、`can-reach-equip=0` |
+| `dispatch` | `right-equipped=4`（预写生效） |
 | `after-dispatch` | `state=10`、`state-index=2`、`sync-word=10`、`equip-state=1`；`Weap_Equip_MSG requested=4 effective=4`（13 生成器）、`MacEquipMSG requested=0 effective=0`（12） |
 | `after-update-1` | `state=0`、`sync-word=0`，活动节点 `111 → 97`，两个 selector 均离开活动集 |
-| `drive-done` | `capture-calls=1 single-play=0`、`captured=0`、`captured-names='Animations\Mac_Equip.hkx'` |
+| `drive-done` | `capture-calls=1 single-play=0`、`captured=0` |
+| `sm-summary` | `entered=1 exited=1 trail='0->10->0' outcome=rolled-back`、`captured-names='Animations\Mac_Equip.hkx'`、**`prefilter-modes='1'`** |
 | 清理后 | `source-control outcome=stable`、106 活动节点、`word-hash=28c7328f…` 前后一致、仅 `cloneState` 变动 |
 
-**三条定论**
+**四条定论**
 
-1. **两级 selector 解析结果与世界一致**：`Weap_Equip_MSG` 生效索引 `4`、`MacEquipMSG` 生效索引 `0`，正是世界侧的 `4 → 0`。选片链本身没有问题。
-2. **外层九状态机确实进入了 `Weap_Equip_State(10)`**，`sync-word` 同步变为 `10`，说明 `0xADF129`/`syncVariableIndex` 路径走通。
-3. **回退发生在此后的第一次 `Update`**：状态回到 `0`、活动节点掉回 `97`。而 `Mac_Equip.hkx` 已经到达 `capture_clip`，被 `kModeSinglePlay` 检查挡下。
+1. **两级 selector 解析结果与世界完全一致**：`Weap_Equip_MSG` 生效索引 `4`、`MacEquipMSG` 生效索引 `0`。选片链没有问题，可以排除。
+2. **外层九状态机确实进入了 `Weap_Equip_State(10)`**：`state=10`、`sync-word=10`，`0xADF129` / `syncVariableIndex` 路径走通。
+3. **回退发生在此后的第一次 `Update`**：`trail='0->10->0'`，活动节点 `111 → 97`。
+4. **回退的直接原因是播放模式**：`Mac_Equip.hkx` 到达 `capture_clip` 时 `PlaybackMode=1`（`kModeLooping`），而采集只接受 `kModeSinglePlay(0)`，因此在门处被丢弃，`captured=0`。
 
-**4/0 组不需要跑。** `setup-ready` 已读到 `right-equipped=0`，即该组与 4/4 组的差别词在预写前就是 0；A/B 词不是本次回归的自变量。
+第 4 条是本轮的落点。世界侧同一 clip 在拔刀时以 `kModeSinglePlay` 激活，投影私有图把它按 `kModeLooping` 生成——差异在生成参数，不在选择。
+
+**4/0 组不需要跑。** `setup-ready` 已读到 `right-equipped=0`，即预写前就处于 4/0 起点，A/B 词不是本次回归的自变量。两轮读数完全一致也印证了这一点。
+
+**产品侧未受影响**：投影回退后旧 selector 照常兜底，`ANIMATION PANEL request=2 accepted original='Animations\mac_equip.hkx' → Smooth Moveset - Mace\Mac_equip.hkx`，用户看到的是正确的钉锤动作。
 
 ## run1 修正
 
@@ -118,11 +131,22 @@ DetailedAnimationTrace=true
 | `captured-names` 不含 `Mac_Equip` | 片段未到达回调，需回到 selector 与父链继续定位。 |
 | 遍历结束后 `captured=1` 但 `base` 为空 | 采集通过但候选验收拒绝，检查 `ambiguous-base` 与源图快照。 |
 
-`trail` 是去重后的状态访问序列，`prefilter-modes` 与 `captured-names` 同序，两者与 `--` 分隔的多项对应。若 `prefilter-modes` 显示 `Mac_Equip` 的 mode 不是 `0`，回退原因即确定；若不是 `0` 之外的原因，则需核对 `collect_standing_clips` 的父链与站立分支判定。
+`trail` 用 `->` 连接去重后的状态访问序列；`prefilter-modes` 与 `captured-names` 同序，两者都多项时用 `;` 分隔。若 `prefilter-modes` 显示 `Mac_Equip` 的 mode 不是 `0`（run1 为 `1`，即 `kModeLooping`），回退原因即确定；若恒为 `0` 却仍未捕获，则需核对 `collect_standing_clips` 的父链与站立分支判定。
+
+## 下一步
+
+回退点已定位到播放模式。投影私有图生成 `Mac_Equip` 时用的是 `kModeLooping(1)`，而采集只收 `kModeSinglePlay(0)`。世界侧同一 clip 在拔刀时是 single-play。
+
+候选方案（未实施，需先确认）：
+1. **放宽采集判据**：接受 `kModeLooping` 的装备族 clip。风险是循环剪辑的时长与交接口可能与 single-play 不同，需要核对 clip 时钟与源侧一致。
+2. **修正生成参数**：让私有图按 `kModeSinglePlay` 生成装备 clip。需要找到生成参数的来源——它在 `hkbClipGenerator` 构造或 `Update` 时由状态机或 clip 数据给出，改动面比放宽采集大。
+3. **读节点模板**：`nodeTemplate` 上的原始 `mode` 可能是 `0`，私有副本在克隆时被改写。先比对模板与克隆的 mode 即可判断是「哪个环节改的」，这一步最便宜，建议先做。
+
+同时仍然成立：`sm-summary` 里 `outcome=rolled-back` 说明外层状态机也退了。模式放宽即使让采集通过，`Update` 之后状态机已回 `0`，所以顺序上应先解决「为什么首步更新退出装备态」，再谈 clip 模式。两条线索可能同一个根因——循环模式导致状态机判定该状态已结束并退出。
 
 ## 边界
 
 - 复制 `config/CharacterPanel.ini` 到安装位时保留其余键；A/B 键只在 `PanelClipProjection=true` 时生效。
-- `observed` 组读的是**源图当前值**，不是常量 0。源未收鞘时该组读到的也是 `4`，两组将不可区分；`setup-ready` 的 `group` 与 `right-equipped` 两字段用于排除这种轮次。run1 的 `right-equipped=0` 表明该次已处于 4/0 起点，因此 A/B 词不是本次回归的自变量。
+- `observed` 组读的是**源图当前值**，不是常量 0。源未收鞘时该组读到的也是 `4`，两组将不可区分；`setup-ready` 的 `group` 与 `right-equipped` 两字段用于排除这种轮次。两轮 run1 的 `right-equipped=0` 表明它们已处于 4/0 起点，因此 A/B 词不是本次回归的自变量。
 - 采样只读。`phase=sm` 与 `phase=selector` 不写游戏内存，只读取状态机与选择器字段。
 - 一次会话只装一个 DLL。当前安装位为 v199（`v199-sm-mode-20261208-9acb2525b7`）。

@@ -1,8 +1,8 @@
 # 诊断证据保留与恢复
 
-## 站立装备投影 A/B（2026-12-08，待上机）
+## 站立装备投影 A/B（2026-12-08，已判读）
 
-[`iRightHandEquipped` 的 4/0 与 4/4 两组](panel-equip-ab-20261208/README.md)：新增 `[Experiment] PanelClipProjectionEquipped` 开关、`Default_Behavior` 状态机实例采样（`+0x80`/`+0x102`/`+0x7C`）、两级 selector 请求/生效索引（`+0x58`/`+0x59`）、`kModeSinglePlay` 检查前的 clip 原名。归档 `dist/v198-equiv-ab-20261208/`。
+[`iRightHandEquipped` 的 4/0 与 4/4 两组](panel-equip-ab-20261208/README.md)：新增 `[Experiment] PanelClipProjectionEquipped` 开关、`Default_Behavior` 状态机实例采样（`+0x80`/`+0x102`/`+0x7C`）、两级 selector 请求/生效索引（`+0x58`/`+0x59`）、`kModeSinglePlay` 检查前的 clip 原名与 mode。两轮实测（v198/v199）落定：两级 selector 解析为 `4 → 0` 与世界一致、外层进入 `Weap_Equip_State(10)` 后首步更新回退（`trail='0->10->0'`）、`Mac_Equip.hkx` 以 `kModeLooping(1)` 到达采集入口被模式门丢弃。归档 `dist/v198-equiv-ab-20261208/`、`dist/v199-sm-mode-20261208/`。
 
 ## 站立装备投影与世界侧拔刀（2026-12-07）
 
