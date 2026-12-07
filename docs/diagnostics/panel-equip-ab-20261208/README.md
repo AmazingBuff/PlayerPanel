@@ -19,12 +19,12 @@
 
 ## 构建
 
-身份 `CharacterPanel-scenegraph-equiv-ab-20261208-c084a3e2ee+dirty-cl94faaed0c6-20261207T171532Z`（`+dirty` 来自本轮尚未提交的源码改动）。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。
+身份 `CharacterPanel-scenegraph-v198-equiv-ab-20261208-7f136f824e-cl94faaed0c6-20261207T172327Z`，干净树，无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。
 
 | 件 | 字节 | SHA-256 |
 | --- | ---: | --- |
-| CharacterPanel.dll | 2,277,888 | `65EF12555B1945BC1CF838B36F62404DCE4B295EEFAAB030FFB9037E046DA144` |
-| CharacterPanel.pdb | 37,646,336 | `89A8C8BB48CF7816E726A339B985B863303990EE25352F16A656DED57DB57D39` |
+| CharacterPanel.dll | 2,277,888 | `A0127DF91D28AE5E5E80DAD422C4F9DD88CDC46DE2E965D129B49A152552A145` |
+| CharacterPanel.pdb | 37,646,336 | `EC05FE66A3C62FEFEA31D7F4B01838056CF4D9E030B0645A8D1AE8CB99BC2F0A` |
 | CharacterPanel-group40.ini | 17,052 | `D4AB94B568C0C6520EC1176589138158…` |
 | CharacterPanel-group44.ini | 17,055 | `BB40A9100E66207B5A567AA057AF9D37…` |
 
