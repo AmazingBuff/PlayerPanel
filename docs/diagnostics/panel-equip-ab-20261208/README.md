@@ -4,31 +4,59 @@
 
 **要回答的问题。** 世界在 `4/0` 下激活 `Mac_Equip`，投影预写 `4/4` 后回退。静态代入两组得到同一条 `Weap_Equip_MSG[4] → MacEquipMSG[0] → Mac_Equip`，所以差别若存在，只能出现在运行期。
 
+## 结果（2026-12-08 run1，4/4 组）
+
+日志 [CharacterPanel-v198-group44-run1.log](CharacterPanel-v198-group44-run1.log)（182,205 B，SHA-256 `4266A2B0…C6CEEC`），构建 `v198-equiv-ab-20261208-7f136f824e`。同一 `request=2` 的读数：
+
+| 采样点 | 读数 |
+| --- | --- |
+| `setup-ready` | `group=weapon-type`、`state=0`、`state-index=0`、`sync-index=113`、`sync-word=0`、`right-type=4`、`right-equipped=0`、`IsNPC=0`、`IsPlayer=1`、`can-reach-equip=0` |
+| `dispatch` | `right-type=4`、`right-equipped=4`（预写生效） |
+| `after-dispatch` | `state=10`、`state-index=2`、`sync-word=10`、`equip-state=1`；`Weap_Equip_MSG requested=4 effective=4`（13 生成器）、`MacEquipMSG requested=0 effective=0`（12） |
+| `after-update-1` | `state=0`、`sync-word=0`，活动节点 `111 → 97`，两个 selector 均离开活动集 |
+| `drive-done` | `capture-calls=1 single-play=0`、`captured=0`、`captured-names='Animations\Mac_Equip.hkx'` |
+| 清理后 | `source-control outcome=stable`、106 活动节点、`word-hash=28c7328f…` 前后一致、仅 `cloneState` 变动 |
+
+**三条定论**
+
+1. **两级 selector 解析结果与世界一致**：`Weap_Equip_MSG` 生效索引 `4`、`MacEquipMSG` 生效索引 `0`，正是世界侧的 `4 → 0`。选片链本身没有问题。
+2. **外层九状态机确实进入了 `Weap_Equip_State(10)`**，`sync-word` 同步变为 `10`，说明 `0xADF129`/`syncVariableIndex` 路径走通。
+3. **回退发生在此后的第一次 `Update`**：状态回到 `0`、活动节点掉回 `97`。而 `Mac_Equip.hkx` 已经到达 `capture_clip`，被 `kModeSinglePlay` 检查挡下。
+
+**4/0 组不需要跑。** `setup-ready` 已读到 `right-equipped=0`，即该组与 4/4 组的差别词在预写前就是 0；A/B 词不是本次回归的自变量。
+
+## run1 修正
+
+首版 `phase=sm-summary` 对该请求报了 `outcome=held`，与 `after-update-1` 的 `state=0` 矛盾。原因是退出状态复用了 `last`，而 `last` 只在首次进入前写入，回滚没有覆盖它。`9acb252` 将退出作为独立标志，并新增 `trail`（按访问顺序的去重状态序列）与 `prefilter-modes`（前四个到达回调的 clip 的 `PlaybackMode`，与 `captured-names` 同序）。该请求按新判据应为 `rolled-back`。
+
 ## 本轮新增
 
 | 项 | 位置 | 作用 |
 | --- | --- | --- |
 | `PanelClipProjectionEquipped` 开关 | `config/CharacterPanel.ini`、`src/animation/settings.cpp` | `weapon-type`（默认，4/4）或 `observed`（4/0）。非法值告警并保持默认。 |
-| 策略头 | `src/animation/behavior_graph/panel_clip_projection_ab_policy.h` | 模式解析、写入值、状态机与选择器采样的纯函数，12 例离线测试覆盖。 |
-| `phase=sm` 采样 | `panel_clip_projection.cpp` | `Default_Behavior` 实例的 `currentStateID(+0x80)`、`startStateID`、`previousStateID`、`currentStateIndexAndEntered(+0x102)` 拆出的索引与 entered 位、`syncVariableIndex(+0x7C)` 及其解析槽值、`isActive`、状态数。 |
+| 策略头 | `src/animation/behavior_graph/panel_clip_projection_ab_policy.h` | 模式解析、写入值、状态机与选择器采样的纯函数。 |
+| `phase=sm` 采样 | `panel_clip_projection.cpp` | `Default_Behavior` 的 `currentStateID(+0x80)`、`startStateID`、`previousStateID`、`currentStateIndexAndEntered(+0x102)` 拆出的索引与 entered 位、`syncVariableIndex(+0x7C)` 及解析槽值、`isActive`、状态数。 |
 | `phase=selector` 采样 | 同上 | `Weap_Equip_MSG` 与 `MacEquipMSG` 的 `+0x58` 请求索引、`+0x59` 生效索引、生成器数、是否变化。 |
-| `phase=sm-summary` 汇总 | 同上 | 整次请求的 `entered` 次数、末态、判定（`held`/`rolled-back`/`never-entered`/`absent`）、预过滤 clip 名。 |
-| 预过滤 clip 名 | `capture_clip` | 在 `kModeSinglePlay` 检查**之前**记录最多四个名字。此前只有 `capture-calls=1 single-play=0` 两个计数。 |
-
-采样点：`setup-ready`、`after-dispatch`、`after-update-1`、`after-update`、`drive-done`。
+| `phase=sm-summary` | 同上 | `entered`/`last`/`exited`/`trail`/`outcome`/`captured-names`/`prefilter-modes`。 |
+| 预过滤记录 | `capture_clip` | 在 `kModeSinglePlay` 检查**之前**记录最多四个 clip 的名字与 mode。 |
 
 ## 构建
 
-身份 `CharacterPanel-scenegraph-v198-equiv-ab-20261208-7f136f824e-cl94faaed0c6-20261207T172327Z`，干净树，无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。
+| 轮次 | 身份 | 说明 |
+| --- | --- | --- |
+| v198 | `v198-equiv-ab-20261208-7f136f824e` | run1 所用版本。 |
+| v199 | `v199-sm-mode-20261208-9acb2525b7` | 修正 `sm-summary` 回退判定，新增 `trail` 与 `prefilter-modes`。**当前安装位**。 |
+
+两轮均为干净树、无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。
 
 | 件 | 字节 | SHA-256 |
 | --- | ---: | --- |
-| CharacterPanel.dll | 2,277,888 | `A0127DF91D28AE5E5E80DAD422C4F9DD88CDC46DE2E965D129B49A152552A145` |
-| CharacterPanel.pdb | 37,646,336 | `EC05FE66A3C62FEFEA31D7F4B01838056CF4D9E030B0645A8D1AE8CB99BC2F0A` |
-| CharacterPanel-group40.ini | 17,052 | `D4AB94B568C0C6520EC1176589138158…` |
-| CharacterPanel-group44.ini | 17,055 | `BB40A9100E66207B5A567AA057AF9D37…` |
+| v198 CharacterPanel.dll | 2,277,888 | `A0127DF91D28AE5E5E80DAD422C4F9DD88CDC46DE2E965D129B49A152552A145` |
+| v198 CharacterPanel.pdb | 37,646,336 | `EC05FE66A3C62FEFEA31D7F4B01838056CF4D9E030B0645A8D1AE8CB99BC2F0A` |
+| v199 CharacterPanel.dll | 2,278,400 | `7FDBCC655418C3085EF08CD5F793CED74DCB3753FFE42197AFF72D4E861E3C19` |
+| v199 CharacterPanel.pdb | 37,662,720 | `D2674D41CBB761AACF885D428581E5C56ECF330BB5A5CAC09609755B399C46BD` |
 
-归档在 `dist/v198-equiv-ab-20261208/`。两份 INI 除 `PanelClipProjectionEquipped` 一行外逐字节相同（已去掉 CR 后 diff 核对），并已按测试档打开 `PanelClipProjection=true` 与 `DetailedAnimationTrace=true`。
+归档在 `dist/v198-equiv-ab-20261208/`（含 group40/group44 两份 INI，仅 A/B 一行不同）与 `dist/v199-sm-mode-20261208/`。v196 三件套备份在 `dist/deploy-backup-20261208-v196/`，v198 在 `dist/deploy-backup-20261208-v198/`。
 
 离线测试：`panel_clip_projection_ab_policy_test` 12 例、`panel_clip_projection_test` 2 例、`child_sync_probe_policy_test` 24 例、`world_equip_probe_policy_test` 14 例，全部通过。
 
@@ -38,6 +66,7 @@ cl /nologo /std:c++latest /EHsc /W4 /WX /utf-8 /I src tests/panel_clip_projectio
    /Fobuild/Release/ab.obj /Febuild/Release/ab.exe
 ./build/Release/ab.exe
 ```
+
 
 ## 上机步骤
 
@@ -81,17 +110,19 @@ DetailedAnimationTrace=true
 
 ## 结果判读
 
-| 两组观察 | 结论 |
+| 观察 | 结论 |
 | --- | --- |
-| 两组都 `outcome=never-entered`，`state=0` 全程 | 事件路径推不动外层九状态机。与世界侧「不经 58377」一致，应转向复刻变量序列而非在事件路径补条件。 |
-| 两组都 `state=10` 于 `after-dispatch`，`after-update-1` 均为 `0` | 提前写入与回滚无关。回滚由首步更新的其它机制引起（状态机内部转移、活动集重建）。 |
-| 仅 `4/4` 组 `rolled-back`，`4/0` 组 `held` 并捕获 | 提前写入是触发条件，与文档记录的 `4/4` 回退一致。 |
-| 两组都 `held` 但 `captured=0`，`captured-names` 出现 `Mac_Equip` | 片段已到采集入口，回退点在播放模式或父链验收。`captured-names` 给出确切文件名与数量。 |
-| 两组都 `held` 且 `captured=1`，`base` 为空 | 采集通过但候选验收拒绝，检查 `ambiguous-base` 与源图快照。 |
+| `outcome=rolled-back`，`trail='0->10->0'` | **run1 的形状。** 外层进入装备态后被首步更新退出。回退点在此 `Update`，不在 dispatch。 |
+| `entered=0`，`state=0` 全程 | 事件路径推不动外层九状态机。与「不经 58377」一致，应转向复刻变量序列。 |
+| `captured-names` 含 `Mac_Equip`、`captured=0` | **run1 的形状。** 片段已到采集入口，被 `kModeSinglePlay` 挡下。看 `prefilter-modes` 的实际值。 |
+| `captured-names` 不含 `Mac_Equip` | 片段未到达回调，需回到 selector 与父链继续定位。 |
+| 遍历结束后 `captured=1` 但 `base` 为空 | 采集通过但候选验收拒绝，检查 `ambiguous-base` 与源图快照。 |
+
+`trail` 是去重后的状态访问序列，`prefilter-modes` 与 `captured-names` 同序，两者与 `--` 分隔的多项对应。若 `prefilter-modes` 显示 `Mac_Equip` 的 mode 不是 `0`，回退原因即确定；若不是 `0` 之外的原因，则需核对 `collect_standing_clips` 的父链与站立分支判定。
 
 ## 边界
 
 - 复制 `config/CharacterPanel.ini` 到安装位时保留其余键；A/B 键只在 `PanelClipProjection=true` 时生效。
-- `observed` 组读的是**源图当前值**，不是常量 0。源未收鞘时该组读到的也是 `4`，两组将不可区分；`setup-ready` 的 `group` 与 `right-equipped` 两字段用于排除这种轮次。
+- `observed` 组读的是**源图当前值**，不是常量 0。源未收鞘时该组读到的也是 `4`，两组将不可区分；`setup-ready` 的 `group` 与 `right-equipped` 两字段用于排除这种轮次。run1 的 `right-equipped=0` 表明该次已处于 4/0 起点，因此 A/B 词不是本次回归的自变量。
 - 采样只读。`phase=sm` 与 `phase=selector` 不写游戏内存，只读取状态机与选择器字段。
-- 一次会话只装一个 DLL。换组换 INI 时同时确认 DLL 身份戳仍是 `equiv-ab-20261208`。
+- 一次会话只装一个 DLL。当前安装位为 v199（`v199-sm-mode-20261208-9acb2525b7`）。
