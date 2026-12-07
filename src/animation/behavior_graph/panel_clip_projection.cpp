@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <cstdio>
 #include <optional>
 #include <span>
 #include <string>
@@ -199,6 +200,11 @@ namespace animation::behavior_graph::panel_clip_projection
             std::array<char, Name_Bytes * 4> prefilter_names;
             std::size_t prefilter_used;
             std::size_t prefilter_count;
+            // 2026-12-08 run1: the mace reached the callback (captured-names showed
+            // Animations\Mac_Equip.hkx) but single-play stayed 0, so the mode value is the one
+            // datum still missing. Record the mode of the first four clips that hit the
+            // pre-filter, in the same order as the names.
+            std::array<std::int32_t, 4> prefilter_modes;
         };
 
         NativeHook<UpdateActiveNodes> s_rebuild;
@@ -698,6 +704,9 @@ namespace animation::behavior_graph::panel_clip_projection
                     append_prefilter_name(window, pre);
                     ++window.prefilter_count;
                 }
+                // Same index order as the name list; the mode is what the gate compares.
+                if (window.prefilter_count >= 1 && window.prefilter_count <= window.prefilter_modes.size())
+                    window.prefilter_modes[window.prefilter_count - 1] = clip.mode.get();
             }
             if (clip.mode.get() != RE::hkbClipGenerator::kModeSinglePlay) return;
             ++window.single_play_calls;
@@ -1311,6 +1320,11 @@ namespace animation::behavior_graph::panel_clip_projection
         // back" become distinguishable in one run.
         std::int32_t equip_state_seen = 0;
         std::int32_t equip_state_last = -1;
+        bool equip_state_exited = false;
+        // Every distinct state the machine passed through, in order, so one line carries the
+        // whole trajectory instead of forcing a diff across five checkpoint rows.
+        std::array<std::int32_t, 12> state_trail{};
+        std::size_t state_trail_used = 0;
         std::int32_t selector_last_effective[2]{ -1, -1 };
         const auto sample_state_machine = [&](std::string_view tag)
         {
@@ -1336,10 +1350,19 @@ namespace animation::behavior_graph::panel_clip_projection
                 ++equip_state_seen;
                 equip_state_last = sample.current_state_id;
             }
-            else if (sample.found && equip_state_last < 0)
+            else if (sample.found)
             {
+                // 2026-12-08 run1: the previous rule only set this before the first equip entry,
+                // so a run that entered 10 and rolled back to 0 still reported last=10/held. The
+                // contract asks for the entry to be distinguished from the rollback, so the
+                // exit must overwrite the value whenever the machine leaves 10.
+                if (equip_state_seen > 0) equip_state_exited = true;
                 equip_state_last = sample.current_state_id;
             }
+            if (sample.found &&
+                (state_trail_used == 0 || state_trail[state_trail_used - 1] != sample.current_state_id) &&
+                state_trail_used < state_trail.size())
+                state_trail[state_trail_used++] = sample.current_state_id;
             // The synced word the engine resolves from +0x7C is what feeds currentDefaultState;
             // printing the resolved slot value makes the two readings check each other.
             std::int32_t sync_word = -1;
@@ -1539,14 +1562,33 @@ namespace animation::behavior_graph::panel_clip_projection
         log_domain("drive-done");
         sample_state_machine("drive-done");
         // One line for the whole run: did the machine ever sit in Weap_Equip_State, and where did
-        // it end up? `held` means the transition survived the drive; `rolled-back` means it
-        // entered and left; `never-entered` means the event did not move the outer machine at all.
+        // it end up? `held` means the transition survived every sample after entry; `rolled-back`
+        // means it entered and then left; `never-entered` means the event did not move the outer
+        // machine at all. The 2026-12-08 run showed why the exit has to be tracked separately:
+        // the machine reached 10 at after-dispatch and was back at 0 by after-update-1.
+        std::array<char, 96> trail{};
+        for (std::size_t i = 0; i < state_trail_used; ++i)
+        {
+            char const* const arrow = i == 0 ? "" : "->";
+            std::size_t used = std::strlen(trail.data());
+            std::snprintf(trail.data() + used, trail.size() - used, "%s%d", arrow, state_trail[i]);
+        }
+        std::array<char, 64> modes{};
+        for (std::size_t i = 0; i < window.prefilter_count && i < window.prefilter_modes.size(); ++i)
+        {
+            std::size_t used = std::strlen(modes.data());
+            std::snprintf(modes.data() + used, modes.size() - used, "%s%d", i == 0 ? "" : ";",
+                window.prefilter_modes[i]);
+        }
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=sm-summary group={} entered={} last={} "
-            "outcome={} captured={} captured-names='{}'",
+            "exited={} trail='{}' outcome={} captured={} capture-calls={} single-play={} captured-names='{}' "
+            "prefilter-modes='{}'",
             actor_id, request, equipped_write_mode_name(a_equipped_write), equip_state_seen, equip_state_last,
+            equip_state_exited ? 1 : 0, trail.data(),
             state_machine_outcome_name(classify_state_machine_outcome(equip_state_last >= 0, equip_state_seen > 0,
-                equip_state_seen > 0 && equip_state_last != Weap_Equip_State_Id)),
-            window.clip_count, window.prefilter_names.data());
+                equip_state_exited)),
+            window.clip_count, window.capture_calls, window.single_play_calls, window.prefilter_names.data(),
+            modes.data());
         if (base.ambiguous()) return fallback("ambiguous-base");
         if (base.name().empty()) return fallback("no-standing-equip-activation");
         // v160: the confirm step that re-collected clips after all three updates required the

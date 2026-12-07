@@ -135,6 +135,12 @@ namespace
         assert(classify_state_machine_outcome(true, true, false) == StateMachineOutcome::e_held);
         assert(classify_state_machine_outcome(true, true, true) == StateMachineOutcome::e_rolled_back);
 
+        // The 2026-12-08 run: state 10 at after-dispatch, back at 0 by after-update-1. An
+        // entry-only rule reported `held` for exactly this shape, so the exit must win.
+        assert(classify_state_machine_outcome(true, true, true) == StateMachineOutcome::e_rolled_back);
+        // Entering and staying is the only `held` case.
+        assert(classify_state_machine_outcome(true, true, false) == StateMachineOutcome::e_held);
+
         assert(std::string_view{ state_machine_outcome_name(StateMachineOutcome::e_absent) } == "absent");
         assert(std::string_view{ state_machine_outcome_name(StateMachineOutcome::e_never_entered) } == "never-entered");
         assert(std::string_view{ state_machine_outcome_name(StateMachineOutcome::e_held) } == "held");

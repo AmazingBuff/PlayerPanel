@@ -157,12 +157,16 @@ namespace animation::behavior_graph::panel_clip_projection
         e_settled_after_entry
     };
 
+    // a_entered_equip: the machine was seen in Weap_Equip_State at some checkpoint.
+    // a_left_equip: after entering, a later checkpoint saw it outside that state. Tracking the
+    // exit separately is required: the 2026-12-08 run reached state 10 at after-dispatch and was
+    // back at 0 at after-update-1, and an entry-only rule reported `held` for it.
     [[nodiscard]] inline StateMachineOutcome classify_state_machine_outcome(bool a_found, bool a_entered_equip,
-        bool a_ended_equip) noexcept
+        bool a_left_equip) noexcept
     {
         if (!a_found) return StateMachineOutcome::e_absent;
         if (!a_entered_equip) return StateMachineOutcome::e_never_entered;
-        return a_ended_equip ? StateMachineOutcome::e_rolled_back : StateMachineOutcome::e_held;
+        return a_left_equip ? StateMachineOutcome::e_rolled_back : StateMachineOutcome::e_held;
     }
 
     [[nodiscard]] inline char const* state_machine_outcome_name(StateMachineOutcome a_outcome) noexcept
