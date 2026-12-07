@@ -1,5 +1,9 @@
 # 诊断证据保留与恢复
 
+## 站立装备投影 A/B（2026-12-08，待上机）
+
+[`iRightHandEquipped` 的 4/0 与 4/4 两组](panel-equip-ab-20261208/README.md)：新增 `[Experiment] PanelClipProjectionEquipped` 开关、`Default_Behavior` 状态机实例采样（`+0x80`/`+0x102`/`+0x7C`）、两级 selector 请求/生效索引（`+0x58`/`+0x59`）、`kModeSinglePlay` 检查前的 clip 原名。归档 `dist/v198-equiv-ab-20261208/`。
+
 ## 站立装备投影与世界侧拔刀（2026-12-07）
 
 [v176–v197 实测与反汇编对照](panel-equip-projection-20261206/README.md)记录世界侧在 `4/0` 激活 `Mac_Equip`、面板投影首步更新回退及下一轮采样点。

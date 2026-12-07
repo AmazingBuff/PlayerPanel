@@ -44,6 +44,11 @@ namespace
     bool g_transition_parent_chain_probe = false;
     bool g_clip_activate_watch = false;
     bool g_panel_clip_projection = false;
+    // 2026-12-08 A/B: which value the standing-equip projection pre-writes into
+    // iRightHandEquipped. The retest contract asks for one run per value with everything else
+    // held constant, so the two logs differ only in this word.
+    behavior_graph::panel_clip_projection::EquippedWriteMode g_panel_clip_projection_equipped =
+        behavior_graph::panel_clip_projection::EquippedWriteMode::e_weapon_type;
 bool g_idle_chain_probe = false;
 bool g_g6_ledger = false;
 bool g_domain_sync = false;
@@ -104,6 +109,12 @@ void load_settings()
     g_transition_parent_chain_probe = ini.GetBoolValue("Experiment", "TransitionParentChainProbe", false);
     g_clip_activate_watch = ini.GetBoolValue("Experiment", "ClipActivateWatch", false);
     g_panel_clip_projection = ini.GetBoolValue("Experiment", "PanelClipProjection", false);
+    char const* const projection_equipped = ini.GetValue("Experiment", "PanelClipProjectionEquipped", "weapon-type");
+    std::optional<behavior_graph::panel_clip_projection::EquippedWriteMode> const parsed_projection_equipped =
+        behavior_graph::panel_clip_projection::parse_equipped_write_mode(
+            projection_equipped ? std::string_view{ projection_equipped } : std::string_view{});
+    g_panel_clip_projection_equipped =
+        parsed_projection_equipped.value_or(behavior_graph::panel_clip_projection::EquippedWriteMode::e_weapon_type);
     g_idle_chain_probe = ini.GetBoolValue("Experiment", "IdleChainProbe", false);
     g_g6_ledger = ini.GetBoolValue("Experiment", "G6Ledger", false);
     g_domain_sync = ini.GetBoolValue("Experiment", "CandidateDomainSync", false);
@@ -122,6 +133,9 @@ void load_settings()
     if (!parsed_sampling_liveness)
         logger::warn("EXPERIMENT invalid Experiment.SamplingLiveness='{}'; using off (expected off|on|concurrent)",
             sampling_liveness ? sampling_liveness : "");
+    if (!parsed_projection_equipped)
+        logger::warn("EXPERIMENT invalid Experiment.PanelClipProjectionEquipped='{}'; using weapon-type "
+            "(expected weapon-type|observed)", projection_equipped ? projection_equipped : "");
     logger::info("ANIMATION setting UnarmedIdle={}", g_unarmed_idle == UnarmedIdle::e_mt_idle ? "mt_idle" : "non_combat_loop");
     logger::info("DIAGNOSTICS setting DetailedAnimationTrace={}", g_detailed_animation_trace);
     logger::info("DIAGNOSTICS setting BehaviorGraphProbe={}", g_behavior_graph_probe);
@@ -132,6 +146,8 @@ void load_settings()
         g_source_transient_watch, g_source_node_trace, g_source_timeline_graph, g_source_pose_capture);
     logger::info("EXPERIMENT setting SourceVariableWriteProbe={}", g_source_variable_write_probe);
     logger::info("EXPERIMENT setting SourceChildSyncProbe={}", g_source_child_sync_probe);
+    logger::info("EXPERIMENT setting PanelClipProjection={} equipped-write={}", g_panel_clip_projection,
+        behavior_graph::panel_clip_projection::equipped_write_mode_name(g_panel_clip_projection_equipped));
     logger::info("EXPERIMENT setting CandidateCloneGateProbe={}", g_candidate_clone_gate_probe);
     logger::info("EXPERIMENT setting CandidateVariableCensus={}", g_candidate_variable_census);
     logger::info("EXPERIMENT setting CandidateInputProbe={} variable='{}' value={}", g_candidate_input_probe,
@@ -189,6 +205,10 @@ bool transition_subgraph_probe() { return g_transition_subgraph_probe; }
 bool transition_parent_chain_probe() { return g_transition_parent_chain_probe; }
 bool clip_activate_watch() { return g_clip_activate_watch; }
 bool panel_clip_projection_enabled() { return g_panel_clip_projection; }
+behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_equipped()
+{
+    return g_panel_clip_projection_equipped;
+}
 bool idle_chain_probe() { return g_idle_chain_probe; }
 behavior_graph::IndependentGraphMode independent_graph_setting() { return g_independent_graph; }
 bool display_pose() { return g_display_pose; }

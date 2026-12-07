@@ -191,6 +191,14 @@ namespace animation::behavior_graph::panel_clip_projection
             // activated at all" from "clips activated but were filtered out".
             std::size_t capture_calls;
             std::size_t single_play_calls;
+            // 2026-12-08 retest: the v157/v158/v173/v174 runs all ended at
+            // `capture-calls=1 single-play=0`, which says a clip reached the callback and was
+            // stopped by the mode gate but never which clip. Keep the names seen before the
+            // gate so the next run can tell "Mac_Equip arrived with a foreign mode" from
+            // "some other clip arrived".
+            std::array<char, Name_Bytes * 4> prefilter_names;
+            std::size_t prefilter_used;
+            std::size_t prefilter_count;
         };
 
         NativeHook<UpdateActiveNodes> s_rebuild;
@@ -660,11 +668,37 @@ namespace animation::behavior_graph::panel_clip_projection
                 window->capture.failure = "active-runtime-not-private";
         }
 
+        // Bounded append: stops at the last usable byte so the field is always NUL-terminated.
+        void append_prefilter_name(Window& window, char const* text) noexcept
+        {
+            while (*text && window.prefilter_used + 1 < window.prefilter_names.size())
+                window.prefilter_names[window.prefilter_used++] = *text++;
+            window.prefilter_names[window.prefilter_used] = '\0';
+        }
+
         void capture_clip(void* state, RE::hkbClipGenerator const& clip, RE::hkbContext const& context) noexcept
         {
             Window& window = *static_cast<Window*>(state);
             if (!window.armed) return;
             ++window.capture_calls;
+            // Record the name before the mode gate. The gate is what every failed mace run
+            // stopped at, so the name is the one datum that separates "the wrong clip" from
+            // "the right clip with the wrong mode". Bounded to four entries with a ';'
+            // separator; the summary line prints the whole field.
+            if (char const* const pre = clip.animationName.c_str(); pre && *pre)
+            {
+                if (!window.prefilter_names[0])
+                {
+                    append_prefilter_name(window, pre);
+                    window.prefilter_count = 1;
+                }
+                else if (window.prefilter_count < 4)
+                {
+                    append_prefilter_name(window, ";");
+                    append_prefilter_name(window, pre);
+                    ++window.prefilter_count;
+                }
+            }
             if (clip.mode.get() != RE::hkbClipGenerator::kModeSinglePlay) return;
             ++window.single_play_calls;
             if (window.clip_count == window.clips.size())
@@ -1040,7 +1074,7 @@ namespace animation::behavior_graph::panel_clip_projection
     }
 
     std::string standing_equip_base(RE::BShkbAnimationGraph const& source, int previous_weapon_type, int weapon_type,
-        std::uint32_t actor_id, std::uint64_t request)
+        std::uint32_t actor_id, std::uint64_t request, EquippedWriteMode a_equipped_write)
     {
         const auto fallback = [&](std::string_view reason, std::string_view detail = {}) -> std::string
         {
@@ -1231,8 +1265,9 @@ namespace animation::behavior_graph::panel_clip_projection
             return index < 0 ? -1 : window.private_words[static_cast<std::size_t>(index)].i;
         };
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=setup-ready "
-            "active={} sneak={} locomotion={} right-type={} right-equipped={}",
-            actor_id, request, before.size(), readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped));
+            "active={} sneak={} locomotion={} right-type={} right-equipped={} group={}",
+            actor_id, request, before.size(), readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped),
+            equipped_write_mode_name(a_equipped_write));
         // v162 diagnostics: G6 records a real equip as currentDefaultState 0 -> 10 -> 1 with
         // iState 0 -> 9 and IsEquipping/bEquipUnequip transitions, while this projection only
         // writes nine input words. Dump the whole domain-sync set from the private graph
@@ -1268,7 +1303,92 @@ namespace animation::behavior_graph::panel_clip_projection
             logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=domain tag={} values='{}'",
                 actor_id, request, tag, row);
         };
+        // 2026-12-08 retest: the projection already reaches currentDefaultState=10 for one
+        // sample (v191) but the equip reference leaves the active set on the next update. That
+        // reading comes from the graph variable, which is written by the state machine's own
+        // 0xADF129 path but says nothing about where the machine actually sits. Sample the
+        // instance that owns the equip transition so "never entered" and "entered then rolled
+        // back" become distinguishable in one run.
+        std::int32_t equip_state_seen = 0;
+        std::int32_t equip_state_last = -1;
+        std::int32_t selector_last_effective[2]{ -1, -1 };
+        const auto sample_state_machine = [&](std::string_view tag)
+        {
+            RE::hkbStateMachine const* machine = nullptr;
+            std::int32_t match_count = 0;
+            for (RE::hkbNodeInfo const& node : active_nodes(*graph))
+            {
+                if (!node.nodeClone) continue;
+                char const* const name = node.nodeClone->name.c_str();
+                if (!name || std::string_view{ name } != Default_Behavior_Name) continue;
+                if (*reinterpret_cast<std::uintptr_t const*>(node.nodeClone) != RE::VTABLE_hkbStateMachine[0].address())
+                    continue;
+                machine = static_cast<RE::hkbStateMachine const*>(node.nodeClone);
+                ++match_count;
+            }
+            const StateMachineSample sample = read_state_machine_sample(machine != nullptr,
+                machine ? machine->currentStateID : 0, machine ? machine->startStateID : 0,
+                machine ? machine->previousStateID : 0, machine ? machine->currentStateIndexAndEntered : 0,
+                machine ? machine->syncVariableIndex : -1, machine ? machine->isActive : false,
+                machine ? static_cast<std::int32_t>(machine->states.size()) : 0);
+            if (state_machine_in_equip_state(sample))
+            {
+                ++equip_state_seen;
+                equip_state_last = sample.current_state_id;
+            }
+            else if (sample.found && equip_state_last < 0)
+            {
+                equip_state_last = sample.current_state_id;
+            }
+            // The synced word the engine resolves from +0x7C is what feeds currentDefaultState;
+            // printing the resolved slot value makes the two readings check each other.
+            std::int32_t sync_word = -1;
+            if (sample.sync_variable_index >= 0 &&
+                static_cast<std::size_t>(sample.sync_variable_index) < window.private_words.size())
+                sync_word = window.private_words[static_cast<std::size_t>(sample.sync_variable_index)].i;
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=sm tag={} found={} matches={} "
+                "state={} state-index={} entered={} start={} previous={} sync-index={} sync-word={} active={} states={} "
+                "equip-state={} can-reach-equip={}",
+                actor_id, request, tag, sample.found ? 1 : 0, match_count, sample.current_state_id,
+                sample.state_index, sample.entered ? 1 : 0, sample.start_state_id, sample.previous_state_id,
+                sample.sync_variable_index, sync_word, sample.is_active ? 1 : 0, sample.state_count,
+                state_machine_in_equip_state(sample) ? 1 : 0, state_machine_can_reach_equip(sample) ? 1 : 0);
+            return sample;
+        };
+        // Selector effective-index sampling. The retest table asks for the requested index at
+        // +0x58 and the effective index at +0x59 at both levels, because a selector that keeps
+        // its index does not ask for an active-node rebuild while one that changes it does
+        // (0xAE91B6 sets updateActiveNodes).
+        const auto sample_selector = [&](std::string_view name, std::size_t slot, std::string_view tag)
+        {
+            SelectorIndexSample sample{};
+            for (RE::hkbNodeInfo const& node : active_nodes(*graph))
+            {
+                RE::hkbNode const* const candidate = node.nodeClone ? node.nodeClone : node.nodeTemplate;
+                if (!candidate) continue;
+                char const* const raw = candidate->name.c_str();
+                if (!raw || std::string_view{ raw } != name) continue;
+                auto const* const bytes = reinterpret_cast<std::byte const*>(candidate);
+                std::int8_t requested = 0;
+                std::int8_t effective = 0;
+                std::memcpy(&requested, bytes + 0x58, sizeof(requested));
+                std::memcpy(&effective, bytes + 0x59, sizeof(effective));
+                std::int32_t count = 0;
+                std::memcpy(&count, bytes + 0x50, sizeof(count));
+                sample = read_selector_index_sample(true, requested, effective, count, selector_last_effective[slot]);
+                selector_last_effective[slot] = effective;
+                break;
+            }
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=selector tag={} name='{}' found={} "
+                "requested={} effective={} generators={} changed={}",
+                actor_id, request, tag, name, sample.found ? 1 : 0, sample.requested, sample.effective,
+                sample.generator_count, sample.changed ? 1 : 0);
+            return sample;
+        };
         log_domain("setup-ready");
+        sample_state_machine("setup-ready");
+        sample_selector("Weap_Equip_MSG", 0, "setup-ready");
+        sample_selector("MacEquipMSG", 1, "setup-ready");
         // v165: the SourceTimeline transient capture (2026-12-03, docs/diagnostics/
         // world-equip-truth-20261203) settles both words against a real mace equip:
         //   iRightHandType      0 -> 4   (index 35, 0.015 s after the equipment revision)
@@ -1279,8 +1399,16 @@ namespace animation::behavior_graph::panel_clip_projection
         // panel resolved Gunslicer's sword replacement instead of Smooth Mace.
         // iRightHandType is also the hkbManualSelectorGenerator index (n=13), so 4 selects
         // the mace branch there as well - the two readings are not in conflict.
+        //
+        // 2026-12-08 A/B: the retest contract asks for two isolated runs that differ only in
+        // iRightHandEquipped. The world reaches the standing equip subtree with 4/0 (v196:
+        // iRightHandType=4 in place, iRightHandEquipped still 0 when Mac_Equip activates), so
+        // `observed` reproduces the pre-draw world values while `weapon-type` keeps the shipped
+        // 4/4 pre-write. iRightHandType is always the target type: it is the selector input and
+        // the world already has it in place 714 ms before the transition.
         window.inputs[Right_Type].value = weapon_type;
-        window.inputs[Right_Equipped].value = weapon_type;
+        window.inputs[Right_Equipped].value
+            = equipped_write_value(a_equipped_write, window.inputs[Right_Equipped].value, weapon_type);
         // v163: G6's v41 world sequence clears bIsInMT 1->0 as the equip begins (46.823,
         // ~0.2 s after currentDefaultState enters 10). v162 showed the private graph sitting
         // at bIsInMT=1 with currentDefaultState=0 for the whole drive, and WeapEquip moved
@@ -1372,6 +1500,9 @@ namespace animation::behavior_graph::panel_clip_projection
         if (!window.capture.failure.empty()) return fallback(window.capture.failure, "dispatch");
         if (!collect("dispatch", 0)) return fallback("active-topology-unavailable", "dispatch");
         source_control.checkpoint("after-dispatch");
+        sample_state_machine("after-dispatch");
+        sample_selector("Weap_Equip_MSG", 0, "after-dispatch");
+        sample_selector("MacEquipMSG", 1, "after-dispatch");
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=step step=0 active={} captured={}",
             actor_id, request, active_nodes(*graph).size(), window.clip_count);
 
@@ -1397,12 +1528,25 @@ namespace animation::behavior_graph::panel_clip_projection
             if (!collect("update", step)) return fallback("active-topology-unavailable", "update");
             logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=step step={} active={} captured={}",
                 actor_id, request, step, active_nodes(*graph).size(), window.clip_count);
+            sample_state_machine(step == 1 ? "after-update-1" : "after-update");
+            sample_selector("Weap_Equip_MSG", 0, step == 1 ? "after-update-1" : "after-update");
+            sample_selector("MacEquipMSG", 1, step == 1 ? "after-update-1" : "after-update");
         }
         source_control.checkpoint("before-cleanup");
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=drive-done steps={} captured={} armed={} "
             "capture-calls={} single-play={} active={}", actor_id, request, Update_Steps, window.clip_count, window.armed,
             window.capture_calls, window.single_play_calls, active_nodes(*graph).size());
         log_domain("drive-done");
+        sample_state_machine("drive-done");
+        // One line for the whole run: did the machine ever sit in Weap_Equip_State, and where did
+        // it end up? `held` means the transition survived the drive; `rolled-back` means it
+        // entered and left; `never-entered` means the event did not move the outer machine at all.
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=sm-summary group={} entered={} last={} "
+            "outcome={} captured={} captured-names='{}'",
+            actor_id, request, equipped_write_mode_name(a_equipped_write), equip_state_seen, equip_state_last,
+            state_machine_outcome_name(classify_state_machine_outcome(equip_state_last >= 0, equip_state_seen > 0,
+                equip_state_seen > 0 && equip_state_last != Weap_Equip_State_Id)),
+            window.clip_count, window.prefilter_names.data());
         if (base.ambiguous()) return fallback("ambiguous-base");
         if (base.name().empty()) return fallback("no-standing-equip-activation");
         // v160: the confirm step that re-collected clips after all three updates required the

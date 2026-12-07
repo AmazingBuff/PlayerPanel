@@ -1074,7 +1074,8 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
             else
             {
                 preferred_base = behavior_graph::panel_clip_projection::standing_equip_base(
-                    *state.graph, previous_type, weapon_type, state.actor_id, state.generation);
+                    *state.graph, previous_type, weapon_type, state.actor_id, state.generation,
+                    panel_clip_projection_equipped());
             }
             if (!preferred_base.empty())
             {
