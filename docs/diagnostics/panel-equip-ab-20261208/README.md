@@ -85,9 +85,10 @@
 | --- | --- | --- |
 | v198 | `v198-equiv-ab-20261208-7f136f824e` | run1 所用版本。 |
 | v199 | `v199-sm-mode-20261208-9acb2525b7` | 修正 `sm-summary` 回退判定，新增 `trail` 与 `prefilter-modes`。4/4 与 4/0 两组共用该二进制。 |
-| v200 | `v200-substep-20261209-af8027da38` | 首步子边界采样：`phase=substep` 四个边界 + `phase=substep-summary` 判定路径。**当前安装位**。 |
+| v200 | `v200-substep-20261209-af8027da38` | 首步子边界采样：`phase=substep` 四个边界 + `phase=substep-summary` 判定路径。 |
+| v201 | `v201-queue-content-20261209-d6206bd22e` | `phase=substep` 追加环内事件 ID、三读数与 `holds-weap-equip`。**当前安装位**。 |
 
-三轮均为干净树、无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。注意 `PATH` 上的 CMake 3.31 不认识 `Visual Studio 18 2026` 生成器，构建需用 VS 自带的 4.3（`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`）。
+四轮均为干净树、无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。注意 `PATH` 上的 CMake 3.31 不认识 `Visual Studio 18 2026` 生成器，构建需用 VS 自带的 4.3（`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`）。
 
 | 件 | 字节 | SHA-256 |
 | --- | ---: | --- |
@@ -97,10 +98,12 @@
 | v199 CharacterPanel.pdb | 37,662,720 | `D2674D41CBB761AACF885D428581E5C56ECF330BB5A5CAC09609755B399C46BD` |
 | v200 CharacterPanel.dll | 2,285,056 | `D19158DA1AFD2B05E8D0A7E7D514A1EA36EC1513F2361C7EC8B0828F63A00AD7` |
 | v200 CharacterPanel.pdb | 37,736,448 | `6BDCC472D7E6129A39DCC1C022080E0EDF10A97DCB84BBDA328BD0812C4C44FD` |
+| v201 CharacterPanel.dll | 2,286,592 | `88F343EAF706392C47FD38E2C3DC6FA6B5A6B592EB63E3B68390C7A54BF6DAAD` |
+| v201 CharacterPanel.pdb | 37,761,024 | `87A4E49280569CBE036FD6B9BA49974EA5DEE65EAAB4CB2D026A3F03BCF67749` |
 
-归档在 `dist/v198-equiv-ab-20261208/`（含 group40/group44 两份 INI，仅 A/B 一行不同）、`dist/v199-sm-mode-20261208/` 与 `dist/v200-substep-20261209/`。v196 三件套备份在 `dist/deploy-backup-20261208-v196/`，v198 在 `dist/deploy-backup-20261208-v198/`，v199 在 `dist/deploy-backup-20261208-v199/`。
+归档在 `dist/v198-equiv-ab-20261208/`（含 group40/group44 两份 INI，仅 A/B 一行不同）、`dist/v199-sm-mode-20261208/`、`dist/v200-substep-20261209/` 与 `dist/v201-queue-content-20261209/`。v196 三件套备份在 `dist/deploy-backup-20261208-v196/`，v198 在 `dist/deploy-backup-20261208-v198/`，v199 在 `dist/deploy-backup-20261208-v199/`，v200 在 `dist/deploy-backup-20261209-v200/`。
 
-离线测试：`panel_clip_projection_ab_policy_test` 20 例（v200 新增 8 例覆盖回退判定与状态/身份格式化）、`panel_clip_projection_test` 2 例、`child_sync_probe_policy_test` 24 例、`world_equip_probe_policy_test` 14 例，全部通过。
+离线测试：`panel_clip_projection_ab_policy_test` 26 例（v201 新增 6 例覆盖快照校验与格式化）、`panel_clip_projection_test` 2 例、`child_sync_probe_policy_test` 24 例、`world_equip_probe_policy_test` 14 例，全部通过。
 
 ```powershell
 # x64 VS developer shell, MSVC 14.52.37025
@@ -230,7 +233,6 @@ substep-summary path=same-instance-wrote queue-changed=1 states='10>0>0>0' insta
 因此这不是"状态机沿某条边转移到了 0"，而是**活动树重建或队列清空导致的复位/重启**，与 `Weap_Equip_State` 的正常出口无关。
 
 ### 下一轮：定位 `0xBB04B7` 清除前的事件
-
 已排除的路径不再重复：
 
 | 候选 | 状态 |
@@ -242,6 +244,40 @@ substep-summary path=same-instance-wrote queue-changed=1 states='10>0>0>0' insta
 
 剩下一件事：`63602` 内 `0xBB04B7` / `0xBB04BB` 清除之前，队列里有哪些事件 ID、计数是多少。这需要在写入点做一次有界采样（诊断构建在 `63583` 入口读队列头，或调试器断在 `0xBB04B7`）。目标是回答"清掉的队列里是否正是我们自己派发的 `WeapEquip`"——若是，则投影的 `dispatch` 把事件推进了队列，但 `63602` 的零时间更新在同一个调用里把它清掉，导致状态先进入 `10` 又被复位。
 
+### v201：清队列前的内容（2026-12-09 已实现并部署，待上机）
+
+v200 把机制锁在 `63602` 内的清队列分支上，v201 直接在 `phase=substep` 行里打印那个环的内容，不再需要新钩子或调试器——因为 `before-pipeline` 采到的就是清除前一刻的队列。
+
+布局取自 AE 1.6.1170 反汇编（未加密镜像，RVA）：
+
+```
+63583 0xBB04AE  cmp  byte ptr [rcx+0x243], 0    ; 63602 在 0xBB4CBC 置的 shell 标志
+63583 0xBB04B7  mov  qword ptr [rbx+0x0C], 0    ; 游标 := 0
+63583 0xBB04BB  mov  dword ptr [rbx+0x14], 0    ; 计数 := 0
+58344 0xAB3150  movsxd rdx, [rbx+0x0C]          ; 排干: 游标
+58344 0xAB3154  mov  rax, [rbx]                 ;       数组基址
+58344 0xAB315B  movups xmm0, [rax+rcx*8]        ;       元素 0x18 字节, index*3*8
+58344 0xAB3168  cmp  eax, [rbx+8]               ;       容量, 环绕
+58344 0xAB3174  dec  dword ptr [rbx+0x14]       ;       计数--
+58344 0xAB3189  mov  eax, [rsp+0x20]            ;       元素 +0x00 = 事件 ID
+```
+
+即：数组基址 `+0x00`、容量 `+0x08`、游标 `+0x0C`、计数 `+0x14`，元素 stride `0x18`（`hkbEvent`：`{u32 id, u32 pad, hkRefPtr payload, hkbNode* sender}`），事件 ID 在元素 `+0x00`。
+
+新增字段（追加在 `phase=substep` 行末尾）：
+
+| 字段 | 含义 |
+| --- | --- |
+| `queue-count` / `queue-cursor` / `queue-capacity` | 环头三读数 |
+| `queue-ids='2,49'` | 按游标顺序的实际事件 ID 列表 |
+| `queue-truncated` | 环内条目超过 16 条保留上限 |
+| `queue-implausible` | 头部不自洽（游标越界/计数超容量），此时不读元素 |
+| `holds-weap-equip` | 列表里是否含事件 ID `2`（`WeapEquip`） |
+
+读取有界（≤16 条）且先校验头部；不自洽时只报 `queue-implausible=1` 而不解引用。
+
+判读：`before-pipeline` 的 `holds-weap-equip=1` 即证明投影的 `dispatch` 把事件排进队列、而 `63602` 的零时间更新在同一个调用里把它清掉——这是"状态先到 `10` 再被复位"的完整因果。若为 `0`，则队列里是别的事件，需按 `queue-ids` 的实际值回头查是谁推进去的。
+
 ### 取名路径的处理依据
 
 `hkbClipGenerator::Clone` 在 `0xACE3EE` 进入复制构造，`0xACD537` 执行 `memcpy(dst+0x58, src+0x58, 0x1C)`，保留其中的 `mode(+0x72)`。投影钩子在当次原生 `Activate` 前读到 `mode=1`。世界探针记录了片段名和归属图，尚缺同一节点的世界模式和 HKX 模板原值。取名路径可保留原播放模式，让通过站立父链和唯一性校验的 `kModeLooping` 装备候选参加基础片段名选择。 [投影 Activate 钩子](../../../src/animation/oar/clip_activate.cpp#L267) · [世界采集字段](../../../src/animation/behavior_graph/world_equip_probe.cpp#L380)
@@ -250,6 +286,6 @@ substep-summary path=same-instance-wrote queue-changed=1 states='10>0>0>0' insta
 
 - 复制 `config/CharacterPanel.ini` 到安装位时保留其余键；A/B 键只在 `PanelClipProjection=true` 时生效。
 - `observed` 沿用预先读取的装备值。观察值为 `4` 时两组实际派发相同，保留 `dispatch right-equipped=0` 的 `observed` 轮次才能与 `4/4` 比较。
-- 采样只读。`phase=sm`、`phase=selector` 与 `phase=substep` 不写游戏内存，只读取状态机、选择器与队列头字段。
-- 一次会话只装一个 DLL。当前安装位为 v200（`v200-substep-20261209-af8027da38`），INI 为产品默认档 `PanelClipProjectionEquipped=weapon-type`（`94778AC4…4EF428`）。4/0 组所用的 `observed` 配置在 `dist/v198-equiv-ab-20261208/CharacterPanel-group40.ini`。
-- v200 的 `phase=substep` 只在 `step=1` 打印，每次请求 4 行 + 1 行 `substep-summary`，不会因多次请求撑大日志。
+- 采样只读。`phase=sm`、`phase=selector` 与 `phase=substep` 不写游戏内存，只读取状态机、选择器与队列头/环内事件 ID。
+- 一次会话只装一个 DLL。当前安装位为 v201（`v201-queue-content-20261209-d6206bd22e`），INI 为产品默认档 `PanelClipProjectionEquipped=weapon-type`（`94778AC4…4EF428`）。4/0 组所用的 `observed` 配置在 `dist/v198-equiv-ab-20261208/CharacterPanel-group40.ini`。
+- v200 的 `phase=substep` 只在 `step=1` 打印，每次请求 4 行 + 1 行 `substep-summary`，不会因多次请求撑大日志。队列读取是同一批采样的附带字段，不增加行数。
