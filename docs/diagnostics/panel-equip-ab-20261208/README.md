@@ -29,7 +29,40 @@
 - 取名回退的直接原因是模式检查。`Mac_Equip.hkx` 到达 `capture_clip` 时为 `kModeLooping(1)`，采集只接受 `kModeSinglePlay(0)`，因此 `captured=0` 并返回 `no-standing-equip-activation`。旧 selector 随后提供同名基础片段，面板接受 Smooth Moveset 的钉锤替换。 [预过滤与回退](CharacterPanel-v199-group44-run1.log#L213) · [面板接受记录](CharacterPanel-v199-group44-run1.log#L306)
 - `10 → 0` 发生在派发返回至首步驱动返回之间。这个区间包含 `63602`、显式 `63587` 和 `63581`，`after-update-1` 的采样还无法指出哪个子调用写回状态或换入了初始化为 `0` 的实例。 [首步回落读数](CharacterPanel-v199-group44-run1.log#L199) · [首步驱动调用](../../../src/animation/behavior_graph/panel_clip_projection.cpp#L1454)
 
-两轮实测都使用 `weapon-type`，`setup-ready` 的 `0` 只代表预写前的读数。`4/4` 组已能选到 `Mac_Equip`。若需评估 `iRightHandEquipped` 对模式或状态回落的影响，补测 `observed`，用 `dispatch` 行确认实际输入为 `4/0`。 [v198 原始读数](CharacterPanel-v198-group44-run1.log#L189)
+`setup-ready` 的 `0` 只代表预写前的读数；`dispatch` 行才是该组实际写入的值。 [v198 原始读数](CharacterPanel-v198-group44-run1.log#L189)
+
+## 结果（2026-12-08 run2，4/0 组）
+
+`observed` 组用同一份 v199 二进制（`7FDBCC65…1E3C19`）、同一存档与钉锤、同一动画项目，仅把安装位 INI 的 `PanelClipProjectionEquipped` 改为 `observed`（`d4AB94B5…CCD766`）。启动行确认为 `equipped-write=observed`。
+
+| 项 | 值 |
+| --- | --- |
+| 日志 | [CharacterPanel-v199-group40-run1.log](CharacterPanel-v199-group40-run1.log) |
+| 字节 | 319,673 |
+| SHA-256 | `4CE0BE64CFE806750FA7767193078C0CC18D8C8FC7DB8362AF2E26C7A29CA7F3` |
+| 请求 | `request=2`、`request=5`，两轮都报 `group=observed` |
+
+`request=2` 的 38 条 `PANEL CLIP PROJECTION` 记录与 4/4 轮的同一请求段做地址/哈希归一化后 diff，**只有两行不同**，且正是自变量本身：
+
+| 行 | 4/4 | 4/0 |
+| --- | --- | --- |
+| `phase=dispatch` | `right-equipped=4` | `right-equipped=0` |
+| `phase=domain tag=drive-done` | `iRightHandEquipped=4` | `iRightHandEquipped=0` |
+
+其余读数逐位相同，`request=5` 也复现同一形状：
+
+| 采样点 | 4/0 组读数 |
+| --- | --- |
+| `setup-ready` | `state=0`、`sync-index=113`、`sync-word=0`、`4/0`、`IsNPC=0` |
+| `after-dispatch` | `state=10`、`state-index=2`、`sync-word=10`；`Weap_Equip_MSG 4→4`、`MacEquipMSG 0→0` |
+| `after-update-1` | `state=0`、`sync-word=0`，活动节点 `111 → 97`，两 selector 离开活动集 |
+| `sm-summary` | `entered=1 exited=1 trail='0->10->0' outcome=rolled-back`、`captured-names='Animations\Mac_Equip.hkx'`、**`prefilter-modes='1'`** |
+| `phase=equip` | `outcome=fallback reason=no-standing-equip-activation`；随后旧 selector 兜底 `SELECTOR WALK query type=4 first='Animations\Mac_Equip.hkx'` → `ANIMATION PANEL … status=replacement bound='…Smooth Moveset - Mace\Mace Equip Base\mac_equip.hkx'` |
+| 清理后 | 两请求均 `source-control outcome=stable`、106 活动节点、`word-count=652` |
+
+**判读：`iRightHandEquipped` 的提前写入（4/4 对 4/0）既不是状态回退的原因，也不是 `kModeLooping` 的来源。** 该词从投影缺陷候选中排除；剩余的候选（首步驱动中的实例替换、`0xBB4CBC` 置位后的队列清理）都是纯执行路径问题，与输入词组合无关，下一轮只需打一条路径。
+
+两轮各 14 条 `[W]`，内容逐条相同（Studio 灯光账本与 DAC 惰性自标记子集限制），与投影无关。
 
 ## run1 修正
 
@@ -51,7 +84,7 @@
 | 轮次 | 身份 | 说明 |
 | --- | --- | --- |
 | v198 | `v198-equiv-ab-20261208-7f136f824e` | run1 所用版本。 |
-| v199 | `v199-sm-mode-20261208-9acb2525b7` | 修正 `sm-summary` 回退判定，新增 `trail` 与 `prefilter-modes`。**当前安装位**。 |
+| v199 | `v199-sm-mode-20261208-9acb2525b7` | 修正 `sm-summary` 回退判定，新增 `trail` 与 `prefilter-modes`。**当前安装位**（4/4 与 4/0 两组共用）。 |
 
 两轮均为干净树、无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。
 
@@ -119,7 +152,7 @@ DetailedAnimationTrace=true
 
 | 观察 | 结论 |
 | --- | --- |
-| `outcome=rolled-back`，`trail='0->10->0'` | 外层进入装备态，首步驱动结束时已回到 `0`。用子阶段采样定位第一次出现 `0` 的位置。 |
+| `outcome=rolled-back`，`trail='0->10->0'` | 外层进入装备态，首步驱动结束时已回到 `0`。用子阶段采样定位第一次出现 `0` 的位置。两组的 4/4 与 4/0 都是这个形状，所以该形状不能再用预写词解释。 |
 | `entered=0`，采样的 `state` 均为 `0` | 核对事件是否到达目标状态机，以及派发窗口内的状态写入。 |
 | `captured-names` 中的 `Mac_Equip` 对应 `prefilter-modes='1'`，`captured=0` | 片段已经到达回调，播放模式检查拒收。 |
 | 预过滤记录里没有 `Mac_Equip` | 先核对回调次数与记录上限，再追选择器和活动父链。 |
@@ -154,4 +187,4 @@ AE 1.6.1170 的原生调用和仓库中的独立图均以 `63602(空临时壳, �
 - 复制 `config/CharacterPanel.ini` 到安装位时保留其余键；A/B 键只在 `PanelClipProjection=true` 时生效。
 - `observed` 沿用预先读取的装备值。观察值为 `4` 时两组实际派发相同，保留 `dispatch right-equipped=0` 的 `observed` 轮次才能与 `4/4` 比较。
 - 采样只读。`phase=sm` 与 `phase=selector` 不写游戏内存，只读取状态机与选择器字段。
-- 一次会话只装一个 DLL。当前安装位为 v199（`v199-sm-mode-20261208-9acb2525b7`）。
+- 一次会话只装一个 DLL。当前安装位为 v199（`v199-sm-mode-20261208-9acb2525b7`），INI 已回退到 `PanelClipProjectionEquipped=weapon-type`（产品默认档，`bb40A910…CEBD`）。4/0 组所用的 `observed` 配置在 `dist/v198-equiv-ab-20261208/CharacterPanel-group40.ini`。
