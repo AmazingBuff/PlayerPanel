@@ -216,5 +216,199 @@ namespace animation::behavior_graph::panel_clip_projection
     {
         return a_sample.found && a_sample.effective == a_expected;
     }
+
+    // v200: the first drive step rolls the outer nine-state machine from Weap_Equip_State(10)
+    // back to 0. Two mechanisms fit that observation, and they need different fixes:
+    //   - the machine instance is replaced during the step (active-tree rebuild starting from
+    //     startStateID=0), or
+    //   - the same instance commits 0 itself (an event drained inside the step).
+    // The 2026-12-08 A/B excluded the input words, so the question is purely which path runs.
+    // Identity is the nodeClone pointer: a different pointer holding 0 and the same pointer
+    // holding 0 are different mechanisms.
+    //
+    // The queue hash rides along because 63602 sets the shell's +0x243 and 63583 clears the
+    // event queue's cursor and count when it observes that flag. A queue that changes state
+    // between two boundaries is the one observable signature of that branch.
+    struct MachineIdentitySample
+    {
+        bool found{ false };
+        std::uintptr_t instance{ 0 };  // hkbStateMachine node clone
+        std::uintptr_t authored{ 0 };  // the node template it was cloned from
+        std::int32_t state_id{ 0 };
+        std::int32_t state_index{ 0 };
+        bool entered{ false };
+        bool is_active{ false };
+        std::size_t active_nodes{ 0 };
+        std::uint64_t queue_hash{ 0 };
+        bool queue_hashed{ false };
+        bool queue_changed{ false };
+    };
+
+    [[nodiscard]] inline MachineIdentitySample read_machine_identity_sample(bool a_found, std::uintptr_t a_instance,
+        std::uintptr_t a_authored, std::int32_t a_state_id, std::uint16_t a_index_and_entered, bool a_is_active,
+        std::size_t a_active_nodes, std::uint64_t a_queue_hash, bool a_queue_hashed,
+        std::uint64_t a_previous_queue_hash, bool a_previous_queue_valid) noexcept
+    {
+        MachineIdentitySample sample{};
+        sample.found = a_found;
+        if (!a_found) return sample;
+        sample.instance = a_instance;
+        sample.authored = a_authored;
+        sample.state_id = a_state_id;
+        // Same packing as StateMachineSample: bit0 entered, high bits index.
+        sample.entered = (a_index_and_entered & 0x1u) != 0;
+        sample.state_index = static_cast<std::int32_t>(a_index_and_entered >> 1);
+        sample.is_active = a_is_active;
+        sample.active_nodes = a_active_nodes;
+        sample.queue_hash = a_queue_hash;
+        sample.queue_hashed = a_queue_hashed;
+        sample.queue_changed = a_queue_hashed && a_previous_queue_valid && a_queue_hash != a_previous_queue_hash;
+        return sample;
+    }
+
+    enum class RollbackPath : std::uint8_t
+    {
+        e_unknown,
+        e_never_entered,
+        e_held,
+        e_absent,
+        e_instance_replaced,
+        e_same_instance_wrote
+    };
+
+    [[nodiscard]] inline char const* rollback_path_name(RollbackPath a_path) noexcept
+    {
+        switch (a_path)
+        {
+        case RollbackPath::e_never_entered: return "never-entered";
+        case RollbackPath::e_held: return "held";
+        case RollbackPath::e_absent: return "instance-absent";
+        case RollbackPath::e_instance_replaced: return "instance-replaced";
+        case RollbackPath::e_same_instance_wrote: return "same-instance-wrote";
+        case RollbackPath::e_unknown: return "unknown";
+        }
+        return "unknown";
+    }
+
+    // Index of the last sample still in the equip state, the first sample after it, and whether
+    // the queue header moved anywhere in between. Indices let the log name the boundary instead
+    // of forcing a diff across six rows.
+    struct RollbackVerdict
+    {
+        RollbackPath path{ RollbackPath::e_unknown };
+        std::size_t entered_index{ 0 };
+        std::size_t exited_index{ 0 };
+        bool queue_changed{ false };
+    };
+
+    [[nodiscard]] inline RollbackVerdict classify_substep_rollback(
+        std::span<MachineIdentitySample const> a_samples) noexcept
+    {
+        RollbackVerdict verdict{};
+        if (a_samples.empty()) return verdict;
+        std::size_t entered = a_samples.size();
+        for (std::size_t i = 0; i < a_samples.size(); ++i)
+            if (a_samples[i].found && a_samples[i].state_id == Weap_Equip_State_Id)
+            {
+                entered = i;
+                break;
+            }
+        if (entered == a_samples.size())
+        {
+            verdict.path = RollbackPath::e_never_entered;
+            return verdict;
+        }
+        verdict.entered_index = entered;
+
+        const auto any_queue_change = [&a_samples](std::size_t a_from, std::size_t a_to)
+        {
+            for (std::size_t i = a_from; i <= a_to; ++i)
+                if (a_samples[i].queue_changed) return true;
+            return false;
+        };
+
+        for (std::size_t i = entered + 1; i < a_samples.size(); ++i)
+        {
+            if (a_samples[i].found && a_samples[i].state_id == Weap_Equip_State_Id) continue;
+            verdict.exited_index = i;
+            verdict.queue_changed = any_queue_change(entered, i);
+            // A missing instance is its own outcome: the machine left the active set entirely,
+            // which a state word alone cannot distinguish from a write.
+            if (!a_samples[i].found) verdict.path = RollbackPath::e_absent;
+            else
+                verdict.path = a_samples[i].instance == a_samples[entered].instance
+                    ? RollbackPath::e_same_instance_wrote : RollbackPath::e_instance_replaced;
+            return verdict;
+        }
+        verdict.queue_changed = any_queue_change(entered, a_samples.size() - 1);
+        verdict.path = RollbackPath::e_held;
+        return verdict;
+    }
+
+    // Compact per-boundary traces so one log line carries all five boundaries. State ids join
+    // with '>'; an absent sample is '-'. The instance trace carries exactly one character per
+    // boundary - no separator, because every token is a single character - so it lines up
+    // index-for-index with the state items: '1' is the baseline, '=' the same pointer as the
+    // previous boundary, '!' a different one, '+' a machine that came back after an absence,
+    // '-' an absent machine. Read side by side, a state drop next to '=' is a commit on the
+    // instance we already had while the same drop next to '!' is a replacement.
+    [[nodiscard]] inline std::span<char const> format_state_trace(std::span<MachineIdentitySample const> a_samples,
+        std::span<char> a_out) noexcept
+    {
+        std::size_t used = 0;
+        for (std::size_t i = 0; i < a_samples.size(); ++i)
+        {
+            if (i != 0)
+            {
+                if (used + 1 >= a_out.size()) break;
+                a_out[used++] = '>';
+            }
+            MachineIdentitySample const& sample = a_samples[i];
+            if (!sample.found)
+            {
+                if (used + 1 >= a_out.size()) break;
+                a_out[used++] = '-';
+                continue;
+            }
+            const std::int32_t value = sample.state_id;
+            // Bound to three digits: every state id in 0_Master is below 100, and a negative id
+            // would mean a misread rather than a real state.
+            if (value < 0 || value > 999)
+            {
+                if (used + 1 >= a_out.size()) break;
+                a_out[used++] = '?';
+                continue;
+            }
+            char digits[4]{};
+            std::size_t count = 0;
+            std::int32_t rest = value;
+            do
+            {
+                digits[count++] = static_cast<char>('0' + rest % 10);
+                rest /= 10;
+            } while (rest > 0);
+            if (used + count >= a_out.size()) break;
+            for (std::size_t d = 0; d < count; ++d) a_out[used++] = digits[count - 1 - d];
+        }
+        if (used < a_out.size()) a_out[used] = '\0';
+        return { a_out.data(), used };
+    }
+
+    [[nodiscard]] inline std::span<char const> format_instance_trace(std::span<MachineIdentitySample const> a_samples,
+        std::span<char> a_out) noexcept
+    {
+        std::size_t used = 0;
+        for (std::size_t i = 0; i < a_samples.size(); ++i)
+        {
+            if (used + 1 >= a_out.size()) break;
+            MachineIdentitySample const& sample = a_samples[i];
+            if (!sample.found) a_out[used++] = '-';
+            else if (i == 0) a_out[used++] = '1';
+            else if (!a_samples[i - 1].found) a_out[used++] = '+';
+            else a_out[used++] = sample.instance == a_samples[i - 1].instance ? '=' : '!';
+        }
+        if (used < a_out.size()) a_out[used] = '\0';
+        return { a_out.data(), used };
+    }
 }
 PLUGIN_NAMESPACE_END

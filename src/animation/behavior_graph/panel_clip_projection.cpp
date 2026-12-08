@@ -61,6 +61,11 @@ namespace animation::behavior_graph::panel_clip_projection
         constexpr std::size_t Authored_Node_Limit = 262144;
         constexpr std::int32_t Authored_Child_Limit = 32768;
         constexpr std::size_t Queue_Header_Bytes = 0x21;
+        // v200: 63602's internal zero-time update plus the explicit step, sampled at every
+        // boundary inside the first drive. Four snapshots cover the recipe: before the pipeline
+        // call, after its internal zero-time pass returns, after the explicit 63587, and after
+        // 63581. A fifth is the post-loop sample the older rows already print.
+        constexpr std::size_t Substep_Sample_Limit = 8;
         constexpr std::size_t Children_Slot = 9;
         constexpr std::size_t Clone_Slot = 0xC;
         constexpr std::size_t Sync_Slot = 0x19;
@@ -731,8 +736,7 @@ namespace animation::behavior_graph::panel_clip_projection
             item.id = clip.id;
         }
 
-        RE::hkbAnimationBindingSet const* binding_set(RE::hkbCharacter const& character) noexcept
-        {
+        RE::hkbAnimationBindingSet const* binding_set(RE::hkbCharacter const& character) noexcept        {
             if (character.animationBindingSet) return character.animationBindingSet.get();
             return character.setup ? character.setup->animationBindingSet.get() : nullptr;
         }
@@ -1408,6 +1412,56 @@ namespace animation::behavior_graph::panel_clip_projection
                 sample.generator_count, sample.changed ? 1 : 0);
             return sample;
         };
+        // v200: the first drive step is where Weap_Equip_State(10) becomes 0, and two different
+        // mechanisms fit. `63602` runs its own zero-time update (`63587` with dt=0) before the
+        // explicit dt=1/60 step; either that internal pass replaces the machine instance, or the
+        // outer machine's own event drain commits 0 on the instance we already sampled. Identity
+        // is the nodeClone pointer, because only that separates the two. The queue header rides
+        // along: 63602 sets the shell's +0x243 and 63583 clears the queue cursor/count when it
+        // sees that flag, so a moving queue is the only direct signature of that branch.
+        std::array<MachineIdentitySample, Substep_Sample_Limit> substep_samples{};
+        std::size_t substep_count = 0;
+        std::uint64_t last_queue_hash = 0;
+        bool last_queue_valid = false;
+        const auto sample_machine_identity = [&](std::string_view tag)
+        {
+            RE::hkbStateMachine const* machine = nullptr;
+            std::uintptr_t authored = 0;
+            std::int32_t matches = 0;
+            for (RE::hkbNodeInfo const& node : active_nodes(*graph))
+            {
+                if (!node.nodeClone) continue;
+                char const* const name = node.nodeClone->name.c_str();
+                if (!name || std::string_view{ name } != Default_Behavior_Name) continue;
+                if (*reinterpret_cast<std::uintptr_t const*>(node.nodeClone) != RE::VTABLE_hkbStateMachine[0].address())
+                    continue;
+                machine = static_cast<RE::hkbStateMachine const*>(node.nodeClone);
+                authored = reinterpret_cast<std::uintptr_t>(node.nodeTemplate);
+                ++matches;
+            }
+            std::uint64_t queue_hash = 0;
+            bool queue_hashed = false;
+            if (void const* const queue = character.eventQueue.get())
+            {
+                queue_hash = snapshot_hash({ static_cast<std::byte const*>(queue), Queue_Header_Bytes });
+                queue_hashed = true;
+            }
+            const MachineIdentitySample sample = read_machine_identity_sample(machine != nullptr,
+                reinterpret_cast<std::uintptr_t>(machine), authored, machine ? machine->currentStateID : 0,
+                machine ? machine->currentStateIndexAndEntered : 0, machine ? machine->isActive : false,
+                active_nodes(*graph).size(), queue_hash, queue_hashed, last_queue_hash, last_queue_valid);
+            last_queue_hash = queue_hash;
+            last_queue_valid = queue_hashed;
+            if (substep_count < substep_samples.size()) substep_samples[substep_count] = sample;
+            ++substep_count;
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=substep tag={} idx={} found={} matches={} "
+                "instance={:#x} authored={:#x} state={} state-index={} entered={} active={} nodes={} "
+                "queue={:016x} queue-changed={}",
+                actor_id, request, tag, substep_count, sample.found ? 1 : 0, matches, sample.instance, sample.authored,
+                sample.state_id, sample.state_index, sample.entered ? 1 : 0, sample.is_active ? 1 : 0,
+                sample.active_nodes, sample.queue_hash, sample.queue_changed ? 1 : 0);
+            return sample;
+        };
         log_domain("setup-ready");
         sample_state_machine("setup-ready");
         sample_selector("Weap_Equip_MSG", 0, "setup-ready");
@@ -1451,7 +1505,7 @@ namespace animation::behavior_graph::panel_clip_projection
         static const REL::Relocation<FramePipeline> pipeline{ REL::ID(63602) };
         static const REL::Relocation<EngineUpdateWrapper> engine_update{ REL::ID(63587) };
         static const REL::Relocation<SamplingBranch> sample{ REL::ID(63581) };
-        const auto drive_step = [&](float timestep)
+        const auto drive_step = [&](float timestep, bool a_trace_substeps)
         {
             // v158: replicate the G2-verified recipe from drive_graph_step rather than the
             // bare 58329 hkbBehaviorGraph::Update call. v157 showed dispatch moving active
@@ -1459,7 +1513,15 @@ namespace animation::behavior_graph::panel_clip_projection
             // engine only rebuilds active nodes and activates clip generators when its own
             // per-frame wrapper runs. Order and record layout follow
             // drive_step_policy.h / independent_graph.cpp exactly.
+            //
+            // v200: the first step is the one that rolls 10 back to 0, so it is the only step
+            // sampled at the internal boundaries. 63602 splits into an internal zero-time
+            // 63587 and a tail; the explicit call below is the real-time step. A pointer that
+            // changes across one of these four boundaries is an instance replacement; a pointer
+            // that holds while the state word drops is a commit on the instance we already have.
+            if (a_trace_substeps) sample_machine_identity("before-pipeline");
             pipeline(&scratch->shell(), &scratch->shell());
+            if (a_trace_substeps) sample_machine_identity("after-pipeline");
             graph->updateActiveNodes = true;
             alignas(8) std::array<std::byte, 0x30> record{};
             std::memcpy(record.data(), &timestep, sizeof(timestep));
@@ -1467,8 +1529,10 @@ namespace animation::behavior_graph::panel_clip_projection
             record[0x2C] = std::byte{ 1 };
             record[0x2E] = std::byte{ 1 };
             engine_update(&scratch->shell(), record.data(), 0);
+            if (a_trace_substeps) sample_machine_identity("after-engine-update");
             scratch->shell().numAnimBones = static_cast<std::uint16_t>(character.numPoseLocal);
             sample(&scratch->shell(), static_cast<std::uint16_t>(scratch->shell().numAnimBones));
+            if (a_trace_substeps) sample_machine_identity("after-sample");
         };
         UniqueBase base;
         std::size_t checked = 0;
@@ -1533,7 +1597,15 @@ namespace animation::behavior_graph::panel_clip_projection
         {
             write_inputs(window);
             log_context_table(scratch->context(), *graph, *source_graph, "before-update");
-            drive_step(Time_Step);
+            // v200: only the first step walks the rollback, so the extra four boundaries stay
+            // on step 1. Later steps keep the original single-sample shape.
+            const bool trace_substeps = step == 1;
+            if (trace_substeps)
+            {
+                substep_count = 0;
+                last_queue_valid = false;
+            }
+            drive_step(Time_Step, trace_substeps);
             if (!window.capture.failure.empty()) return fallback(window.capture.failure, "update");
             // v172: sample after the first update, when the reference target has been activated and
             // its value array exists. Sampling before the dispatch found no reference node at all
@@ -1554,6 +1626,24 @@ namespace animation::behavior_graph::panel_clip_projection
             sample_state_machine(step == 1 ? "after-update-1" : "after-update");
             sample_selector("Weap_Equip_MSG", 0, step == 1 ? "after-update-1" : "after-update");
             sample_selector("MacEquipMSG", 1, step == 1 ? "after-update-1" : "after-update");
+            if (trace_substeps)
+            {
+                // The first step's verdict: which boundary the equip state left at, whether the
+                // machine instance survived, and whether the queue header moved in the same span.
+                // `same-instance-wrote` and `instance-replaced` need different fixes, so this one
+                // line is the round's answer rather than something to diff out of five rows.
+                const std::span samples{ substep_samples.data(), std::min(substep_count, substep_samples.size()) };
+                const RollbackVerdict verdict = classify_substep_rollback(samples);
+                // Two 48-byte traces cover eight boundaries with room for three-digit ids.
+                std::array<char, 48> states{};
+                std::array<char, 48> instances{};
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=substep-summary "
+                    "samples={} recorded={} entered-index={} exited-index={} path={} queue-changed={} "
+                    "states='{}' instances='{}'",
+                    actor_id, request, substep_count, samples.size(), verdict.entered_index + 1, verdict.exited_index + 1,
+                    rollback_path_name(verdict.path), verdict.queue_changed ? 1 : 0,
+                    format_state_trace(samples, states).data(), format_instance_trace(samples, instances).data());
+            }
         }
         source_control.checkpoint("before-cleanup");
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=drive-done steps={} captured={} armed={} "

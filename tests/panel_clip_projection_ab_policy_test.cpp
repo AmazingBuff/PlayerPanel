@@ -14,15 +14,22 @@
 #endif
 
 using test_plugin::animation::behavior_graph::panel_clip_projection::classify_state_machine_outcome;
+using test_plugin::animation::behavior_graph::panel_clip_projection::classify_substep_rollback;
 using test_plugin::animation::behavior_graph::panel_clip_projection::Default_Behavior_Name;
 using test_plugin::animation::behavior_graph::panel_clip_projection::equipped_write_mode_name;
 using test_plugin::animation::behavior_graph::panel_clip_projection::equipped_write_value;
 using test_plugin::animation::behavior_graph::panel_clip_projection::EquippedWriteMode;
+using test_plugin::animation::behavior_graph::panel_clip_projection::format_instance_trace;
+using test_plugin::animation::behavior_graph::panel_clip_projection::format_state_trace;
+using test_plugin::animation::behavior_graph::panel_clip_projection::MachineIdentitySample;
 using test_plugin::animation::behavior_graph::panel_clip_projection::MT_Behavior_State_Id;
 using test_plugin::animation::behavior_graph::panel_clip_projection::parse_equipped_write_mode;
+using test_plugin::animation::behavior_graph::panel_clip_projection::read_machine_identity_sample;
 using test_plugin::animation::behavior_graph::panel_clip_projection::read_selector_index_sample;
 using test_plugin::animation::behavior_graph::panel_clip_projection::read_state_machine_sample;
 using test_plugin::animation::behavior_graph::panel_clip_projection::reachable_equip_source_states;
+using test_plugin::animation::behavior_graph::panel_clip_projection::RollbackPath;
+using test_plugin::animation::behavior_graph::panel_clip_projection::rollback_path_name;
 using test_plugin::animation::behavior_graph::panel_clip_projection::selector_selected_expected_branch;
 using test_plugin::animation::behavior_graph::panel_clip_projection::state_machine_can_reach_equip;
 using test_plugin::animation::behavior_graph::panel_clip_projection::state_machine_in_equip_state;
@@ -177,6 +184,96 @@ namespace
         assert(!absent.changed);
         assert(!selector_selected_expected_branch(absent, 4));
     }
+
+    // ---- v200: the first-step rollback path ----
+
+    MachineIdentitySample identity(std::uintptr_t instance, std::int32_t state, bool a_found = true)
+    {
+        return read_machine_identity_sample(a_found, instance, instance, state,
+            static_cast<std::uint16_t>(state), true, 111, 0, false, 0, false);
+    }
+
+    void same_instance_holding_zero_is_a_commit()
+    {
+        // after-dispatch 10, then the first drive step commits 0 on the same machine.
+        std::array const samples{ identity(0x1000, Weap_Equip_State_Id), identity(0x1000, 0) };
+        auto verdict = classify_substep_rollback(samples);
+        assert(verdict.path == RollbackPath::e_same_instance_wrote);
+        assert(verdict.entered_index == 0);
+        assert(verdict.exited_index == 1);
+        assert(!verdict.queue_changed);
+    }
+
+    void different_instance_holding_zero_is_a_replacement()
+    {
+        // The active-tree walk cloned a new Default_Behavior and started it at startStateID=0.
+        std::array const samples{ identity(0x1000, Weap_Equip_State_Id), identity(0x2000, 0) };
+        auto verdict = classify_substep_rollback(samples);
+        assert(verdict.path == RollbackPath::e_instance_replaced);
+        assert(verdict.entered_index == 0);
+        assert(verdict.exited_index == 1);
+    }
+
+    void queue_change_is_reported_separately_from_the_path()
+    {
+        // 63602 sets +0x243 and 63583 clears the cursor/count: the header moves while the
+        // instance survives, so the queue line attributes the clear without changing the path.
+        MachineIdentitySample before = read_machine_identity_sample(true, 0x1000, 0x1000, Weap_Equip_State_Id,
+            static_cast<std::uint16_t>(Weap_Equip_State_Id), true, 111, 0xAABB, true, 0, false);
+        MachineIdentitySample after = read_machine_identity_sample(true, 0x1000, 0x1000, 0,
+            0, true, 97, 0xCCDD, true, 0xAABB, true);
+        assert(after.queue_changed);
+        std::array const samples{ before, after };
+        auto verdict = classify_substep_rollback(samples);
+        assert(verdict.path == RollbackPath::e_same_instance_wrote);
+        assert(verdict.queue_changed);
+    }
+
+    void never_entered_and_held_are_distinct()
+    {
+        std::array const never{ identity(0x1000, 0), identity(0x1000, 0) };
+        assert(classify_substep_rollback(never).path == RollbackPath::e_never_entered);
+
+        std::array const held{ identity(0x1000, Weap_Equip_State_Id), identity(0x1000, Weap_Equip_State_Id) };
+        auto verdict = classify_substep_rollback(held);
+        assert(verdict.path == RollbackPath::e_held);
+        assert(verdict.entered_index == 0);
+    }
+
+    void absent_instance_is_its_own_path()
+    {
+        // The machine left the active set entirely, so the state word alone cannot say whether
+        // it was written or discarded.
+        std::array const samples{ identity(0x1000, Weap_Equip_State_Id), identity(0, 0, false) };
+        assert(classify_substep_rollback(samples).path == RollbackPath::e_absent);
+    }
+
+    void empty_trace_reports_unknown()
+    {
+        assert(classify_substep_rollback(std::span<MachineIdentitySample const>{}).path == RollbackPath::e_unknown);
+    }
+
+    void trace_formats_keep_state_and_identity_aligned()
+    {
+        std::array const samples{ identity(0x1000, Weap_Equip_State_Id), identity(0x1000, Weap_Equip_State_Id),
+            identity(0x2000, 0) };
+        std::array<char, 48> states{};
+        std::array<char, 48> instances{};
+        const std::string_view state_text{ format_state_trace(samples, states) };
+        const std::string_view instance_text{ format_instance_trace(samples, instances) };
+        assert(state_text == "10>10>0");
+        // One character per boundary: baseline, same pointer, replaced.
+        assert(instance_text == "1=!");
+    }
+
+    void path_names_are_stable_for_log_parsing()
+    {
+        assert(std::string_view{ rollback_path_name(RollbackPath::e_same_instance_wrote) } == "same-instance-wrote");
+        assert(std::string_view{ rollback_path_name(RollbackPath::e_instance_replaced) } == "instance-replaced");
+        assert(std::string_view{ rollback_path_name(RollbackPath::e_absent) } == "instance-absent");
+        assert(std::string_view{ rollback_path_name(RollbackPath::e_never_entered) } == "never-entered");
+        assert(std::string_view{ rollback_path_name(RollbackPath::e_held) } == "held");
+    }
 }
 
 int main()
@@ -193,6 +290,14 @@ int main()
     outcome_separates_the_three_failure_shapes();
     selector_effective_index_tracks_a_change();
     absent_selector_reports_nothing();
-    std::printf("panel clip projection A/B policy: 12 cases passed\n");
+    same_instance_holding_zero_is_a_commit();
+    different_instance_holding_zero_is_a_replacement();
+    queue_change_is_reported_separately_from_the_path();
+    never_entered_and_held_are_distinct();
+    absent_instance_is_its_own_path();
+    empty_trace_reports_unknown();
+    trace_formats_keep_state_and_identity_aligned();
+    path_names_are_stable_for_log_parsing();
+    std::printf("panel clip projection A/B policy: 20 cases passed\n");
     return 0;
 }
