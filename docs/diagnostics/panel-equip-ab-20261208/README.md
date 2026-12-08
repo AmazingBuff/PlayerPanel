@@ -84,9 +84,10 @@
 | 轮次 | 身份 | 说明 |
 | --- | --- | --- |
 | v198 | `v198-equiv-ab-20261208-7f136f824e` | run1 所用版本。 |
-| v199 | `v199-sm-mode-20261208-9acb2525b7` | 修正 `sm-summary` 回退判定，新增 `trail` 与 `prefilter-modes`。**当前安装位**（4/4 与 4/0 两组共用）。 |
+| v199 | `v199-sm-mode-20261208-9acb2525b7` | 修正 `sm-summary` 回退判定，新增 `trail` 与 `prefilter-modes`。4/4 与 4/0 两组共用该二进制。 |
+| v200 | `v200-substep-20261209-af8027da38` | 首步子边界采样：`phase=substep` 四个边界 + `phase=substep-summary` 判定路径。**当前安装位**。 |
 
-两轮均为干净树、无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。
+三轮均为干净树、无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。注意 `PATH` 上的 CMake 3.31 不认识 `Visual Studio 18 2026` 生成器，构建需用 VS 自带的 4.3（`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`）。
 
 | 件 | 字节 | SHA-256 |
 | --- | ---: | --- |
@@ -94,10 +95,12 @@
 | v198 CharacterPanel.pdb | 37,646,336 | `EC05FE66A3C62FEFEA31D7F4B01838056CF4D9E030B0645A8D1AE8CB99BC2F0A` |
 | v199 CharacterPanel.dll | 2,278,400 | `7FDBCC655418C3085EF08CD5F793CED74DCB3753FFE42197AFF72D4E861E3C19` |
 | v199 CharacterPanel.pdb | 37,662,720 | `D2674D41CBB761AACF885D428581E5C56ECF330BB5A5CAC09609755B399C46BD` |
+| v200 CharacterPanel.dll | 2,285,056 | `D19158DA1AFD2B05E8D0A7E7D514A1EA36EC1513F2361C7EC8B0828F63A00AD7` |
+| v200 CharacterPanel.pdb | 37,736,448 | `6BDCC472D7E6129A39DCC1C022080E0EDF10A97DCB84BBDA328BD0812C4C44FD` |
 
-归档在 `dist/v198-equiv-ab-20261208/`（含 group40/group44 两份 INI，仅 A/B 一行不同）与 `dist/v199-sm-mode-20261208/`。v196 三件套备份在 `dist/deploy-backup-20261208-v196/`，v198 在 `dist/deploy-backup-20261208-v198/`。
+归档在 `dist/v198-equiv-ab-20261208/`（含 group40/group44 两份 INI，仅 A/B 一行不同）、`dist/v199-sm-mode-20261208/` 与 `dist/v200-substep-20261209/`。v196 三件套备份在 `dist/deploy-backup-20261208-v196/`，v198 在 `dist/deploy-backup-20261208-v198/`，v199 在 `dist/deploy-backup-20261208-v199/`。
 
-离线测试：`panel_clip_projection_ab_policy_test` 12 例、`panel_clip_projection_test` 2 例、`child_sync_probe_policy_test` 24 例、`world_equip_probe_policy_test` 14 例，全部通过。
+离线测试：`panel_clip_projection_ab_policy_test` 20 例（v200 新增 8 例覆盖回退判定与状态/身份格式化）、`panel_clip_projection_test` 2 例、`child_sync_probe_policy_test` 24 例、`world_equip_probe_policy_test` 14 例，全部通过。
 
 ```powershell
 # x64 VS developer shell, MSVC 14.52.37025
@@ -152,7 +155,10 @@ DetailedAnimationTrace=true
 
 | 观察 | 结论 |
 | --- | --- |
-| `outcome=rolled-back`，`trail='0->10->0'` | 外层进入装备态，首步驱动结束时已回到 `0`。用子阶段采样定位第一次出现 `0` 的位置。两组的 4/4 与 4/0 都是这个形状，所以该形状不能再用预写词解释。 |
+| `outcome=rolled-back`，`trail='0->10->0'` | 外层进入装备态，首步驱动结束时已回到 `0`。两组的 4/4 与 4/0 都是这个形状，所以该形状不能再用预写词解释；下一步看 `phase=substep-summary` 的 `path=`。 |
+| `phase=substep-summary path=same-instance-wrote` | 同一 `nodeClone` 提交了 `0`。若 `queue-changed=1`，清队列分支命中；若 `0`，追该实例的事件排干。 |
+| `phase=substep-summary path=instance-replaced` | 活动树重建换了实例并从 `startStateID=0` 启动。核对 `states`/`instances` 首次出现 `!` 的边界，再追是谁置了 `updateActiveNodes`。 |
+| `path=held` 与 `phase=sm` 的 `trail` 矛盾 | `substep` 采样在 `sm` 之前，检查两者之间是否还有一次重建。 |
 | `entered=0`，采样的 `state` 均为 `0` | 核对事件是否到达目标状态机，以及派发窗口内的状态写入。 |
 | `captured-names` 中的 `Mac_Equip` 对应 `prefilter-modes='1'`，`captured=0` | 片段已经到达回调，播放模式检查拒收。 |
 | 预过滤记录里没有 `Mac_Equip` | 先核对回调次数与记录上限，再追选择器和活动父链。 |
@@ -165,7 +171,40 @@ DetailedAnimationTrace=true
 
 AE 1.6.1170 的原生调用和仓库中的独立图均以 `63602(空临时壳, 目标图)` 进入每帧管线。投影把同一个已加载的私有壳传给两个参数。`0xBB62AE` 检查首参的 `behaviorGraph(+0x208)`，空壳经 `0xBB62B6` 跳过更新尾段。已加载私有壳到达 `0xBB6378`，先置 `updateActiveNodes(+0x12E)`，随后在 `0xBB63B8` 调用 `63587(dt=0)`。投影还会显式调用 `63587(dt=1/60)`，再调用 `63581` 采样。 [镜像身份](../../../asset/README.md) · [独立图的两参调用](../../../src/animation/behavior_graph/independent_graph.cpp#L239) · [投影驱动](../../../src/animation/behavior_graph/panel_clip_projection.cpp#L1454)
 
-`63602` 在 `0xBB4CBC` 把首参 `+0x243` 置 `1`。内部零时间更新完成后，`63583` 在 `0xBB04AE` 读此标志，置位时由 `0xBB04B7` 和 `0xBB04BB` 清除事件队列的游标和计数。普通分支从 `0xBB0512` 调用 `0xAB30E0`，后者把队列事件交给 `0xAB58A0` 派发。v199 的首步日志缺少该时刻的队列内容，清队列与 `10 → 0` 的因果关系仍待验证。
+`63602` 在 `0xBB4CBC` 把首参 `+0x243` 置 `1`。内部零时间更新完成后，`63583` 在 `0xBB04AE` 读此标志，置位时由 `0xBB04B7` 和 `0xBB04BB` 清除事件队列的游标和计数。普通分支从 `0xBB0512` 调用 `0xAB30E0`，后者把队列事件交给 `0xAB58A0` 派发。
+
+### v200：子边界采样（2026-12-09 已实现并部署）
+
+4/0 组排除了输入词，剩下两个机制需要不同的修法，因此 v200 在**首步内部**按四个边界采样外层 `Default_Behavior`：
+
+| 边界 | 位置 |
+| --- | --- |
+| `before-pipeline` | 进入 `63602` 前 |
+| `after-pipeline` | `63602` 返回后（含其内部零时间 `63587(dt=0)`） |
+| `after-engine-update` | 显式 `63587(dt=1/60)` 返回后 |
+| `after-sample` | `63581` 返回后 |
+
+每次记录 `nodeClone` 指针、`nodeTemplate`、`currentStateID(+0x80)`、`currentStateIndexAndEntered(+0x102)` 拆出的索引与 entered 位、`isActive`、活动节点数，以及事件队列头 `0x21` 字节的 FNV 哈希。判定按指针身份而非状态词：**同一指针持有 `0` 是提交，不同指针是替换，实例消失是独立结果**。
+
+| 行 | 内容 |
+| --- | --- |
+| `phase=substep` | 每个边界一行：`tag=`、`idx=`、`instance=`、`authored=`、`state=`、`state-index=`、`entered=`、`nodes=`、`queue=`、`queue-changed=` |
+| `phase=substep-summary` | `path=`、`entered-index=`、`exited-index=`、`queue-changed=`、`states='…'`、`instances='…'` |
+
+`states` 用 `>` 连接状态号；`instances` 每个边界一个字符（`1` 基线、`=` 同指针、`!` 不同、`+` 从缺失恢复、`-` 缺失），与 `states` 逐项对齐，所以"状态掉到 0 旁边是 `=` 还是 `!`"直接读得出机制。
+
+| `path` | 含义 | 后续修法方向 |
+| --- | --- | --- |
+| `same-instance-wrote` | 同一 `nodeClone` 提交 `0` | 追该实例的事件排干（`+0x243` / 清队列分支） |
+| `instance-replaced` | 活动树重建换了实例并从 `startStateID=0` 启动 | 追重建触发点与 `0xAD7F70 Activate` 的起始态选择 |
+| `instance-absent` | 机器离开活动集 | 核对父链与 `updateActiveNodes` 的重建范围 |
+| `held` / `never-entered` | 未观察到回退 / 事件未推动外层 | 回到 `phase=sm` 的起点读数 |
+
+采样只读，仅 `step=1` 执行；后续步保持原单一采样形状。离线策略用例 20 例全过（新增 8 例覆盖判定与格式化）。 [采样实现](../../../src/animation/behavior_graph/panel_clip_projection.cpp) · [策略与用例](../../../src/animation/behavior_graph/panel_clip_projection_ab_policy.h)
+
+### 会话内仍需的外部读数
+
+若 `path=same-instance-wrote` 且 `queue-changed=1`，说明清队列分支命中；此时还缺清除**前**的队列事件 ID 与计数，需要在 `0xBB04B7` 的写入点做一次调试器或诊断构建采样。`path=instance-replaced` 则缺重建的触发者（哪个 selector 的生效索引变化置了 `updateActiveNodes`）。
 
 沿用已复现的 `4/4` 输入。用诊断构建或调试器记录同一私有图请求中的 `Default_Behavior`，包括 `nodeTemplate`、`nodeClone`、`owner`、`isActive`、`currentStateID(+0x80)`、`previousStateID(+0xF8)` 和同步词。以派发返回时实际状态为 `10` 的实例为起点，再采以下调用边界。
 
@@ -186,5 +225,6 @@ AE 1.6.1170 的原生调用和仓库中的独立图均以 `63602(空临时壳, �
 
 - 复制 `config/CharacterPanel.ini` 到安装位时保留其余键；A/B 键只在 `PanelClipProjection=true` 时生效。
 - `observed` 沿用预先读取的装备值。观察值为 `4` 时两组实际派发相同，保留 `dispatch right-equipped=0` 的 `observed` 轮次才能与 `4/4` 比较。
-- 采样只读。`phase=sm` 与 `phase=selector` 不写游戏内存，只读取状态机与选择器字段。
-- 一次会话只装一个 DLL。当前安装位为 v199（`v199-sm-mode-20261208-9acb2525b7`），INI 已回退到 `PanelClipProjectionEquipped=weapon-type`（产品默认档，`bb40A910…CEBD`）。4/0 组所用的 `observed` 配置在 `dist/v198-equiv-ab-20261208/CharacterPanel-group40.ini`。
+- 采样只读。`phase=sm`、`phase=selector` 与 `phase=substep` 不写游戏内存，只读取状态机、选择器与队列头字段。
+- 一次会话只装一个 DLL。当前安装位为 v200（`v200-substep-20261209-af8027da38`），INI 为产品默认档 `PanelClipProjectionEquipped=weapon-type`（`94778AC4…4EF428`）。4/0 组所用的 `observed` 配置在 `dist/v198-equiv-ab-20261208/CharacterPanel-group40.ini`。
+- v200 的 `phase=substep` 只在 `step=1` 打印，每次请求 4 行 + 1 行 `substep-summary`，不会因多次请求撑大日志。

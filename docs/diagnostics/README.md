@@ -2,7 +2,7 @@
 
 ## 站立装备投影 A/B（2026-12-08，已判读）
 
-[`iRightHandEquipped` 的 4/0 与 4/4 两组](panel-equip-ab-20261208/README.md)：新增 `[Experiment] PanelClipProjectionEquipped` 开关、`Default_Behavior` 状态机实例采样（`+0x80`/`+0x102`/`+0x7C`）、两级 selector 请求/生效索引（`+0x58`/`+0x59`）、`kModeSinglePlay` 检查前的 clip 原名与 mode。三轮实测（v198/v199 两组）落定：两级 selector 解析为 `4 → 0` 与世界一致、外层进入 `Weap_Equip_State(10)` 后首步更新回退（`trail='0->10->0'`）、`Mac_Equip.hkx` 以 `kModeLooping(1)` 到达采集入口被模式门丢弃；**4/0 与 4/4 的投影记录归一化后仅 `dispatch` 与 `drive-done` 两行不同，预写 `iRightHandEquipped` 既非回退原因也非模式来源，已排除**。归档 `dist/v198-equiv-ab-20261208/`、`dist/v199-sm-mode-20261208/`。
+[`iRightHandEquipped` 的 4/0 与 4/4 两组](panel-equip-ab-20261208/README.md)：新增 `[Experiment] PanelClipProjectionEquipped` 开关、`Default_Behavior` 状态机实例采样（`+0x80`/`+0x102`/`+0x7C`）、两级 selector 请求/生效索引（`+0x58`/`+0x59`）、`kModeSinglePlay` 检查前的 clip 原名与 mode。三轮实测（v198/v199 两组）落定：两级 selector 解析为 `4 → 0` 与世界一致、外层进入 `Weap_Equip_State(10)` 后首步更新回退（`trail='0->10->0'`）、`Mac_Equip.hkx` 以 `kModeLooping(1)` 到达采集入口被模式门丢弃；**4/0 与 4/4 的投影记录归一化后仅 `dispatch` 与 `drive-done` 两行不同，预写 `iRightHandEquipped` 既非回退原因也非模式来源，已排除**。**v200（`v200-substep-20261209-af8027da38`，已部署待上机）** 在首步内按四个边界采样实例指针与队列头，`phase=substep-summary path=` 直接区分 `same-instance-wrote` / `instance-replaced` / `instance-absent`。归档 `dist/v198-equiv-ab-20261208/`、`dist/v199-sm-mode-20261208/`、`dist/v200-substep-20261209/`。
 
 ## 站立装备投影与世界侧拔刀（2026-12-07）
 
