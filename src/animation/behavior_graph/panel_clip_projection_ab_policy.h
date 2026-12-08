@@ -410,5 +410,126 @@ namespace animation::behavior_graph::panel_clip_projection
         if (used < a_out.size()) a_out[used] = '\0';
         return { a_out.data(), used };
     }
+
+    // v201: the event queue holds the pending events 63583 drains. 63583's clear branch is the
+    // whole reason the first step resets, and the only missing datum is what it discards, so the
+    // ring is read just before that branch runs.
+    //
+    // Layout taken from the AE 1.6.1170 disassembly (unpacked image, RVAs):
+    //   0xBB04AE  cmp byte ptr [rcx + 0x243], r15b    ; shell flag set by 63602 at 0xBB4CBC
+    //   0xBB04B7  mov qword ptr [rbx + 0x0C], r15     ; cursor  := 0
+    //   0xBB04BB  mov dword ptr [rbx + 0x14], r15d    ; count   := 0
+    //   0xAB3150  movsxd rdx, dword ptr [rbx + 0x0C]  ; drain: cursor
+    //   0xAB3154  mov rax, qword ptr [rbx]            ;        array base
+    //   0xAB315B  movups xmm0, [rax + rcx*8]          ;        0x18-byte element, index*3*8
+    //   0xAB3168  cmp eax, dword ptr [rbx + 8]        ;        capacity, wraparound
+    //   0xAB3174  dec dword ptr [rbx + 0x14]          ;        count--
+    //   0xAB317D  mov dword ptr [rbx + 0x0C], eax     ;        cursor++
+    //   0xAB3189  mov eax, dword ptr [rsp + 0x20]     ; element +0x00 is the event id
+    // The element is hkbEvent: {u32 id, u32 pad, hkRefPtr payload, hkbNode* sender}. Only id is
+    // retained here; payload/sender identity is not needed to answer "was it our WeapEquip".
+    inline constexpr std::size_t Event_Queue_Array_Offset = 0x00;
+    inline constexpr std::size_t Event_Queue_Capacity_Offset = 0x08;
+    inline constexpr std::size_t Event_Queue_Cursor_Offset = 0x0C;
+    inline constexpr std::size_t Event_Queue_Count_Offset = 0x14;
+    inline constexpr std::size_t Event_Queue_Element_Stride = 0x18;
+    // A bounded ring read: the drain itself processes at most five events per call
+    // (0xBB04E6 `cmp di, 5`), and anything beyond this budget is reported rather than hidden.
+    inline constexpr std::size_t Event_Queue_Element_Limit = 16;
+
+    struct EventQueueSnapshot
+    {
+        bool found{ false };
+        bool readable{ false };
+        std::int32_t count{ -1 };
+        std::int32_t cursor{ -1 };
+        std::int32_t capacity{ -1 };
+        std::size_t retained{ 0 };
+        std::array<std::int32_t, Event_Queue_Element_Limit> ids{};
+        // True when the ring held more entries than the retained budget; the count still says how
+        // many there were, so a truncated list is visible instead of looking complete.
+        bool truncated{ false };
+        // Set when the id array itself looked implausible (non-positive capacity, cursor outside
+        // the ring, count above capacity). The header is then quoted for diagnosis only.
+        bool implausible{ false };
+    };
+
+    // a_ids holds the ids the caller managed to read, in ring order starting at the cursor.
+    [[nodiscard]] inline EventQueueSnapshot read_event_queue_snapshot(bool a_found, std::int32_t a_count,
+        std::int32_t a_cursor, std::int32_t a_capacity, std::span<std::int32_t const> a_ids) noexcept
+    {
+        EventQueueSnapshot snapshot{};
+        snapshot.found = a_found;
+        if (!a_found) return snapshot;
+        snapshot.count = a_count;
+        snapshot.cursor = a_cursor;
+        snapshot.capacity = a_capacity;
+        snapshot.retained = std::min(a_ids.size(), Event_Queue_Element_Limit);
+        for (std::size_t i = 0; i < snapshot.retained; ++i) snapshot.ids[i] = a_ids[i];
+        snapshot.truncated = a_ids.size() > snapshot.retained;
+        // hkArray-style ring: count is how many are pending, cursor indexes the next element and
+        // must sit inside [0, capacity). A zero-capacity ring with pending events cannot be real.
+        snapshot.implausible = a_capacity <= 0 || a_count < 0 || a_count > a_capacity ||
+            (a_count > 0 && (a_cursor < 0 || a_cursor >= a_capacity));
+        snapshot.readable = !snapshot.implausible && a_count >= 0;
+        return snapshot;
+    }
+
+    // The question the round asks: does the discarded queue carry our own WeapEquip? Event ids
+    // come from the graph's own table, and WeapEquip is id 2 in every dump recorded so far.
+    inline constexpr std::int32_t Weap_Equip_Event_Id = 2;
+
+    [[nodiscard]] inline bool snapshot_holds_event(EventQueueSnapshot const& a_snapshot,
+        std::int32_t a_event_id) noexcept
+    {
+        if (!a_snapshot.readable) return false;
+        const std::size_t limit = std::min(a_snapshot.retained, Event_Queue_Element_Limit);
+        for (std::size_t i = 0; i < limit; ++i)
+            if (a_snapshot.ids[i] == a_event_id) return true;
+        return false;
+    }
+
+    // Comma-separated ids in ring order, or '-' for an empty/unreadable ring. The count and cursor
+    // ride on the same line, so a truncated list still says how many events were pending.
+    [[nodiscard]] inline std::span<char const> format_event_ids(EventQueueSnapshot const& a_snapshot,
+        std::span<char> a_out) noexcept
+    {
+        std::size_t used = 0;
+        if (!a_snapshot.readable || a_snapshot.retained == 0)
+        {
+            if (!a_out.empty()) a_out[0] = '\0';
+            return { a_out.data(), 0 };
+        }
+        const std::size_t limit = std::min(a_snapshot.retained, Event_Queue_Element_Limit);
+        for (std::size_t i = 0; i < limit; ++i)
+        {
+            if (i != 0)
+            {
+                if (used + 1 >= a_out.size()) break;
+                a_out[used++] = ',';
+            }
+            const std::int32_t value = a_snapshot.ids[i];
+            // Event ids are small non-negative table indices; bound the print so one corrupt
+            // element cannot push the rest of the field out of the buffer.
+            char digits[8]{};
+            std::size_t count = 0;
+            if (value < 0)
+            {
+                if (used + 1 >= a_out.size()) break;
+                a_out[used++] = '?';
+                continue;
+            }
+            std::int32_t rest = value;
+            do
+            {
+                digits[count++] = static_cast<char>('0' + rest % 10);
+                rest /= 10;
+            } while (rest > 0 && count < sizeof(digits));
+            if (used + count >= a_out.size()) break;
+            for (std::size_t d = 0; d < count; ++d) a_out[used++] = digits[count - 1 - d];
+        }
+        if (used < a_out.size()) a_out[used] = '\0';
+        return { a_out.data(), used };
+    }
 }
 PLUGIN_NAMESPACE_END

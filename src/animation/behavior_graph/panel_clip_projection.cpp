@@ -1441,10 +1441,48 @@ namespace animation::behavior_graph::panel_clip_projection
             }
             std::uint64_t queue_hash = 0;
             bool queue_hashed = false;
+            EventQueueSnapshot queue_snapshot{};
             if (void const* const queue = character.eventQueue.get())
             {
                 queue_hash = snapshot_hash({ static_cast<std::byte const*>(queue), Queue_Header_Bytes });
                 queue_hashed = true;
+                // v201: read the ring by the layout 63583's clear branch and the 58344 drain both
+                // use (the instruction RVAs are in the policy header). Bounded and bounds-checked:
+                // the header is only trusted when the cursor sits inside the ring and the count
+                // fits the capacity, so a torn or unusual ring reports `implausible` rather than
+                // dereferencing nonsense.
+                const auto* const bytes = static_cast<std::byte const*>(queue);
+                std::int32_t capacity = 0;
+                std::int32_t cursor = 0;
+                std::int32_t count = 0;
+                std::memcpy(&capacity, bytes + Event_Queue_Capacity_Offset, sizeof(capacity));
+                std::memcpy(&cursor, bytes + Event_Queue_Cursor_Offset, sizeof(cursor));
+                std::memcpy(&count, bytes + Event_Queue_Count_Offset, sizeof(count));
+                std::array<std::int32_t, Event_Queue_Element_Limit> ids{};
+                std::size_t read_count = 0;
+                const bool header_plausible = capacity > 0 && count >= 0 && count <= capacity &&
+                    (count == 0 || (cursor >= 0 && cursor < capacity));
+                if (header_plausible && count > 0)
+                {
+                    std::uintptr_t array = 0;
+                    std::memcpy(&array, bytes + Event_Queue_Array_Offset, sizeof(array));
+                    const std::size_t want = static_cast<std::size_t>(
+                        std::min(count, static_cast<std::int32_t>(Event_Queue_Element_Limit)));
+                    if (array)
+                    {
+                        for (std::size_t i = 0; i < want; ++i)
+                        {
+                            const std::size_t index = (static_cast<std::size_t>(cursor) + i) %
+                                static_cast<std::size_t>(capacity);
+                            auto const* const element = reinterpret_cast<std::byte const*>(
+                                array + index * Event_Queue_Element_Stride);
+                            std::memcpy(&ids[i], element, sizeof(ids[i]));
+                        }
+                        read_count = want;
+                    }
+                }
+                queue_snapshot = read_event_queue_snapshot(true, count, cursor, capacity,
+                    std::span{ ids.data(), read_count });
             }
             const MachineIdentitySample sample = read_machine_identity_sample(machine != nullptr,
                 reinterpret_cast<std::uintptr_t>(machine), authored, machine ? machine->currentStateID : 0,
@@ -1454,12 +1492,20 @@ namespace animation::behavior_graph::panel_clip_projection
             last_queue_valid = queue_hashed;
             if (substep_count < substep_samples.size()) substep_samples[substep_count] = sample;
             ++substep_count;
+            // v201: the queue content is what 63583 discards when the clear branch fires, so it is
+            // printed beside the header hash instead of being inferred from it. `holds-weap-equip`
+            // answers the round's question directly; the id list is the evidence behind it.
+            std::array<char, 96> event_ids{};
             logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=substep tag={} idx={} found={} matches={} "
                 "instance={:#x} authored={:#x} state={} state-index={} entered={} active={} nodes={} "
-                "queue={:016x} queue-changed={}",
+                "queue={:016x} queue-changed={} queue-count={} queue-cursor={} queue-capacity={} "
+                "queue-ids='{}' queue-truncated={} queue-implausible={} holds-weap-equip={}",
                 actor_id, request, tag, substep_count, sample.found ? 1 : 0, matches, sample.instance, sample.authored,
                 sample.state_id, sample.state_index, sample.entered ? 1 : 0, sample.is_active ? 1 : 0,
-                sample.active_nodes, sample.queue_hash, sample.queue_changed ? 1 : 0);
+                sample.active_nodes, sample.queue_hash, sample.queue_changed ? 1 : 0,
+                queue_snapshot.count, queue_snapshot.cursor, queue_snapshot.capacity,
+                format_event_ids(queue_snapshot, event_ids).data(), queue_snapshot.truncated ? 1 : 0,
+                queue_snapshot.implausible ? 1 : 0, snapshot_holds_event(queue_snapshot, Weap_Equip_Event_Id) ? 1 : 0);
             return sample;
         };
         log_domain("setup-ready");

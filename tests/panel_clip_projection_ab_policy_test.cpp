@@ -19,11 +19,14 @@ using test_plugin::animation::behavior_graph::panel_clip_projection::Default_Beh
 using test_plugin::animation::behavior_graph::panel_clip_projection::equipped_write_mode_name;
 using test_plugin::animation::behavior_graph::panel_clip_projection::equipped_write_value;
 using test_plugin::animation::behavior_graph::panel_clip_projection::EquippedWriteMode;
+using test_plugin::animation::behavior_graph::panel_clip_projection::Event_Queue_Element_Limit;
+using test_plugin::animation::behavior_graph::panel_clip_projection::format_event_ids;
 using test_plugin::animation::behavior_graph::panel_clip_projection::format_instance_trace;
 using test_plugin::animation::behavior_graph::panel_clip_projection::format_state_trace;
 using test_plugin::animation::behavior_graph::panel_clip_projection::MachineIdentitySample;
 using test_plugin::animation::behavior_graph::panel_clip_projection::MT_Behavior_State_Id;
 using test_plugin::animation::behavior_graph::panel_clip_projection::parse_equipped_write_mode;
+using test_plugin::animation::behavior_graph::panel_clip_projection::read_event_queue_snapshot;
 using test_plugin::animation::behavior_graph::panel_clip_projection::read_machine_identity_sample;
 using test_plugin::animation::behavior_graph::panel_clip_projection::read_selector_index_sample;
 using test_plugin::animation::behavior_graph::panel_clip_projection::read_state_machine_sample;
@@ -31,7 +34,9 @@ using test_plugin::animation::behavior_graph::panel_clip_projection::reachable_e
 using test_plugin::animation::behavior_graph::panel_clip_projection::RollbackPath;
 using test_plugin::animation::behavior_graph::panel_clip_projection::rollback_path_name;
 using test_plugin::animation::behavior_graph::panel_clip_projection::selector_selected_expected_branch;
+using test_plugin::animation::behavior_graph::panel_clip_projection::snapshot_holds_event;
 using test_plugin::animation::behavior_graph::panel_clip_projection::state_machine_can_reach_equip;
+using test_plugin::animation::behavior_graph::panel_clip_projection::Weap_Equip_Event_Id;
 using test_plugin::animation::behavior_graph::panel_clip_projection::state_machine_in_equip_state;
 using test_plugin::animation::behavior_graph::panel_clip_projection::state_machine_outcome_name;
 using test_plugin::animation::behavior_graph::panel_clip_projection::StateMachineOutcome;
@@ -266,6 +271,85 @@ namespace
         assert(instance_text == "1=!");
     }
 
+    // ---- v201: the event queue snapshot ----
+
+    void queue_snapshot_reads_a_plausible_ring()
+    {
+        std::array const ids{ 2, 49, 75 };
+        auto snapshot = read_event_queue_snapshot(true, 3, 1, 8, ids);
+        assert(snapshot.found);
+        assert(snapshot.readable);
+        assert(!snapshot.implausible);
+        assert(snapshot.count == 3);
+        assert(snapshot.cursor == 1);
+        assert(snapshot.capacity == 8);
+        assert(snapshot.retained == 3);
+        assert(!snapshot.truncated);
+        assert(snapshot.ids[0] == 2);
+        assert(snapshot.ids[2] == 75);
+    }
+
+    void queue_snapshot_flags_an_implausible_header()
+    {
+        std::array<std::int32_t, 1> const ids{ 2 };
+        // Count above capacity.
+        auto over = read_event_queue_snapshot(true, 99, 0, 8, ids);
+        assert(over.found);
+        assert(over.implausible);
+        assert(!over.readable);
+        // Cursor outside the ring while events are pending.
+        auto outside = read_event_queue_snapshot(true, 1, 8, 8, ids);
+        assert(outside.implausible);
+        // Zero capacity with pending events.
+        auto zero = read_event_queue_snapshot(true, 1, 0, 0, ids);
+        assert(zero.implausible);
+        // Negative count.
+        auto negative = read_event_queue_snapshot(true, -1, 0, 8, ids);
+        assert(negative.implausible);
+    }
+
+    void empty_queue_is_readable_but_holds_nothing()
+    {
+        auto empty = read_event_queue_snapshot(true, 0, 0, 8, std::span<std::int32_t const>{});
+        assert(empty.readable);
+        assert(!empty.implausible);
+        assert(empty.retained == 0);
+        assert(!snapshot_holds_event(empty, Weap_Equip_Event_Id));
+    }
+
+    void snapshot_holds_the_equip_event()
+    {
+        std::array<std::int32_t, 3> const with_equip{ 49, Weap_Equip_Event_Id, 75 };
+        assert(snapshot_holds_event(read_event_queue_snapshot(true, 3, 0, 8, with_equip), Weap_Equip_Event_Id));
+        std::array<std::int32_t, 2> const without{ 49, 75 };
+        assert(!snapshot_holds_event(read_event_queue_snapshot(true, 2, 0, 8, without), Weap_Equip_Event_Id));
+        // An implausible header never asserts a match, even if the ids happen to contain one.
+        std::array<std::int32_t, 1> const suspicious{ Weap_Equip_Event_Id };
+        assert(!snapshot_holds_event(read_event_queue_snapshot(true, 99, 0, 8, suspicious), Weap_Equip_Event_Id));
+    }
+
+    void queue_ids_format_in_ring_order()
+    {
+        std::array const ids{ 2, 49, 75 };
+        std::array<char, 96> out{};
+        const std::string_view text{ format_event_ids(read_event_queue_snapshot(true, 3, 0, 8, ids), out) };
+        assert(text == "2,49,75");
+        // An empty or unreadable ring prints nothing rather than a placeholder.
+        std::array<char, 96> blank{};
+        assert(format_event_ids(read_event_queue_snapshot(true, 0, 0, 8, {}), blank).empty());
+        std::array<char, 96> bad{};
+        assert(format_event_ids(read_event_queue_snapshot(true, 99, 0, 8, ids), bad).empty());
+    }
+
+    void queue_snapshot_reports_truncation()
+    {
+        std::array<std::int32_t, Event_Queue_Element_Limit + 4> many{};
+        std::fill(many.begin(), many.end(), Weap_Equip_Event_Id);
+        auto snapshot = read_event_queue_snapshot(true, 20, 0, 32, many);
+        assert(snapshot.truncated);
+        assert(snapshot.retained == Event_Queue_Element_Limit);
+    }
+
     void path_names_are_stable_for_log_parsing()
     {
         assert(std::string_view{ rollback_path_name(RollbackPath::e_same_instance_wrote) } == "same-instance-wrote");
@@ -298,6 +382,12 @@ int main()
     empty_trace_reports_unknown();
     trace_formats_keep_state_and_identity_aligned();
     path_names_are_stable_for_log_parsing();
-    std::printf("panel clip projection A/B policy: 20 cases passed\n");
+    queue_snapshot_reads_a_plausible_ring();
+    queue_snapshot_flags_an_implausible_header();
+    empty_queue_is_readable_but_holds_nothing();
+    snapshot_holds_the_equip_event();
+    queue_ids_format_in_ring_order();
+    queue_snapshot_reports_truncation();
+    std::printf("panel clip projection A/B policy: 26 cases passed\n");
     return 0;
 }
