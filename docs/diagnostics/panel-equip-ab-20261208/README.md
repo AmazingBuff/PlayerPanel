@@ -155,9 +155,10 @@ DetailedAnimationTrace=true
 
 | 观察 | 结论 |
 | --- | --- |
-| `outcome=rolled-back`，`trail='0->10->0'` | 外层进入装备态，首步驱动结束时已回到 `0`。两组的 4/4 与 4/0 都是这个形状，所以该形状不能再用预写词解释；下一步看 `phase=substep-summary` 的 `path=`。 |
-| `phase=substep-summary path=same-instance-wrote` | 同一 `nodeClone` 提交了 `0`。若 `queue-changed=1`，清队列分支命中；若 `0`，追该实例的事件排干。 |
-| `phase=substep-summary path=instance-replaced` | 活动树重建换了实例并从 `startStateID=0` 启动。核对 `states`/`instances` 首次出现 `!` 的边界，再追是谁置了 `updateActiveNodes`。 |
+| `outcome=rolled-back`，`trail='0->10->0'` | 外层进入装备态，首步驱动结束时已回到 `0`。4/4 与 4/0 都是这个形状，所以该形状不能再用预写词解释；判据已改为看 `phase=substep-summary` 的 `path=`。 |
+| `phase=substep-summary path=same-instance-wrote` | **v200 run1 的形状。** 同一 `nodeClone` 提交了 `0`，且 `queue-changed=1` 说明清队列分支在 `63602` 内命中。 |
+| `path=same-instance-wrote` 且 `queue-changed=0` | 同实例被写回但队列没动 → 追该实例的事件排干路径，不是清队列。 |
+| `path=instance-replaced` | 活动树重建换了实例并从 `startStateID=0` 启动。核对 `states`/`instances` 首次出现 `!` 的边界，再追谁置了 `updateActiveNodes`。 |
 | `path=held` 与 `phase=sm` 的 `trail` 矛盾 | `substep` 采样在 `sm` 之前，检查两者之间是否还有一次重建。 |
 | `entered=0`，采样的 `state` 均为 `0` | 核对事件是否到达目标状态机，以及派发窗口内的状态写入。 |
 | `captured-names` 中的 `Mac_Equip` 对应 `prefilter-modes='1'`，`captured=0` | 片段已经到达回调，播放模式检查拒收。 |
@@ -202,20 +203,44 @@ AE 1.6.1170 的原生调用和仓库中的独立图均以 `63602(空临时壳, �
 
 采样只读，仅 `step=1` 执行；后续步保持原单一采样形状。离线策略用例 20 例全过（新增 8 例覆盖判定与格式化）。 [采样实现](../../../src/animation/behavior_graph/panel_clip_projection.cpp) · [策略与用例](../../../src/animation/behavior_graph/panel_clip_projection_ab_policy.h)
 
-### 会话内仍需的外部读数
+### v200 run1 结果（2026-12-09）：`same-instance-wrote`，队列在 `63602` 内改变
 
-若 `path=same-instance-wrote` 且 `queue-changed=1`，说明清队列分支命中；此时还缺清除**前**的队列事件 ID 与计数，需要在 `0xBB04B7` 的写入点做一次调试器或诊断构建采样。`path=instance-replaced` 则缺重建的触发者（哪个 selector 的生效索引变化置了 `updateActiveNodes`）。
+v200 上机一次（`request=2`，`group=weapon-type`，`dispatch right-equipped=4`，零 `[E]`）。
 
-沿用已复现的 `4/4` 输入。用诊断构建或调试器记录同一私有图请求中的 `Default_Behavior`，包括 `nodeTemplate`、`nodeClone`、`owner`、`isActive`、`currentStateID(+0x80)`、`previousStateID(+0xF8)` 和同步词。以派发返回时实际状态为 `10` 的实例为起点，再采以下调用边界。
+| 日志 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| [CharacterPanel-v200-substep-run1.log](CharacterPanel-v200-substep-run1.log) | 217,242 | `236FE9B88A7B12040248A883FA8673C3EF2C7D267DAC72A8DE0346FF0E89AEB6` |
 
-| 采样边界 | 定位目的 |
+```
+idx=1 before-pipeline       instance=0x307152f8780 state=10 nodes=111 queue=9dcb0f96… queue-changed=0
+idx=2 after-pipeline        instance=0x307152f8780 state= 0 nodes= 97 queue=ae0c2fc7… queue-changed=1
+idx=3 after-engine-update   instance=0x307152f8780 state= 0 nodes= 97 queue=ae0c2fc7… queue-changed=0
+idx=4 after-sample          instance=0x307152f8780 state= 0 nodes= 97 queue=ae0c2fc7… queue-changed=0
+substep-summary path=same-instance-wrote queue-changed=1 states='10>0>0>0' instances='1==='
+```
+
+**三条结论。**
+
+1. **实例未被替换。** 四个边界都是同一个 `nodeClone=0x307152f8780`，`authored` 也不变，`instances='1==='`。活动节点 `111 → 97` 与 Equipment 引用离开活动集是**结果**，不是"换了实例"。
+2. **回退发生在 `63602` 内部。** `10 → 0` 的唯一边界是 `idx=1 → idx=2`，即 `63602` 这一整次调用内，包含它自己的零时间 `63587(dt=0)`。显式 `63587(dt=1/60)` 与 `63581` 都没有再改状态。
+3. **同一区间队列头也变了**（`queue-changed=1`）。这与 `63602` 在 `0xBB4CBC` 置首参 `+0x243=1`、随后 `63583` 在 `0xBB04AE` 清游标/计数的路径吻合，是清队列分支命中的**唯一直接签名**。
+
+**`previous=0` 全程不变**（`setup-ready`/`after-dispatch`/`after-update-1`/`after-update`×2/`drive-done` 六个采样点全为 `0`）。HKX 表里状态 `10` 的两条出口（`WeapEquip_Out` 49 与 `WeapEquip_OutMoving` 75）都通向 `1`，不存在通向 `0` 的边；而 `previousStateID` 记录了转移来源、在正常转移时会被写成旧状态，这里始终是 `0`。
+
+因此这不是"状态机沿某条边转移到了 0"，而是**活动树重建或队列清空导致的复位/重启**，与 `Weap_Equip_State` 的正常出口无关。
+
+### 下一轮：定位 `0xBB04B7` 清除前的事件
+
+已排除的路径不再重复：
+
+| 候选 | 状态 |
 | --- | --- |
-| 派发返回，首步输入写入后 | 固定状态 `10` 的实例，检查起始读数。 |
-| `63602` 内 `0xBB63B8` 的调用前后，`63602` 返回后 | 区分内部零时间更新前的生成处理、零时间更新以及管线收尾。若命中清队列分支，记录清除前的事件 ID 和计数。 |
-| 显式 `63587` 返回，`63581` 返回 | 若前一阶段仍为 `10`，继续定位到正常时间步或采样路径。 |
+| 输入词（`iRightHandEquipped` 4/4 vs 4/0） | **排除**（v199 4/0 组） |
+| 实例替换 | **排除**（v200 run1，指针全程不变） |
+| 选择器选错叶 | **排除**（`Weap_Equip_MSG 4→4`、`MacEquipMSG 0→0`，与世界一致） |
+| `63602` 内的零时间更新 / 队列清理 | **本轮命中，待精确到事件** |
 
-- **同一实例出现 `0`。** 对派发后实例的 `+0x80` 记录状态写入。常见提交指令为 `0xADF129` 的 `mov dword ptr [rcx+0x80], edx`。以私有实例限定 `RCX`，关注首次 `EDX=0` 时的旧值和调用栈。若该调用处理事件，同时记录事件 ID。保留此之前的中间状态。根槽 `113` 的写入用于同步对账，原生写点是 `0xADE79D`。 [状态与同步写入对照](../panel-equip-projection-20261206/README.md#native)
-- **首次读到 `0` 时实例已更换。** 追活动树重建中的实例替换以及 `hkbStateMachine::Activate(0xAD7F70)` 的起始态选择，核对新实例是否从 `startStateID=0` 启动。`0xAD8242` 调用 `0xADE960` 解析起始态，随后提交状态并同步根图。正常的 `WeapEquip_Out` 完成边通向 `1`。 [装备完成边](../g5-transition-probe-v5-20261119/hkx/0_master_default_state_subtree.txt#L399)
+剩下一件事：`63602` 内 `0xBB04B7` / `0xBB04BB` 清除之前，队列里有哪些事件 ID、计数是多少。这需要在写入点做一次有界采样（诊断构建在 `63583` 入口读队列头，或调试器断在 `0xBB04B7`）。目标是回答"清掉的队列里是否正是我们自己派发的 `WeapEquip`"——若是，则投影的 `dispatch` 把事件推进了队列，但 `63602` 的零时间更新在同一个调用里把它清掉，导致状态先进入 `10` 又被复位。
 
 ### 取名路径的处理依据
 
