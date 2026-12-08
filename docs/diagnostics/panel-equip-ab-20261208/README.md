@@ -86,7 +86,7 @@
 | v198 | `v198-equiv-ab-20261208-7f136f824e` | run1 所用版本。 |
 | v199 | `v199-sm-mode-20261208-9acb2525b7` | 修正 `sm-summary` 回退判定，新增 `trail` 与 `prefilter-modes`。4/4 与 4/0 两组共用该二进制。 |
 | v200 | `v200-substep-20261209-af8027da38` | 首步子边界采样：`phase=substep` 四个边界 + `phase=substep-summary` 判定路径。 |
-| v201 | `v201-queue-content-20261209-d6206bd22e` | `phase=substep` 追加环内事件 ID、三读数与 `holds-weap-equip`。**当前安装位**。 |
+| v201 | `v201-queue-content-20261209-d6206bd22e` | `phase=substep` 追加环内事件 ID、三读数与 `holds-weap-equip`。**当前安装位**；run1 排除了队列清理。 |
 
 四轮均为干净树、无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。注意 `PATH` 上的 CMake 3.31 不认识 `Visual Studio 18 2026` 生成器，构建需用 VS 自带的 4.3（`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`）。
 
@@ -230,19 +230,62 @@ substep-summary path=same-instance-wrote queue-changed=1 states='10>0>0>0' insta
 
 **`previous=0` 全程不变**（`setup-ready`/`after-dispatch`/`after-update-1`/`after-update`×2/`drive-done` 六个采样点全为 `0`）。HKX 表里状态 `10` 的两条出口（`WeapEquip_Out` 49 与 `WeapEquip_OutMoving` 75）都通向 `1`，不存在通向 `0` 的边；而 `previousStateID` 记录了转移来源、在正常转移时会被写成旧状态，这里始终是 `0`。
 
-因此这不是"状态机沿某条边转移到了 0"，而是**活动树重建或队列清空导致的复位/重启**，与 `Weap_Equip_State` 的正常出口无关。
+因此这不是"状态机沿某条边转移到了 0"，而是 `63602` 内的复位，与 `Weap_Equip_State` 的正常出口无关。
 
-### 下一轮：定位 `0xBB04B7` 清除前的事件
-已排除的路径不再重复：
+### v201 run1 结果（2026-12-09）：队列里没有 `WeapEquip`，命中也不是它造成的
+
+| 日志 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| [CharacterPanel-v201-queue-run1.log](CharacterPanel-v201-queue-run1.log) | 218,890 | `569BF4C595C729F27F338E6E14822FBE98B4EB302B6C2E65C37897B6491F0303` |
+
+```
+before-pipeline  state=10 queue-count=16 queue-cursor=0 queue-capacity=16
+                 queue-ids='8160,1098,306,8098,656,367,96,1186,543,8484,371,332,19,8098,665'
+                 holds-weap-equip=0
+after-pipeline   state= 0 queue-count= 0 queue-cursor=0 queue-capacity=32   queue-changed=1
+after-engine-update / after-sample  同上，无变化
+```
+
+**三条新事实，其中第一条推翻了我上一轮的假设。**
+
+1. **队列里没有 `WeapEquip`（id 2）。** `holds-weap-equip=0`。所以"`dispatch` 排入事件、`63602` 清掉它"这条因果链不成立——`dispatch` 之后 `after-dispatch` 读到的 `state=10` 并非经由这个队列。
+2. **排队的 16 个是别的事件。** 按 HKX 表：`8160 SBF_DefaultStart`、`1098 MTState`、`306 arrowDetach`、`8098 Collision_RecoilCancelable`（出现两次）、`656 tailMTState`、`367 HeadTrackingOn`、`96 IdleStop`、`543 AnimObjectUnequip`、`371 InterruptCast`、`332 bashExit`、`19 blockStop`、`665 tailCombatIdle`。**这基本就是 enter `MT_Behavior_State(0)` 与 `Weap_Equip_State(10)` 的 ENTER 事件全集**（state 0 的 `1098/306/8098/543` 与 state 10 的 `371/306/332/19/8098` 全在列表里），加上 `SBF_DefaultStart`。它们不是"散落的无关事件"，而是**初始化/进入状态时排队的一批生命周期事件**。
+3. **这 16 个里没有一个能触发 `10 → 0`。** 逐个核对 HKX：`332 bashExit` 与 `19 blockStop` 确实有通向 `state 0` 的边，但都不属于九状态 `Default_State`——`19` 那两条属于 `Magic_Behavior_State/b/Magic_Block_State`，`332` 那条属于另一台机器。九状态机通向 `0` 的唯一边是 `WILDCARD … toState=0 eventId=1066(ReanimateExit)`，队列里没有 `1066`。
+
+**因此清队列不是回退的原因。** 队列头改变与状态回退发生在同一区间，但因果方向不成立：队列被清是 `63602` 内部流程的正常收尾（`0xBB63BD` 在 `63587(dt=0)` 返回后把 `+0x243` 复位、`0xBB63C8` 调 `63584` 重置输出计数），而 `10 → 0` 另有来源。
+
+### 新的主嫌疑：投影把同一个壳传给了 `63602` 的两个参数
+
+上一轮记在文档里的调用形态是 `63602(空临时壳, 目标图)`——先把 `RCX/RDX` 记下来：
+
+```
+63602 prologue:  mov [rsp+8], rcx   ; 参数 1（壳）
+                 mov rsi, rdx       ; 参数 2（目标图）
+                 mov r13, rcx       ; 参数 1 留在 r13
+  0xBB4CBC:      mov byte [r13+0x243], 1     ; 标志置在被当作"壳"的那个对象上
+  0xBB62AE:      cmp qword [r13+0x208], 0    ; 壳的 behaviorGraph 是否已加载
+  0xBB6371:      mov rax, [r13+0x208]        ; 取目标图
+  0xBB6378:      mov byte [rax+0x12e], 1     ; 置 updateActiveNodes
+  0xBB63B8:      call 63587                  ; 零时间更新
+  0xBB63BD:      mov byte [r13+0x243], 0     ; 复位标志
+  0xBB63C8:      call 63584                  ; 重置输出
+```
+
+投影的调用是 `pipeline(&scratch->shell(), &scratch->shell())`——**两个参数是同一个对象**。而已签收的独立图配方是 `s_pipeline(shell, &target)`——**壳与目标图分开**（`shell` 是临时构造的空壳，`target` 是真正驱动的图）。
+
+两者在 `0xBB4CBC` 的语义就分叉了：引擎把 `+0x243` 置在**壳**上，清队列分支读的也是同一个壳；投影把壳和目标图合并后，`+0x243` 与 `+0x12e` 落在同一个对象上，`63587(dt=0)` 在这个对象上跑的零时间更新会按"真实壳"的路径走完整个收尾（含 `63697`、`63584`、以及状态机的复位），而不是按"空壳跳过"的分支。
+
+**下一轮要做的事**：把投影的 `63602` 调用改成已签收的两参形态——临时构造一个空壳，`pipeline(&shell, graph)`，用完销毁——然后看 `10` 是否还回退。这是独立图配方里已经验证过的调用形态，改造成本低、风险小，而且能直接证伪或证实这条假设。
+
+### 已排除与仍开放的汇总
 
 | 候选 | 状态 |
 | --- | --- |
 | 输入词（`iRightHandEquipped` 4/4 vs 4/0） | **排除**（v199 4/0 组） |
-| 实例替换 | **排除**（v200 run1，指针全程不变） |
+| 实例替换 | **排除**（v200/v201，指针全程不变） |
 | 选择器选错叶 | **排除**（`Weap_Equip_MSG 4→4`、`MacEquipMSG 0→0`，与世界一致） |
-| `63602` 内的零时间更新 / 队列清理 | **本轮命中，待精确到事件** |
-
-剩下一件事：`63602` 内 `0xBB04B7` / `0xBB04BB` 清除之前，队列里有哪些事件 ID、计数是多少。这需要在写入点做一次有界采样（诊断构建在 `63583` 入口读队列头，或调试器断在 `0xBB04B7`）。目标是回答"清掉的队列里是否正是我们自己派发的 `WeapEquip`"——若是，则投影的 `dispatch` 把事件推进了队列，但 `63602` 的零时间更新在同一个调用里把它清掉，导致状态先进入 `10` 又被复位。
+| 队列清理丢掉 `WeapEquip` | **排除**（v201：队列里根本没有 id 2，且无一条 `10→0` 边可被这批事件触发） |
+| `63602` 的两参调用形态 | **当前主嫌疑**，下一轮改为已签收的 `pipeline(shell, graph)` 形态验证 |
 
 ### v201：清队列前的内容（2026-12-09 已实现并部署，待上机）
 
