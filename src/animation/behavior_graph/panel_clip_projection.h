@@ -23,9 +23,13 @@ namespace animation::behavior_graph::panel_clip_projection
     // a_pipeline_shell selects the 63602 call shape: `shared` passes one object for both
     // arguments (the shipped form), `separate` passes an empty shell plus the target graph
     // (the signed-off independent-graph recipe).
+    // a_mode_gate selects which PlaybackMode values the capture gate accepts; `looping` also
+    // takes looping clips, which is what the authored standing selectors mark their equip
+    // clips as (docs/diagnostics/panel-equip-ab-20261208/clip-mode-origin.md).
     [[nodiscard]] std::string standing_equip_base(RE::BShkbAnimationGraph const& source,
         int previous_weapon_type, int weapon_type, std::uint32_t actor_id, std::uint64_t request,
         EquippedWriteMode a_equipped_write = EquippedWriteMode::e_weapon_type,
-        PipelineShellMode a_pipeline_shell = PipelineShellMode::e_separate);
+        PipelineShellMode a_pipeline_shell = PipelineShellMode::e_separate,
+        CaptureModeGate a_mode_gate = CaptureModeGate::e_looping);
 }
 PLUGIN_NAMESPACE_END

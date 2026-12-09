@@ -584,5 +584,68 @@ namespace animation::behavior_graph::panel_clip_projection
         if (used < a_out.size()) a_out[used] = '\0';
         return { a_out.data(), used };
     }
+
+    // v204: which PlaybackMode values the capture gate accepts.
+    //
+    // The gate started as "kModeSinglePlay only", on the assumption that an equip clip is a
+    // one-shot. The 2026-12-09 offline survey (docs/diagnostics/panel-equip-ab-20261208/
+    // clip-mode-origin.md) read the behaviour graph the game actually loads and found the
+    // assumption false: in the standing selector WeapRightReplaceDefault_ForceEquipState/msg the
+    // dagger, axe, mace, 2HC and bow clips are all MODE_LOOPING, and only the crossbow is
+    // MODE_SINGLE_PLAY. The same mace asset is MODE_SINGLE_PLAY under a locomotion parent chain,
+    // so the mode is declared per hkbClipGenerator node rather than by the file.
+    //
+    // The rest of the collection checks (standing parent chain, single unique candidate) are what
+    // actually reject wrong clips; the mode was never doing that work. `looping` therefore keeps
+    // both one-shot and looping clips, while user-controlled and ping-pong stay out: neither is a
+    // form an equip action takes.
+    enum class CaptureModeGate : std::uint8_t
+    {
+        // Shipped until v203: kModeSinglePlay only.
+        e_single_play,
+        // v204 default: kModeSinglePlay or kModeLooping.
+        e_looping
+    };
+
+    [[nodiscard]] inline std::optional<CaptureModeGate> parse_capture_mode_gate(std::string_view a_text) noexcept
+    {
+        auto equal_ci = [](std::string_view a_left, std::string_view a_right) {
+            if (a_left.size() != a_right.size()) return false;
+            for (std::size_t i = 0; i < a_left.size(); ++i)
+            {
+                char const l = a_left[i] >= 'A' && a_left[i] <= 'Z' ? static_cast<char>(a_left[i] - 'A' + 'a') : a_left[i];
+                if (l != a_right[i]) return false;
+            }
+            return true;
+        };
+        if (equal_ci(a_text, "single-play") || equal_ci(a_text, "single") || equal_ci(a_text, "one-shot"))
+            return CaptureModeGate::e_single_play;
+        if (equal_ci(a_text, "looping") || equal_ci(a_text, "loop") || a_text.empty())
+            return CaptureModeGate::e_looping;
+        return std::nullopt;
+    }
+
+    [[nodiscard]] inline char const* capture_mode_gate_name(CaptureModeGate a_gate) noexcept
+    {
+        switch (a_gate)
+        {
+        case CaptureModeGate::e_single_play: return "single-play";
+        case CaptureModeGate::e_looping: return "looping";
+        }
+        return "looping";
+    }
+
+    // Mirrors RE::hkbClipGenerator::PlaybackMode without pulling the engine header into the
+    // policy tests. The values match the HKX serialized field (offset 114).
+    inline constexpr std::int32_t Playback_Single_Play = 0;
+    inline constexpr std::int32_t Playback_Looping = 1;
+    inline constexpr std::int32_t Playback_User_Controlled = 2;
+    inline constexpr std::int32_t Playback_Ping_Pong = 3;
+
+    [[nodiscard]] inline bool capture_accepts_mode(CaptureModeGate a_gate, std::int32_t a_mode) noexcept
+    {
+        if (a_mode == Playback_Single_Play) return true;
+        return a_gate == CaptureModeGate::e_looping && a_mode == Playback_Looping;
+    }
 }
 PLUGIN_NAMESPACE_END

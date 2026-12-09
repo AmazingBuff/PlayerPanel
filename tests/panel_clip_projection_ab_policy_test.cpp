@@ -26,7 +26,15 @@ using test_plugin::animation::behavior_graph::panel_clip_projection::format_stat
 using test_plugin::animation::behavior_graph::panel_clip_projection::MachineIdentitySample;
 using test_plugin::animation::behavior_graph::panel_clip_projection::MT_Behavior_State_Id;
 using test_plugin::animation::behavior_graph::panel_clip_projection::parse_equipped_write_mode;
+using test_plugin::animation::behavior_graph::panel_clip_projection::capture_accepts_mode;
+using test_plugin::animation::behavior_graph::panel_clip_projection::capture_mode_gate_name;
+using test_plugin::animation::behavior_graph::panel_clip_projection::CaptureModeGate;
+using test_plugin::animation::behavior_graph::panel_clip_projection::parse_capture_mode_gate;
 using test_plugin::animation::behavior_graph::panel_clip_projection::parse_pipeline_shell_mode;
+using test_plugin::animation::behavior_graph::panel_clip_projection::Playback_Looping;
+using test_plugin::animation::behavior_graph::panel_clip_projection::Playback_Ping_Pong;
+using test_plugin::animation::behavior_graph::panel_clip_projection::Playback_Single_Play;
+using test_plugin::animation::behavior_graph::panel_clip_projection::Playback_User_Controlled;
 using test_plugin::animation::behavior_graph::panel_clip_projection::pipeline_shell_mode_name;
 using test_plugin::animation::behavior_graph::panel_clip_projection::PipelineShellMode;
 using test_plugin::animation::behavior_graph::panel_clip_projection::read_event_queue_snapshot;
@@ -364,6 +372,40 @@ namespace
 
     // ---- v202: the 63602 call shape ----
 
+    // ---- v204: the capture mode gate ----
+
+    void looping_gate_accepts_the_authored_equip_modes()
+    {
+        // The standing selectors mark dagger/axe/mace/2HC/bow MODE_LOOPING and only the
+        // crossbow MODE_SINGLE_PLAY, so both must pass.
+        assert(capture_accepts_mode(CaptureModeGate::e_looping, Playback_Single_Play));
+        assert(capture_accepts_mode(CaptureModeGate::e_looping, Playback_Looping));
+        // Neither is a form an equip action takes.
+        assert(!capture_accepts_mode(CaptureModeGate::e_looping, Playback_User_Controlled));
+        assert(!capture_accepts_mode(CaptureModeGate::e_looping, Playback_Ping_Pong));
+        // An unknown value is not silently accepted.
+        assert(!capture_accepts_mode(CaptureModeGate::e_looping, 4));
+        assert(!capture_accepts_mode(CaptureModeGate::e_looping, -1));
+    }
+
+    void single_play_gate_keeps_the_old_behaviour()
+    {
+        assert(capture_accepts_mode(CaptureModeGate::e_single_play, Playback_Single_Play));
+        assert(!capture_accepts_mode(CaptureModeGate::e_single_play, Playback_Looping));
+    }
+
+    void mode_gate_parses_and_names_stay_stable()
+    {
+        assert(parse_capture_mode_gate("looping") == CaptureModeGate::e_looping);
+        assert(parse_capture_mode_gate("loop") == CaptureModeGate::e_looping);
+        assert(parse_capture_mode_gate("") == CaptureModeGate::e_looping);
+        assert(parse_capture_mode_gate("single-play") == CaptureModeGate::e_single_play);
+        assert(parse_capture_mode_gate("single") == CaptureModeGate::e_single_play);
+        assert(!parse_capture_mode_gate("looping2").has_value());
+        assert(std::string_view{ capture_mode_gate_name(CaptureModeGate::e_looping) } == "looping");
+        assert(std::string_view{ capture_mode_gate_name(CaptureModeGate::e_single_play) } == "single-play");
+    }
+
     void pipeline_shell_mode_parses_and_names_stay_stable()
     {
         assert(parse_pipeline_shell_mode("shared") == PipelineShellMode::e_shared);
@@ -409,6 +451,9 @@ int main()
     queue_ids_format_in_ring_order();
     queue_snapshot_reports_truncation();
     pipeline_shell_mode_parses_and_names_stay_stable();
-    std::printf("panel clip projection A/B policy: 27 cases passed\n");
+    looping_gate_accepts_the_authored_equip_modes();
+    single_play_gate_keeps_the_old_behaviour();
+    mode_gate_parses_and_names_stay_stable();
+    std::printf("panel clip projection A/B policy: 30 cases passed\n");
     return 0;
 }

@@ -193,8 +193,10 @@ namespace animation::behavior_graph::panel_clip_projection
             bool armed;
             // v157 diagnostics: capture_clip runs for every clip the private graph touches.
             // capture_calls counts every invocation once armed; single_play_calls counts the
-            // ones that passed the kModeSinglePlay gate. Together they separate "no clip was
-            // activated at all" from "clips activated but were filtered out".
+            // ones that passed the mode gate (v204: single-play or looping, see mode_gate).
+            // Together they separate "no clip was activated at all" from "clips activated but
+            // were filtered out". The field keeps its historical name because every archived
+            // log is read through it.
             std::size_t capture_calls;
             std::size_t single_play_calls;
             // 2026-12-08 retest: the v157/v158/v173/v174 runs all ended at
@@ -210,6 +212,9 @@ namespace animation::behavior_graph::panel_clip_projection
             // datum still missing. Record the mode of the first four clips that hit the
             // pre-filter, in the same order as the names.
             std::array<std::int32_t, 4> prefilter_modes;
+            // v204: which PlaybackMode values the capture gate accepts. Carried on the window
+            // because capture_clip is a static callback reached through the OAR projection hook.
+            CaptureModeGate mode_gate;
         };
 
         NativeHook<UpdateActiveNodes> s_rebuild;
@@ -713,7 +718,12 @@ namespace animation::behavior_graph::panel_clip_projection
                 if (window.prefilter_count >= 1 && window.prefilter_count <= window.prefilter_modes.size())
                     window.prefilter_modes[window.prefilter_count - 1] = clip.mode.get();
             }
-            if (clip.mode.get() != RE::hkbClipGenerator::kModeSinglePlay) return;
+            // v204: accept the authored equip modes. The standing selectors mark dagger/axe/
+            // mace/2HC/bow clips MODE_LOOPING and only the crossbow MODE_SINGLE_PLAY, so the old
+            // single-play-only rule rejected every common weapon while letting the crossbow
+            // through. The standing parent chain and the unique-candidate rule do the real
+            // filtering; user-controlled and ping-pong stay out.
+            if (!capture_accepts_mode(window.mode_gate, clip.mode.get())) return;
             ++window.single_play_calls;
             if (window.clip_count == window.clips.size())
             {
@@ -1088,7 +1098,7 @@ namespace animation::behavior_graph::panel_clip_projection
 
     std::string standing_equip_base(RE::BShkbAnimationGraph const& source, int previous_weapon_type, int weapon_type,
         std::uint32_t actor_id, std::uint64_t request, EquippedWriteMode a_equipped_write,
-        PipelineShellMode a_pipeline_shell)
+        PipelineShellMode a_pipeline_shell, CaptureModeGate a_mode_gate)
     {
         const auto fallback = [&](std::string_view reason, std::string_view detail = {}) -> std::string
         {
@@ -1122,6 +1132,7 @@ namespace animation::behavior_graph::panel_clip_projection
 
         Window window{};
         window.source_graph = source_graph;
+        window.mode_gate = a_mode_gate;
         window.heap = router->Heap;
         window.capture.state = &window;
         window.capture.observe = &capture_clip;
@@ -1716,8 +1727,9 @@ namespace animation::behavior_graph::panel_clip_projection
         }
         source_control.checkpoint("before-cleanup");
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=drive-done steps={} captured={} armed={} "
-            "capture-calls={} single-play={} active={}", actor_id, request, Update_Steps, window.clip_count, window.armed,
-            window.capture_calls, window.single_play_calls, active_nodes(*graph).size());
+            "capture-calls={} single-play={} active={} mode-gate={}", actor_id, request, Update_Steps, window.clip_count,
+            window.armed, window.capture_calls, window.single_play_calls, active_nodes(*graph).size(),
+            capture_mode_gate_name(a_mode_gate));
         log_domain("drive-done");
         sample_state_machine("drive-done");
         // One line for the whole run: did the machine ever sit in Weap_Equip_State, and where did
@@ -1740,14 +1752,14 @@ namespace animation::behavior_graph::panel_clip_projection
                 window.prefilter_modes[i]);
         }
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=sm-summary group={} entered={} last={} "
-            "exited={} trail='{}' outcome={} captured={} capture-calls={} single-play={} captured-names='{}' "
-            "prefilter-modes='{}'",
+            "exited={} trail='{}' outcome={} captured={} capture-calls={} single-play={} mode-gate={} "
+            "captured-names='{}' prefilter-modes='{}'",
             actor_id, request, equipped_write_mode_name(a_equipped_write), equip_state_seen, equip_state_last,
             equip_state_exited ? 1 : 0, trail.data(),
             state_machine_outcome_name(classify_state_machine_outcome(equip_state_last >= 0, equip_state_seen > 0,
                 equip_state_exited)),
-            window.clip_count, window.capture_calls, window.single_play_calls, window.prefilter_names.data(),
-            modes.data());
+            window.clip_count, window.capture_calls, window.single_play_calls,
+            capture_mode_gate_name(a_mode_gate), window.prefilter_names.data(), modes.data());
         if (base.ambiguous()) return fallback("ambiguous-base");
         if (base.name().empty()) return fallback("no-standing-equip-activation");
         // v160: the confirm step that re-collected clips after all three updates required the

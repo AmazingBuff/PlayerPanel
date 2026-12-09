@@ -144,6 +144,9 @@ namespace animation
     // v202 A/B: `shared` (default, one object for both 63602 arguments) or `separate` (the
     // independent-graph recipe: an empty shell plus the target graph). Restart after changing.
     [[nodiscard]] behavior_graph::panel_clip_projection::PipelineShellMode panel_clip_projection_shell();
+    // v204 A/B: `looping` (default, accepts single-play and looping) or `single-play` (the
+    // shipped gate). Restart after changing.
+    [[nodiscard]] behavior_graph::panel_clip_projection::CaptureModeGate panel_clip_projection_mode_gate();
     // C-G5-CHAIN v1 (2026-11-21, default off): idle-settle three-way comparison at the two F7
     // display checkpoints — each side's poseLocal against a direct SamplePartialTracks of that
     // side's active clip at that side's own localTime, plus a bounded active-node census of

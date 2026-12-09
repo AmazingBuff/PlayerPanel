@@ -52,6 +52,10 @@ namespace
     // v202: 63602 call shape. See panel_clip_projection_ab_policy.h for the disassembly basis.
     behavior_graph::panel_clip_projection::PipelineShellMode g_panel_clip_projection_shell =
         behavior_graph::panel_clip_projection::PipelineShellMode::e_separate;
+    // v204: which PlaybackMode values the capture gate accepts. `looping` (default) takes both
+    // one-shot and looping clips; the authored standing selectors mark most equip clips looping.
+    behavior_graph::panel_clip_projection::CaptureModeGate g_panel_clip_projection_mode_gate =
+        behavior_graph::panel_clip_projection::CaptureModeGate::e_looping;
 bool g_idle_chain_probe = false;
 bool g_g6_ledger = false;
 bool g_domain_sync = false;
@@ -126,6 +130,12 @@ void load_settings()
             projection_shell ? std::string_view{ projection_shell } : std::string_view{});
     g_panel_clip_projection_shell =
         parsed_projection_shell.value_or(behavior_graph::panel_clip_projection::PipelineShellMode::e_separate);
+    char const* const projection_mode_gate = ini.GetValue("Experiment", "PanelClipProjectionModeGate", "looping");
+    std::optional<behavior_graph::panel_clip_projection::CaptureModeGate> const parsed_projection_mode_gate =
+        behavior_graph::panel_clip_projection::parse_capture_mode_gate(
+            projection_mode_gate ? std::string_view{ projection_mode_gate } : std::string_view{});
+    g_panel_clip_projection_mode_gate =
+        parsed_projection_mode_gate.value_or(behavior_graph::panel_clip_projection::CaptureModeGate::e_looping);
     g_idle_chain_probe = ini.GetBoolValue("Experiment", "IdleChainProbe", false);
     g_g6_ledger = ini.GetBoolValue("Experiment", "G6Ledger", false);
     g_domain_sync = ini.GetBoolValue("Experiment", "CandidateDomainSync", false);
@@ -161,6 +171,8 @@ void load_settings()
         behavior_graph::panel_clip_projection::equipped_write_mode_name(g_panel_clip_projection_equipped));
     logger::info("EXPERIMENT setting PanelClipProjectionShell={}",
         behavior_graph::panel_clip_projection::pipeline_shell_mode_name(g_panel_clip_projection_shell));
+    logger::info("EXPERIMENT setting PanelClipProjectionModeGate={}",
+        behavior_graph::panel_clip_projection::capture_mode_gate_name(g_panel_clip_projection_mode_gate));
     logger::info("EXPERIMENT setting CandidateCloneGateProbe={}", g_candidate_clone_gate_probe);
     logger::info("EXPERIMENT setting CandidateVariableCensus={}", g_candidate_variable_census);
     logger::info("EXPERIMENT setting CandidateInputProbe={} variable='{}' value={}", g_candidate_input_probe,
@@ -225,6 +237,10 @@ behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_e
 behavior_graph::panel_clip_projection::PipelineShellMode panel_clip_projection_shell()
 {
     return g_panel_clip_projection_shell;
+}
+behavior_graph::panel_clip_projection::CaptureModeGate panel_clip_projection_mode_gate()
+{
+    return g_panel_clip_projection_mode_gate;
 }
 bool idle_chain_probe() { return g_idle_chain_probe; }
 behavior_graph::IndependentGraphMode independent_graph_setting() { return g_independent_graph; }
