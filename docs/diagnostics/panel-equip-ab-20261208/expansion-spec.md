@@ -33,16 +33,30 @@
 
 **投影用的 `Weap_Equip_MSG` / `MacEquipMSG` 在 `WeapEquip/WeapEquip_StandingState/Weap_EquipDefaultState` 下。**
 
-而 [clip-mode-origin.md](clip-mode-origin.md) 取证的 `Mac_Equip` 在 `WeapRightReplace_ForceEquipRoot` 下——**那是另一个域**。
+而 [clip-mode-origin.md](clip-mode-origin.md) 取证的 `Mac_Equip` 在 `WeapRightReplace_ForceEquipRoot` 下——那是另一个域。
 
-⚠️ **这是一个必须复核的点**：v204 的日志显示投影确实抓到了 `Mac_Equip.hkx`，且 OAR 替换生效。两者能同时成立只有两种可能：
+### 对象身份已用地址确认（2026-12-10，DUMP-VERSION 4）
 
-1. `Weap_EquipDefaultState` 与 `WeapRightReplaceDefault_ForceEquipState` 是**同一个对象**（被两个父链共享）；
-2. 或者 v204 走的是 `WeapEquip` 域，而那个域里也有同名 clip。
+`HkxDump` 补了 `obj=`（`RuntimeHelpers.GetHashCode`，即引用身份哈希）后，这一点已不再需要猜测：
 
-dump 里 `Weap_EquipDefaultState` 显示为 `hkbManualSelectorGenerator (seen)`——`(seen)` 意味着该对象在文件里**先出现过**，即**它和 `WeapRightReplaceDefault_ForceEquipState` 是同一个 `hkbManualSelectorGenerator`**（Pandora 把两条路径接到同一个选择器上）。这解释了为什么 n 都是 13、绑定都是 `iRightHandType`。
+| selector | `obj` | 位置 |
+| --- | --- | --- |
+| `WeapRightReplaceDefault_ForceEquipState` | `00670cb3` | 站立强制替换域，n=13 |
+| **`Weap_EquipDefaultState`（投影实际用的）** | **`037a2443`** | 与 `WeapForceEquip_Locomotion3rdP/msg[5]/b` 同一个对象 |
 
-**这条需要在写代码前用对象地址确认一次**（`HkxDump` 目前不打印对象地址）。若成立，则「右手段」与「正常装备域」共享同一套 selector 与 clip，扩域时可以合并处理。
+即：`Weap_EquipDefaultState` 的 `genobj=037a2443`，与移动域 `msg[5]/b` 的 `obj=037a2443` 相等；而它与站立强制替换域的 `00670cb3` **不同**。
+
+**结论（修正了本文早前的猜测）**：`Weap_EquipDefaultState` 与 `WeapRightReplaceDefault_ForceEquipState` **不是同一对象**。投影用的那个 selector 是**移动强制替换域**的对象，被 `WeapEquip` 的站立状态引用。因此「正常装备域」与「右手强制替换域」**不能**按共享 selector 合并处理——它们共用的是移动域那一套。
+
+三个 `Mac_Equip` 也是三个独立对象，同名不同 mode：
+
+| 位置 | `obj` | mode |
+| --- | --- | --- |
+| 站立强制替换 `…/ForceEquipState/msg[4]` | `01d3b638` | LOOPING |
+| 移动 `…/msg[5]/b/msg[1]/State3/b/State3` | `00eb249a` | SINGLE_PLAY |
+| 移动 `…/msg[5]/b/msg[4]/msg[1]` | `03f58ae3` | LOOPING |
+
+这再次印证 mode 是每个 `hkbClipGenerator` 节点自己的声明；也说明不能按对象身份筛 clip（同名片段在私有图里有多份），按名字收集才是对的。
 
 ## 二、逐域参数
 
@@ -67,7 +81,7 @@ dump 里 `Weap_EquipDefaultState` 显示为 `hkbManualSelectorGenerator (seen)`�
 | dispatch 事件 | `WeapOutRightReplaceForceEquip(417)` 或 `MagicWeap_ForceEquip(666)` 或 `WeapOutLeftReplaceForceEquip(416)` |
 | selector 链 | `WeapRightReplaceDefault_ForceEquipState`(n=13, `iRightHandType`) → `/msg`(n=12, `iLeftHandType`) → `/msg`(n=5, `iDynamicGripMode`) |
 | 片段 | `H2H_Equip`(SINGLE) `Staff_Idle`(LOOP) `Dag_Equip`(LOOP) `Axe_Equip`(LOOP) `Mac_Equip`(LOOP) `2HC_Equip`(LOOP) `2HW_Equip`(LOOP) `2HW_Equip`(SINGLE) `Bow_Equip`(LOOP) `CrossBow_Equip`(SINGLE) |
-| 关键风险 | **同一选择器里同一 clip 有两种 mode**（`2HW_Equip` 两次，LOOP 与 SINGLE）——采集门放宽后可能拿到两个候选 → `ambiguous-base` |
+| 关键风险 | **已排除**：`2HW_Equip` 的两个副本是不同对象、不同槽位（`msg[6]/msg[0]` `obj=01ead54f` LOOPING，`msg[6]/msg[4]` `obj=00ecd506` SINGLE_PLAY）。生效索引一次只指向一个，`UniqueBase` 不会同时看到两者 |
 
 ### 域 C：左手强制替换
 
@@ -109,7 +123,7 @@ dump 里 `Weap_EquipDefaultState` 显示为 `hkbManualSelectorGenerator (seen)`�
 
 | 域 | 理由 |
 | --- | --- |
-| B 右手强制替换 | 与 A 共享同一 selector 对象（若 §一 的假设成立），只需多认几个事件 ID |
+| B 右手强制替换 | 与 A **不共享** selector（§一 已用地址证伪）；但同属九状态机 state 10，事件与 selector 参数可并列配置，改动仍是参数级而非结构级 |
 
 ### 批次 2（中等，需改 selector 结构）
 
@@ -124,19 +138,19 @@ dump 里 `Weap_EquipDefaultState` 显示为 `hkbManualSelectorGenerator (seen)`�
 | C 左手 | 目标是状态机，`sample_selector` 整套要换 |
 | E 卸装 | 入口反转 + 三层嵌套定位 + 对象地址展开 |
 
-## 四、必须先解决的两个前置问题
+## 四、两个前置问题：均已解决
 
-### 1. 对象身份（阻塞批次 1）
+### 1. 对象身份 —— 已解决（曾阻塞批次 1）
 
-`Weap_EquipDefaultState` 与 `WeapRightReplaceDefault_ForceEquipState` 是否同一对象？这决定域 A 和 B 能否合并。当前 `HkxDump` 只打 `(seen)`，不给地址。
+`HkxDump` 现在对 `STATE` / `GEN` / `MSG` / `CLIP` 都打印 `obj=`（`RuntimeHelpers.GetHashCode`，引用身份哈希，DUMP-VERSION 4）。
 
-**需要的改动**：给 `HkxDump` 的 `(seen)` 行加上对象地址（`RuntimeHelpers.GetHashCode` 或自定义 `ReferenceEqualityComparer` 的稳定 id）。这是几行代码，能一次性解决所有 `(seen)` 歧义。
+结论：`Weap_EquipDefaultState`（`037a2443`）与 `WeapRightReplaceDefault_ForceEquipState`（`00670cb3`）**不是同一对象**；前者与移动域的 `msg[5]/b` 相同。因此域 A、B **不能**按共享 selector 合并——本文早期假设已被证伪。
 
-### 2. 同选择器内同 clip 双 mode（阻塞域 B）
+### 2. 同选择器内同 clip 双 mode —— 已排除（曾阻塞域 B）
 
-`2HW_Equip.hkx` 在域 B 的选择器里出现两次，一次 LOOP 一次 SINGLE。采集门放宽后，若两者都被激活，`UniqueBase` 会判 `ambiguous-base`。
+`2HW_Equip.hkx` 的两份是**不同对象、不同槽位**：`msg[6]/msg[0]`（`01ead54f`，LOOPING）与 `msg[6]/msg[4]`（`00ecd506`，SINGLE_PLAY）。生效索引一次只指向一个槽，`UniqueBase` 不会同时看到两者，`ambiguous-base` 风险不成立。
 
-**需要确认**：这两个是否真的是同一选择器的不同 index（即按钮 B 的 5 个子项里的两个槽）——若是，则父链判定可能自然区分它们，或需要按「实际生效索引」筛。
+**由此得到一条实现约束**：clip 收集必须**按名字**，不能按对象身份去重或过滤——同名片段在私有图里确实有多份，按对象筛会漏（v200 的做法仍是对的）。
 
 ## 五、不改代码也能得到的两条结论
 
@@ -145,9 +159,9 @@ dump 里 `Weap_EquipDefaultState` 显示为 `hkbManualSelectorGenerator (seen)`�
 
 ## 六、建议的下一步
 
-在写任何扩域代码前，先做两件小事：
+两项离线前置工作都已完成，扩域可以直接进入实现：
 
-1. **给 `HkxDump` 加对象地址**，解开 §一 与 §四.2 的两个歧义（半天工作量，零上机）。
+1. ~~给 `HkxDump` 加对象地址~~ —— **已完成**（DUMP-VERSION 4，`obj=`），§一 与 §四.2 的两个歧义均已解开。
 2. ~~用 v204 的二进制跑一次左手装备~~ —— **已用代码核实，不必上机**：入口条件是
 
    ```cpp
@@ -159,13 +173,16 @@ dump 里 `Weap_EquipDefaultState` 显示为 `hkbManualSelectorGenerator (seen)`�
 
    **结论：批次 3 的左手域（C）需要改入口条件，而不只是改 selector 采样。** 同理，卸装（域 E）被 `!unequip` 挡住。
 
-第 2 点因此从"待验证"变成"已核实"，但它改变的是**工作量判断**：域 C 与 E 各自都需要一次入口条件的改动，风险高于批次 1/2。
+第 2 点改变的是**工作量判断**：域 C 与 E 各自都需要一次入口条件的改动，风险高于批次 1/2。
+
+**下一步的实际起点**：批次 1（域 B 右手强制替换）。它只需要在现有的单 selector 路径上多认几个事件 ID 与一套 selector 名，不改状态机采样模型，也不动入口条件——是风险最低的一次扩域。
 
 ## 七、证据与复现
 
 | 文件 | 用途 |
 | --- | --- |
-| `build/hkx-audit/weapequip_modes.txt` | `weapequip.hkx` 单文件 dump（232 KB，含 `mode=`） |
+| `build/hkx-audit/weapequip_ids.txt` | `weapequip.hkx` 单文件 dump（DUMP-VERSION 4，含 `mode=` 与 `obj=`，本文的对象身份结论全部来自它） |
+| `build/hkx-audit/weapequip_modes.txt` | 上一版 dump（含 `mode=` 无 `obj=`，保留作对照） |
 | `build/hkx-audit/master_modes.txt` | `0_Master.hkx` 全量 dedupe dump（15.5 MB） |
 | `docs/diagnostics/g5-transition-probe-v5-20261119/hkx/0_master_default_state_subtree.txt` | 九状态机与转移表 |
 | `docs/diagnostics/g5-transition-probe-v5-20261119/hkx/weapequip_weap_equip_subtree.txt` | `WeapEquip` 子树 |
@@ -179,5 +196,15 @@ dotnet HkxDump/bin/Release/net10.0/HkxDump.dll \
   weapequip_modes.txt \
   "E:/SkyrimAE/mods/Pandora_Output/meshes/actors/character/behaviors"
 ```
+
+### 关于 `obj=`
+
+`HkxDump` 的 DUMP-VERSION 4 起对 `STATE` / `GEN` / `MSG` / `CLIP` 打印 `obj=<8 hex>`，取值是 `RuntimeHelpers.GetHashCode`——即时引用身份哈希，非虚方法，因此即使某个类型重写了 `GetHashCode` 也不会把两个不同节点并成一个 id。读法：
+
+| 现象 | 含义 |
+| --- | --- |
+| 同一 `obj` 出现在两条路径 | **同一个对象**被两个父链引用（如 `Weap_EquipDefaultState` 与移动域 `msg[5]/b`） |
+| 不同 `obj`、同名 clip | 两个独立节点，各自声明 mode（如三处 `Mac_Equip`） |
+| `GEN … (seen) obj=X` | 该对象此前已输出，`X` 指向首次定义处 |
 
 ⚠️ 不要对 `0_Master.hkx` 用 `--full`：本轮实测它在 12.9 MB 图上指数爆炸，10 分钟产出 12.2 GB 后被终止。dedupe 模式足够。
