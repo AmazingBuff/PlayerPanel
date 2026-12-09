@@ -411,6 +411,55 @@ namespace animation::behavior_graph::panel_clip_projection
         return { a_out.data(), used };
     }
 
+    // v202: 63602 takes (shell, target). Its prologue keeps them separate - r13 = rcx (shell),
+    // rsi = rdx (target) - and the two fields it writes live on different objects:
+    //   0xBB4CBC  mov byte [r13+0x243], 1        ; the shell's "zero-time pass" flag
+    //   0xBB62AE  cmp qword [r13+0x208], 0       ; is the SHELL's graph loaded?
+    //   0xBB6371  mov rax, [r13+0x208]           ; and the target graph comes from the shell
+    //   0xBB6378  mov byte [rax+0x12e], 1        ; updateActiveNodes on that graph
+    //   0xBB63B8  call 63587 (dt=0)              ; internal zero-time update
+    //   0xBB63BD  mov byte [r13+0x243], 0        ; flag reset
+    //   0xBB63C8  call 63584                     ; output counters reset
+    // The signed-off independent-graph recipe passes a freshly constructed empty shell and the
+    // target separately; the projection has been passing one object for both. Merging them makes
+    // +0x243 (a shell field) and +0x12e (a graph field) the same object, so the branch that is
+    // meant to be skipped for an empty shell instead runs the full tail on the real graph.
+    // v202 exposes the two shapes as an A/B so one session can compare them.
+    enum class PipelineShellMode : std::uint8_t
+    {
+        // The shipped shape: pipeline(&shell, &shell).
+        e_shared,
+        // The independent-graph recipe: pipeline(&empty_shell, graph).
+        e_separate
+    };
+
+    [[nodiscard]] inline std::optional<PipelineShellMode> parse_pipeline_shell_mode(std::string_view a_text) noexcept
+    {
+        auto equal_ci = [](std::string_view a_left, std::string_view a_right) {
+            if (a_left.size() != a_right.size()) return false;
+            for (std::size_t i = 0; i < a_left.size(); ++i)
+            {
+                char const l = a_left[i] >= 'A' && a_left[i] <= 'Z' ? static_cast<char>(a_left[i] - 'A' + 'a') : a_left[i];
+                if (l != a_right[i]) return false;
+            }
+            return true;
+        };
+        if (equal_ci(a_text, "shared") || equal_ci(a_text, "one") || a_text.empty()) return PipelineShellMode::e_shared;
+        if (equal_ci(a_text, "separate") || equal_ci(a_text, "two") || equal_ci(a_text, "recipe"))
+            return PipelineShellMode::e_separate;
+        return std::nullopt;
+    }
+
+    [[nodiscard]] inline char const* pipeline_shell_mode_name(PipelineShellMode a_mode) noexcept
+    {
+        switch (a_mode)
+        {
+        case PipelineShellMode::e_separate: return "separate";
+        case PipelineShellMode::e_shared: return "shared";
+        }
+        return "shared";
+    }
+
     // v201: the event queue holds the pending events 63583 drains. 63583's clear branch is the
     // whole reason the first step resets, and the only missing datum is what it discards, so the
     // ring is read just before that branch runs.

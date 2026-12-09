@@ -49,6 +49,9 @@ namespace
     // held constant, so the two logs differ only in this word.
     behavior_graph::panel_clip_projection::EquippedWriteMode g_panel_clip_projection_equipped =
         behavior_graph::panel_clip_projection::EquippedWriteMode::e_weapon_type;
+    // v202: 63602 call shape. See panel_clip_projection_ab_policy.h for the disassembly basis.
+    behavior_graph::panel_clip_projection::PipelineShellMode g_panel_clip_projection_shell =
+        behavior_graph::panel_clip_projection::PipelineShellMode::e_shared;
 bool g_idle_chain_probe = false;
 bool g_g6_ledger = false;
 bool g_domain_sync = false;
@@ -115,6 +118,14 @@ void load_settings()
             projection_equipped ? std::string_view{ projection_equipped } : std::string_view{});
     g_panel_clip_projection_equipped =
         parsed_projection_equipped.value_or(behavior_graph::panel_clip_projection::EquippedWriteMode::e_weapon_type);
+    // v202: which call shape the projection uses for 63602 (shell, target). `shared` is the
+    // shipped single object for both arguments; `separate` is the independent-graph recipe.
+    char const* const projection_shell = ini.GetValue("Experiment", "PanelClipProjectionShell", "shared");
+    std::optional<behavior_graph::panel_clip_projection::PipelineShellMode> const parsed_projection_shell =
+        behavior_graph::panel_clip_projection::parse_pipeline_shell_mode(
+            projection_shell ? std::string_view{ projection_shell } : std::string_view{});
+    g_panel_clip_projection_shell =
+        parsed_projection_shell.value_or(behavior_graph::panel_clip_projection::PipelineShellMode::e_shared);
     g_idle_chain_probe = ini.GetBoolValue("Experiment", "IdleChainProbe", false);
     g_g6_ledger = ini.GetBoolValue("Experiment", "G6Ledger", false);
     g_domain_sync = ini.GetBoolValue("Experiment", "CandidateDomainSync", false);
@@ -148,6 +159,8 @@ void load_settings()
     logger::info("EXPERIMENT setting SourceChildSyncProbe={}", g_source_child_sync_probe);
     logger::info("EXPERIMENT setting PanelClipProjection={} equipped-write={}", g_panel_clip_projection,
         behavior_graph::panel_clip_projection::equipped_write_mode_name(g_panel_clip_projection_equipped));
+    logger::info("EXPERIMENT setting PanelClipProjectionShell={}",
+        behavior_graph::panel_clip_projection::pipeline_shell_mode_name(g_panel_clip_projection_shell));
     logger::info("EXPERIMENT setting CandidateCloneGateProbe={}", g_candidate_clone_gate_probe);
     logger::info("EXPERIMENT setting CandidateVariableCensus={}", g_candidate_variable_census);
     logger::info("EXPERIMENT setting CandidateInputProbe={} variable='{}' value={}", g_candidate_input_probe,
@@ -208,6 +221,10 @@ bool panel_clip_projection_enabled() { return g_panel_clip_projection; }
 behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_equipped()
 {
     return g_panel_clip_projection_equipped;
+}
+behavior_graph::panel_clip_projection::PipelineShellMode panel_clip_projection_shell()
+{
+    return g_panel_clip_projection_shell;
 }
 bool idle_chain_probe() { return g_idle_chain_probe; }
 behavior_graph::IndependentGraphMode independent_graph_setting() { return g_independent_graph; }

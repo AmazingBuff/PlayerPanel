@@ -26,6 +26,9 @@ using test_plugin::animation::behavior_graph::panel_clip_projection::format_stat
 using test_plugin::animation::behavior_graph::panel_clip_projection::MachineIdentitySample;
 using test_plugin::animation::behavior_graph::panel_clip_projection::MT_Behavior_State_Id;
 using test_plugin::animation::behavior_graph::panel_clip_projection::parse_equipped_write_mode;
+using test_plugin::animation::behavior_graph::panel_clip_projection::parse_pipeline_shell_mode;
+using test_plugin::animation::behavior_graph::panel_clip_projection::pipeline_shell_mode_name;
+using test_plugin::animation::behavior_graph::panel_clip_projection::PipelineShellMode;
 using test_plugin::animation::behavior_graph::panel_clip_projection::read_event_queue_snapshot;
 using test_plugin::animation::behavior_graph::panel_clip_projection::read_machine_identity_sample;
 using test_plugin::animation::behavior_graph::panel_clip_projection::read_selector_index_sample;
@@ -358,6 +361,22 @@ namespace
         assert(std::string_view{ rollback_path_name(RollbackPath::e_never_entered) } == "never-entered");
         assert(std::string_view{ rollback_path_name(RollbackPath::e_held) } == "held");
     }
+
+    // ---- v202: the 63602 call shape ----
+
+    void pipeline_shell_mode_parses_and_names_stay_stable()
+    {
+        assert(parse_pipeline_shell_mode("shared") == PipelineShellMode::e_shared);
+        assert(parse_pipeline_shell_mode("") == PipelineShellMode::e_shared);
+        assert(parse_pipeline_shell_mode("SHARED") == PipelineShellMode::e_shared);
+        assert(parse_pipeline_shell_mode("separate") == PipelineShellMode::e_separate);
+        assert(parse_pipeline_shell_mode("recipe") == PipelineShellMode::e_separate);
+        assert(parse_pipeline_shell_mode("two") == PipelineShellMode::e_separate);
+        // A typo must not silently pick a shape mid-experiment.
+        assert(!parse_pipeline_shell_mode("sep").has_value());
+        assert(std::string_view{ pipeline_shell_mode_name(PipelineShellMode::e_shared) } == "shared");
+        assert(std::string_view{ pipeline_shell_mode_name(PipelineShellMode::e_separate) } == "separate");
+    }
 }
 
 int main()
@@ -388,6 +407,7 @@ int main()
     snapshot_holds_the_equip_event();
     queue_ids_format_in_ring_order();
     queue_snapshot_reports_truncation();
-    std::printf("panel clip projection A/B policy: 26 cases passed\n");
+    pipeline_shell_mode_parses_and_names_stay_stable();
+    std::printf("panel clip projection A/B policy: 27 cases passed\n");
     return 0;
 }

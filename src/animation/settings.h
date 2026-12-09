@@ -141,6 +141,9 @@ namespace animation
     // 2026-12-08 A/B: `weapon-type` (default, the shipped 4/4 pre-write) or `observed` (the 4/0
     // group, which keeps the source graph's own iRightHandEquipped). Restart after changing.
     [[nodiscard]] behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_equipped();
+    // v202 A/B: `shared` (default, one object for both 63602 arguments) or `separate` (the
+    // independent-graph recipe: an empty shell plus the target graph). Restart after changing.
+    [[nodiscard]] behavior_graph::panel_clip_projection::PipelineShellMode panel_clip_projection_shell();
     // C-G5-CHAIN v1 (2026-11-21, default off): idle-settle three-way comparison at the two F7
     // display checkpoints — each side's poseLocal against a direct SamplePartialTracks of that
     // side's active clip at that side's own localTime, plus a bounded active-node census of

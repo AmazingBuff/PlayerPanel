@@ -20,8 +20,12 @@ namespace animation::behavior_graph::panel_clip_projection
 
     // a_equipped_write selects the iRightHandEquipped pre-write for this trial: the product
     // default (weapon type, the 4/4 group) or the source-observed value (the 4/0 group).
+    // a_pipeline_shell selects the 63602 call shape: `shared` passes one object for both
+    // arguments (the shipped form), `separate` passes an empty shell plus the target graph
+    // (the signed-off independent-graph recipe).
     [[nodiscard]] std::string standing_equip_base(RE::BShkbAnimationGraph const& source,
         int previous_weapon_type, int weapon_type, std::uint32_t actor_id, std::uint64_t request,
-        EquippedWriteMode a_equipped_write = EquippedWriteMode::e_weapon_type);
+        EquippedWriteMode a_equipped_write = EquippedWriteMode::e_weapon_type,
+        PipelineShellMode a_pipeline_shell = PipelineShellMode::e_shared);
 }
 PLUGIN_NAMESPACE_END

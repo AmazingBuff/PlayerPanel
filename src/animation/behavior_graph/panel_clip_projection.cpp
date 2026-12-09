@@ -1087,7 +1087,8 @@ namespace animation::behavior_graph::panel_clip_projection
     }
 
     std::string standing_equip_base(RE::BShkbAnimationGraph const& source, int previous_weapon_type, int weapon_type,
-        std::uint32_t actor_id, std::uint64_t request, EquippedWriteMode a_equipped_write)
+        std::uint32_t actor_id, std::uint64_t request, EquippedWriteMode a_equipped_write,
+        PipelineShellMode a_pipeline_shell)
     {
         const auto fallback = [&](std::string_view reason, std::string_view detail = {}) -> std::string
         {
@@ -1540,10 +1541,11 @@ namespace animation::behavior_graph::panel_clip_projection
         window.inputs[In_Move_Template].value = 0;
         write_inputs(window);
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=dispatch event=WeapEquip id={} "
-            "sneak={} locomotion={} right-type={} right-equipped={} left-type={} left-equipped={} magic={} left-ready={} right-ready={} in-mt={}",
+            "sneak={} locomotion={} right-type={} right-equipped={} left-type={} left-equipped={} magic={} left-ready={} right-ready={} in-mt={} "
+            "pipeline-shell={}",
             actor_id, request, event_id, readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped),
             readback(Left_Type), readback(Left_Equipped), readback(Magic), readback(Left_Magic), readback(Right_Magic),
-            readback(In_Move_Template));
+            readback(In_Move_Template), pipeline_shell_mode_name(a_pipeline_shell));
 
         RE::hkbEvent event{};
         event.id = static_cast<RE::hkbEventBase::SystemEventIDs>(event_id);
@@ -1566,7 +1568,27 @@ namespace animation::behavior_graph::panel_clip_projection
             // changes across one of these four boundaries is an instance replacement; a pointer
             // that holds while the state word drops is a commit on the instance we already have.
             if (a_trace_substeps) sample_machine_identity("before-pipeline");
-            pipeline(&scratch->shell(), &scratch->shell());
+            // v202 A/B: `shared` passes the loaded private shell as both arguments, which is the
+            // shape this projection has used since v158. `separate` follows the signed-off
+            // independent-graph recipe: construct an empty shell, hand 63602 the shell and the
+            // real graph as distinct objects, then destroy the shell. 63602 keeps them apart
+            // (r13 = shell, rsi = target) and writes +0x243 on the shell while reading the target
+            // graph through [shell+0x208], so the two shapes are not equivalent even though the
+            // loaded-shell path happens to populate both fields.
+            if (a_pipeline_shell == PipelineShellMode::e_separate)
+            {
+                static const REL::Relocation<ConstructShell> construct_shell{ REL::ID(63555) };
+                static const REL::Relocation<DestroyShell> destroy_shell{ REL::ID(63556) };
+                alignas(0x10) std::array<std::byte, sizeof(RE::BShkbAnimationGraph)> storage{};
+                RE::BShkbAnimationGraph* const empty_shell = construct_shell(
+                    reinterpret_cast<RE::BShkbAnimationGraph*>(storage.data()), nullptr, false);
+                pipeline(empty_shell, &scratch->shell());
+                destroy_shell(empty_shell);
+            }
+            else
+            {
+                pipeline(&scratch->shell(), &scratch->shell());
+            }
             if (a_trace_substeps) sample_machine_identity("after-pipeline");
             graph->updateActiveNodes = true;
             alignas(8) std::array<std::byte, 0x30> record{};
@@ -1685,9 +1707,10 @@ namespace animation::behavior_graph::panel_clip_projection
                 std::array<char, 48> instances{};
                 logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=substep-summary "
                     "samples={} recorded={} entered-index={} exited-index={} path={} queue-changed={} "
-                    "states='{}' instances='{}'",
+                    "pipeline-shell={} states='{}' instances='{}'",
                     actor_id, request, substep_count, samples.size(), verdict.entered_index + 1, verdict.exited_index + 1,
                     rollback_path_name(verdict.path), verdict.queue_changed ? 1 : 0,
+                    pipeline_shell_mode_name(a_pipeline_shell),
                     format_state_trace(samples, states).data(), format_instance_trace(samples, instances).data());
             }
         }
