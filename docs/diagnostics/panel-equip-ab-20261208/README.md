@@ -86,7 +86,8 @@
 | v198 | `v198-equiv-ab-20261208-7f136f824e` | run1 所用版本。 |
 | v199 | `v199-sm-mode-20261208-9acb2525b7` | 修正 `sm-summary` 回退判定，新增 `trail` 与 `prefilter-modes`。4/4 与 4/0 两组共用该二进制。 |
 | v200 | `v200-substep-20261209-af8027da38` | 首步子边界采样：`phase=substep` 四个边界 + `phase=substep-summary` 判定路径。 |
-| v201 | `v201-queue-content-20261209-d6206bd22e` | `phase=substep` 追加环内事件 ID、三读数与 `holds-weap-equip`。**当前安装位**；run1 排除了队列清理。 |
+| v201 | `v201-queue-content-20261209-d6206bd22e` | `phase=substep` 追加环内事件 ID、三读数与 `holds-weap-equip`；run1 排除了队列清理。 |
+| v202 | `v202-pipeline-shell-20261209-b59e660409` | `[Experiment] PanelClipProjectionShell` A/B：`shared` / `separate`。**当前安装位**（`separate` 待测）。 |
 
 四轮均为干净树、无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。注意 `PATH` 上的 CMake 3.31 不认识 `Visual Studio 18 2026` 生成器，构建需用 VS 自带的 4.3（`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`）。
 
@@ -100,10 +101,12 @@
 | v200 CharacterPanel.pdb | 37,736,448 | `6BDCC472D7E6129A39DCC1C022080E0EDF10A97DCB84BBDA328BD0812C4C44FD` |
 | v201 CharacterPanel.dll | 2,286,592 | `88F343EAF706392C47FD38E2C3DC6FA6B5A6B592EB63E3B68390C7A54BF6DAAD` |
 | v201 CharacterPanel.pdb | 37,761,024 | `87A4E49280569CBE036FD6B9BA49974EA5DEE65EAAB4CB2D026A3F03BCF67749` |
+| v202 CharacterPanel.dll | 见 `dist/v202-pipeline-shell-20261209/` | `36F664F03A937B893638179D2A1FACC103A30C6DDE83924FD2DAD2E9B85D422E` |
+| v202 CharacterPanel.pdb | 37,818,368 | 该目录内 |
 
-归档在 `dist/v198-equiv-ab-20261208/`（含 group40/group44 两份 INI，仅 A/B 一行不同）、`dist/v199-sm-mode-20261208/`、`dist/v200-substep-20261209/` 与 `dist/v201-queue-content-20261209/`。v196 三件套备份在 `dist/deploy-backup-20261208-v196/`，v198 在 `dist/deploy-backup-20261208-v198/`，v199 在 `dist/deploy-backup-20261208-v199/`，v200 在 `dist/deploy-backup-20261209-v200/`。
+归档在 `dist/v198-equiv-ab-20261208/`（含 group40/group44 两份 INI，仅 A/B 一行不同）、`dist/v199-sm-mode-20261208/`、`dist/v200-substep-20261209/`、`dist/v201-queue-content-20261209/` 与 `dist/v202-pipeline-shell-20261209/`（含 `CharacterPanel-separate.ini`）。v196 三件套备份在 `dist/deploy-backup-20261208-v196/`，v198 在 `dist/deploy-backup-20261208-v198/`，v199 在 `dist/deploy-backup-20261208-v199/`，v200 在 `dist/deploy-backup-20261209-v200/`，v201 在 `dist/deploy-backup-20261209-v201/`。
 
-离线测试：`panel_clip_projection_ab_policy_test` 26 例（v201 新增 6 例覆盖快照校验与格式化）、`panel_clip_projection_test` 2 例、`child_sync_probe_policy_test` 24 例、`world_equip_probe_policy_test` 14 例，全部通过。
+离线测试：`panel_clip_projection_ab_policy_test` 27 例（v202 新增 1 例覆盖形态解析与命名）、`panel_clip_projection_test` 2 例、`child_sync_probe_policy_test` 24 例、`world_equip_probe_policy_test` 14 例，全部通过。
 
 ```powershell
 # x64 VS developer shell, MSVC 14.52.37025
@@ -277,6 +280,39 @@ after-engine-update / after-sample  同上，无变化
 
 **下一轮要做的事**：把投影的 `63602` 调用改成已签收的两参形态——临时构造一个空壳，`pipeline(&shell, graph)`，用完销毁——然后看 `10` 是否还回退。这是独立图配方里已经验证过的调用形态，改造成本低、风险小，而且能直接证伪或证实这条假设。
 
+### v202：`63602` 调用形态 A/B（2026-12-09 已实现并部署，待上机）
+
+v201 排除了队列，剩下的结构性差异只有一处：投影把**同一个对象**当作 `63602` 的两个参数。
+
+| 反汇编（AE 1.6.1170） | 语义 |
+| --- | --- |
+| `0xBB4C50 mov [rsp+8], rcx` / `0xBB4C86 mov r13, rcx` | 参数 1 = **壳** |
+| `0xBB4C83 mov rsi, rdx` | 参数 2 = **目标图** |
+| `0xBB4CBC mov byte [r13+0x243], 1` | 零时间标志写在**壳**上 |
+| `0xBB62AE cmp qword [r13+0x208], 0` | 检查**壳**的图是否已加载 |
+| `0xBB6371 mov rax, [r13+0x208]` / `0xBB6378 mov byte [rax+0x12e], 1` | 目标图取自壳 |
+| `0xBB63B8 call 63587`（dt=0） | 内部零时间更新 |
+| `0xBB63BD mov byte [r13+0x243], 0` / `0xBB63C8 call 63584` | 复位标志、重置输出计数 |
+
+已签收的独立图配方是 `pipeline(shell, graph)`——**空壳与目标图分开**；投影自 v158 起是 `pipeline(&shell, &shell)`。合并后 `+0x243`（壳字段）与 `+0x12e`（图字段）落在同一对象上，本该为"空壳"跳过的分支会用真实图跑完整个尾段。
+
+新增 INI 键：
+
+```ini
+[Experiment]
+PanelClipProjectionShell=shared    ; shared（默认，现状）| separate（独立图配方）
+```
+
+`shared` 保持 `pipeline(&shell, &shell)`；`separate` 走 `63555` 构造空壳 → `pipeline(&empty_shell, &shell)` → `63556` 销毁。
+
+判读：`phase=dispatch` 与 `phase=substep-summary` 都打印 `pipeline-shell=`。两组只差这一个键，`substep` 与 `substep-summary` 的行格式不变，可直接对比：
+
+| `pipeline-shell=separate` 下的 `substep-summary` | 结论 |
+| --- | --- |
+| `path=held` / `states='10>10>10>10'` | **假设成立**：合并参数导致尾段复位，两参形态修好了它。接着看 `captured` 是否变 1 |
+| 仍 `path=same-instance-wrote`、`states='10>0>0>0'` | 调用形态无关，回退另有来源；下一步查 `63587(dt=0)` 内部的状态写入点 |
+| 报 `phase=equip reason=...` 之类的新失败 | 空壳路径在本环境不成立，记录具体原因再定 |
+
 ### 已排除与仍开放的汇总
 
 | 候选 | 状态 |
@@ -285,7 +321,7 @@ after-engine-update / after-sample  同上，无变化
 | 实例替换 | **排除**（v200/v201，指针全程不变） |
 | 选择器选错叶 | **排除**（`Weap_Equip_MSG 4→4`、`MacEquipMSG 0→0`，与世界一致） |
 | 队列清理丢掉 `WeapEquip` | **排除**（v201：队列里根本没有 id 2，且无一条 `10→0` 边可被这批事件触发） |
-| `63602` 的两参调用形态 | **当前主嫌疑**，下一轮改为已签收的 `pipeline(shell, graph)` 形态验证 |
+| `63602` 的两参调用形态 | **v202 A/B 待上机**，见上一节 |
 
 ### v201：清队列前的内容（2026-12-09 已实现并部署，待上机）
 
@@ -330,5 +366,5 @@ v200 把机制锁在 `63602` 内的清队列分支上，v201 直接在 `phase=su
 - 复制 `config/CharacterPanel.ini` 到安装位时保留其余键；A/B 键只在 `PanelClipProjection=true` 时生效。
 - `observed` 沿用预先读取的装备值。观察值为 `4` 时两组实际派发相同，保留 `dispatch right-equipped=0` 的 `observed` 轮次才能与 `4/4` 比较。
 - 采样只读。`phase=sm`、`phase=selector` 与 `phase=substep` 不写游戏内存，只读取状态机、选择器与队列头/环内事件 ID。
-- 一次会话只装一个 DLL。当前安装位为 v201（`v201-queue-content-20261209-d6206bd22e`），INI 为产品默认档 `PanelClipProjectionEquipped=weapon-type`（`94778AC4…4EF428`）。4/0 组所用的 `observed` 配置在 `dist/v198-equiv-ab-20261208/CharacterPanel-group40.ini`。
+- 一次会话只装一个 DLL。当前安装位为 v202（`v202-pipeline-shell-20261209-b59e660409`），INI 为 `PanelClipProjection=true` + `PanelClipProjectionEquipped=weapon-type` + `PanelClipProjectionShell=separate`（本轮 A/B 的实验组）。产品默认档是 `PanelClipProjectionShell=shared`，见 `dist/v202-pipeline-shell-20261209/CharacterPanel.ini`。
 - v200 的 `phase=substep` 只在 `step=1` 打印，每次请求 4 行 + 1 行 `substep-summary`，不会因多次请求撑大日志。队列读取是同一批采样的附带字段，不增加行数。
