@@ -352,7 +352,33 @@ substep-summary path=held queue-changed=1 pipeline-shell=separate states='10>10>
 
 **仍未闭合的部分**：`capture-calls=1 single-play=0`、`captured=0`、`prefilter-modes='1'` 与 `shared` 完全相同，`phase=equip` 仍回退。状态机停在 `10` 但采集不到 `kModeSinglePlay` 的 `Mac_Equip`——这就是 [取名路径的处理依据](#取名路径的处理依据) 一节里的模式问题，现在已经与回退彻底分离，是两个独立缺陷。
 
-### v204：采集门放宽（2026-12-09 已实现并部署，待上机）
+### v204 run1 结果（2026-12-09）：投影闭环，`captured=1` + `preferred-base`
+
+| 日志 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| [CharacterPanel-v204-mode-gate-run1.log](CharacterPanel-v204-mode-gate-run1.log) | 44,739 | `8B9DD5CD755BF8789A19AC42D61FCA789AE30FB4C1706004D5B1E54CA31545E9` |
+
+`request=2`，三个键均为修好的形态（`separate` / `looping`），零 `[E]`，源图 `outcome=stable`。
+
+```
+substep-summary  path=held  states='10>10>10>10'  instances='1==='  queue-changed=1
+sm-summary       trail='0->10'  outcome=held  captured=1  capture-calls=1  single-play=1
+                 mode-gate=looping  captured-names='Animations\Mac_Equip.hkx'  prefilter-modes='1'
+phase=equip      outcome=preferred-base  reason=original-project  base='Animations\Mac_Equip.hkx'
+```
+
+**投影线四个环节全部走通：**
+
+| 环节 | 读数 |
+| --- | --- |
+| 状态机 | `trail='0->10' outcome=held`，全程 `state=10`（v202 修好） |
+| 采集 | `captured=1 single-play=1`（v204 修好；此前恒为 0） |
+| 取名 | `base='Animations\Mac_Equip.hkx'`，`reason=original-project` |
+| 产品侧 | `ANIMATION PANEL … accepted action=2 original='Animations\mac_equip.hkx' → Smooth Moveset - Mace\Mace Equip Base\Mac_equip.hkx` `status=replacement` |
+
+投影返回的原项目 base 与面板最终接受的 OAR 替换**同一路径族**，后续 idle 交接也正常（`Mace Non-Combat idle Start` → `idle Loop`）。`prefilter-modes='1'` 保留，但已不再阻断——这正是 v204 放宽的那一项。
+
+### v204：采集门放宽（2026-12-09 实现并验证）
 
 [clip-mode-origin.md](clip-mode-origin.md) 证明站立选择器里的装备片段本来就被标成 `MODE_LOOPING`，所以采集门的 `kModeSinglePlay` 判据筛错了属性。v204 把它改为：
 
@@ -367,7 +393,7 @@ PanelClipProjectionModeGate=looping    ; looping（默认，接受 single-play �
 
 | `sm-summary` | 结论 |
 | --- | --- |
-| `captured=1`，`phase=equip outcome=preferred-base base='Animations\Mac_Equip.hkx'` | **投影闭环**：选片链、状态机、采集、取名全部走通。接着核对面板最终接受的 OAR 路径是不是 Smooth Moveset 的钉锤替换 |
+| `captured=1`，`phase=equip outcome=preferred-base base='Animations\Mac_Equip.hkx'` | **v204 run1 的形状。** 选片链、状态机、采集、取名全部走通；产品侧替换为 `Smooth Moveset - Mace\Mace Equip Base\Mac_equip.hkx` |
 | `captured=1` 但 `base` 报 `ambiguous-base` | 候选不唯一（父链上还有别的装备 clip），需要收窄站立父链判据 |
 | `captured=1` 但 `phase=equip reason=base-unavailable` | 取名成功但原项目没有该 base 片段，核对 `base_animation` 查询 |
 | 仍 `capture-calls=1 single-play=0` | 门没生效或 `Mac_Equip` 没到回调，核对 `mode-gate=` 与该行 `prefilter-modes` |
@@ -381,7 +407,7 @@ PanelClipProjectionModeGate=looping    ; looping（默认，接受 single-play �
 | 选择器选错叶 | **排除**（`Weap_Equip_MSG 4→4`、`MacEquipMSG 0→0`，与世界一致） |
 | 队列清理丢掉 `WeapEquip` | **排除**（v201：队列里根本没有 id 2，且无一条 `10→0` 边可被这批事件触发） |
 | `63602` 的两参调用形态 | **确认是回退原因**（v202 `separate`：`path=held`、`trail='0->10'`、`bIsInMT 1→0`） |
-| 播放模式门（`kModeLooping` vs `kModeSinglePlay`） | **判据已修正**（v204 接受 `looping`）；待上机确认 `captured=1` |
+| 播放模式门（`kModeLooping` vs `kModeSinglePlay`） | **已修复**（v204：`captured=1`、`preferred-base`、产品侧替换一致） |
 
 ### v201：清队列前的内容（2026-12-09 已实现并部署，待上机）
 
