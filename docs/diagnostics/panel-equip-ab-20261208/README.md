@@ -396,7 +396,11 @@ v200 把机制锁在 `63602` 内的清队列分支上，v201 直接在 `phase=su
 
 ### 取名路径的处理依据
 
-`hkbClipGenerator::Clone` 在 `0xACE3EE` 进入复制构造，`0xACD537` 执行 `memcpy(dst+0x58, src+0x58, 0x1C)`，保留其中的 `mode(+0x72)`。投影钩子在当次原生 `Activate` 前读到 `mode=1`。世界探针记录了片段名和归属图，尚缺同一节点的世界模式和 HKX 模板原值。取名路径可保留原播放模式，让通过站立父链和唯一性校验的 `kModeLooping` 装备候选参加基础片段名选择。 [投影 Activate 钩子](../../../src/animation/oar/clip_activate.cpp#L267) · [世界采集字段](../../../src/animation/behavior_graph/world_equip_probe.cpp#L380)
+`hkbClipGenerator::Clone` 在 `0xACE3EE` 进入复制构造，`0xACD537` 执行 `memcpy(dst+0x58, src+0x58, 0x1C)`，保留其中的 `mode(+0x72)`。投影钩子在当次原生 `Activate` 前读到 `mode=1`。
+
+**那个 `mode=1` 已离线定案是作者资产设定**，见 [clip-mode-origin.md](clip-mode-origin.md)：直接读实际加载的 `Pandora_Output/0_Master.hkx`，站立选择器 `WeapRightReplaceDefault_ForceEquipState/msg` 的 13 个子项里 `Mac_Equip.hkx` 就是 `MODE_LOOPING`，与匕首/斧/2HC/弓同族，只有弩是 `MODE_SINGLE_PLAY`；同一资产在移动路径的另一父链下是 `MODE_SINGLE_PLAY`——所以模式是每个 `hkbClipGenerator` 节点各自声明的。
+
+因此**采集门的 `kModeSinglePlay` 判据与作者资产冲突**，应在下一轮放宽为"`single-play` 或 `looping`"，保留站立父链与唯一候选判据。不要反过来去改资产里的 mode：它由 Pandora 生成、属于用户的模组，且站立/移动两条路径本来就该不同。 [投影 Activate 钩子](../../../src/animation/oar/clip_activate.cpp#L267) · [世界采集字段](../../../src/animation/behavior_graph/world_equip_probe.cpp#L380)
 
 ## 边界
 
