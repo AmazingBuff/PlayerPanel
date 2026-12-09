@@ -2,7 +2,7 @@
 
 ## 站立装备投影（2026-12-08 → 12-09，已闭环）
 
-**[排查总结](panel-equip-ab-20261208/projection-line-summary.md)**：这条线卡住的是两个互不相关的缺陷。完整证据链见 [A/B 判读](panel-equip-ab-20261208/README.md) 与 [clip 模式取证](panel-equip-ab-20261208/clip-mode-origin.md)。
+**[排查总结](panel-equip-ab-20261208/projection-line-summary.md)**：这条线卡住的是两个互不相关的缺陷。完整证据链见 [A/B 判读](panel-equip-ab-20261208/README.md) 与 [clip 模式取证](panel-equip-ab-20261208/clip-mode-origin.md)。排查与扩域进度见 **[投影扩域当前状态](panel-equip-ab-20261208/expansion-status.md)**（右手单手 1–4 已实机闭环、13 槽映射、下一步排序）。
 
 | # | 缺陷 | 根因 | 修复 |
 | --- | --- | --- | --- |
