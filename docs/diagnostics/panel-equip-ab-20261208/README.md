@@ -400,6 +400,26 @@ PanelClipProjectionModeGate=looping    ; looping（默认，接受 single-play �
 | `captured=1` 但 `phase=equip reason=base-unavailable` | 取名成功但原项目没有该 base 片段，核对 `base_animation` 查询 |
 | 仍 `capture-calls=1 single-play=0` | 门没生效或 `Mac_Equip` 没到回调，核对 `mode-gate=` 与该行 `prefilter-modes` |
 
+### v204 三武器验证（2026-12-10）：右手单手 1–4 全部闭环
+
+| 日志 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| [CharacterPanel-v204-three-weapons-run1.log](CharacterPanel-v204-three-weapons-run1.log) | 142,099 | `30181262E405E59205CDE54C3C775F5B085401EA5FC71E6BA3F58397C7AC3CE8` |
+
+同一次会话跑剑/匕首/斧/斧/匕首五轮（`request=3/5/7/9/11`），全部 `preferred-base`：
+
+| 请求 | 武器 | type | `trail` | `captured` | 投影 `base` | 产品侧 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3 | 剑 | 1 | `0->10->1` | 6 | `1HM_Equip.hkx` | `Smooth Moveset - 1hm\1hm Equip Base\1hm_equip.hkx` |
+| 5 | 匕首 | 2 | `0->10` | 1 | `Dag_Equip.hkx` | `Smooth Moveset - Dagger\Dagger Equip Base\dag_equip.hkx` |
+| 7 | 斧 | 3 | `0->10` | 1 | `Axe_Equip.hkx` | `Smooth Moveset - Axe\Axe Equip Base\Axe_equip.hkx` |
+| 9 | 斧 | 3 | `0->10` | 1 | `Axe_Equip.hkx` | 同上 |
+| 11 | 匕首 | 2 | `0->10` | 1 | `Dag_Equip.hkx` | 同上 |
+
+**剑是唯一走到 `10 → 1` 的一轮**（`Weap_Readied_State`，装备完成后的正常落位，`previous=10` 正确）。它 `captured=6`，除 `1HM_Equip` 外还采到 `MLh_Idle` / `1HM_Idle` / `SCAR_1hmReadyDummy`——因为剑的槽 `msg[1]` 是行为子图 `Weap_EquipBehavior`，不是单一 clip 选择器。结构不同，结果同样正确。
+
+**由此暴露一个小缺陷**：`substep-summary` 的 `path` 把「进入后离开」一律记为 `same-instance-wrote`，无法区分离开到 `1`（正常完成）与离开到 `0`（回退）。前几轮的失败都是离开到 `0`，剑这轮是离开到 `1`。判据需要按目标状态区分。
+
 ### 已排除与仍开放的汇总
 
 | 候选 | 状态 |

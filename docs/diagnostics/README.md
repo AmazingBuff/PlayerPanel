@@ -9,7 +9,7 @@
 | 1 | 状态回退 `10 → 0` | `63602` 尾段作用在**壳**上；投影把同一个已加载壳传给两个参数，导致尾段复位真实图（活动集 `111→97`、队列清空） | v202 定位 / v203 设为默认（`63555` 空壳 + `pipeline(&shell, &graph)` + `63556`） |
 | 2 | 采集拒收 `captured=0` | 采集门只收 `kModeSinglePlay`，而实际加载的 `Pandora_Output/0_Master.hkx` 里站立装备片段本就全是 `MODE_LOOPING`（仅弩为 0） | v204 放宽为「single-play 或 looping」，保留站立父链/唯一候选校验 |
 
-**最终读数**：`trail='0->10' outcome=held`、`captured=1 single-play=1`、`phase=equip outcome=preferred-base base='Animations\Mac_Equip.hkx'`，产品侧 `accepted → Smooth Moveset - Mace\Mace Equip Base\Mac_equip.hkx status=replacement`，零 `[E]`、源图 `stable`。
+**最终读数**：`trail='0->10' outcome=held`、`captured=1 single-play=1`、`phase=equip outcome=preferred-base base='Animations\Mac_Equip.hkx'`，产品侧 `accepted → Smooth Moveset - Mace\Mace Equip Base\Mac_equip.hkx status=replacement`，零 `[E]`、源图 `stable`。**三武器复核（2026-12-10）**：同会话跑剑/匕首/斧五轮全部 `preferred-base` + `status=replacement`（`1HM_Equip` / `Dag_Equip` / `Axe_Equip`），右手单手 type 1–4 全部闭环；剑走 `Weap_Readied_State(1)` 属正常完成，不是回退。详见 [Weap_Equip_MSG 槽表](panel-equip-ab-20261208/weap-equip-msg-slots.md)。
 
 ## 站立装备投影 A/B 逐轮记录（2026-12-08，历史）
 

@@ -66,7 +66,43 @@ weapon_type >= kOneHandSword(1) && weapon_type <= kOneHandMace(4)
 | 斧 | 3 | `msg[3]`（`AxeEquipMSG`） | ✅ 在范围内 |
 | 钉锤 | 4 | `msg[4]`（`MacEquipMSG`） | ✅ **已验证** |
 
-**结论：批次 1（右手单手全武器类型）不需要改代码。** 现有入口条件已覆盖 1–4，selector 按 `iRightHandType` 自动选到对应槽。v204 验证的是 4，其余三个走同一机制。
+**结论：批次 1（右手单手全武器类型）不需要改代码。** 现有入口条件已覆盖 1–4，selector 按 `iRightHandType` 自动选到对应槽。
+
+### 实机验证（2026-12-10，五轮全部闭环）
+
+| 请求 | 武器 | type | 投影 `base` | 产品侧 OAR 替换 |
+| --- | --- | --- | --- | --- |
+| 3 | 剑 | 1 | `1HM_Equip.hkx` | `Smooth Moveset - 1hm\1hm Equip Base\1hm_equip.hkx` |
+| 5 | 匕首 | 2 | `Dag_Equip.hkx` | `Smooth Moveset - Dagger\Dagger Equip Base\dag_equip.hkx` |
+| 7 | 斧 | 3 | `Axe_Equip.hkx` | `Smooth Moveset - Axe\Axe Equip Base\Axe_equip.hkx` |
+| 9 | 斧 | 3 | `Axe_Equip.hkx` | 同上（重复） |
+| 11 | 匕首 | 2 | `Dag_Equip.hkx` | 同上（重复） |
+
+五轮全为 `phase=equip outcome=preferred-base reason=original-project`，产品侧全部 `status=replacement`，零 fallback。**右手单手 1–4 全部闭环。**
+
+### 剑的行为与其他三种不同（但正常）
+
+`request=3` 是唯一走到 `trail='0->10->1'`、`captured=6` 的一轮：
+
+```
+1HM_Equip.hkx          SINGLE_PLAY   ← 装备动作
+MLh_Idle.hkx           LOOPING
+1HM_Idle.hkx           LOOPING
+SCAR_1hmReadyDummy.hkx SINGLE_PLAY
+```
+
+`10 → 1` 是进入 `Weap_Readied_State`，即**装备完成后的正常落位**，`previous=10` 正确记录来源。钉锤/匕首/斧停在 `10` 是因为装备片段还在播；剑的 `1HM_Equip` 较短，首步内已切到后续 idle。
+
+`MLh_Idle` 与 `SCAR_1hmReadyDummy` 说明剑的槽（`msg[1]` = `Weap_EquipBehavior`）内部是行为子图，不是单一 clip——与匕首/斧/钉锤的 `n=12` 选择器结构不同，但**结果正确**。
+
+### 由此发现一个小缺陷
+
+`substep-summary` 的 `path` 判据把「进入后离开」一律记为 `same-instance-wrote`，无法区分：
+
+- 离开到 **1**（`Weap_Readied_State`）= 正常完成
+- 离开到 **0**（`MT_Behavior_State`）= 回退
+
+v200/v201/v202 那些失败轮次都是离开到 `0`，而剑这轮是离开到 `1`。两者被同一标签掩盖。判据应改为按目标状态区分，命名也应从 `same-instance-wrote` 改为更准确的形式。
 
 真正需要扩的是 **type 5–8 与左手段**，而那已经属于批次 2/3。
 
