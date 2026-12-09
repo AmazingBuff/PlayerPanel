@@ -1,0 +1,247 @@
+[23:13:37.921] [34944] [I] CharacterPanel v1-2-1-0
+[23:13:37.921] [34944] [I] CharacterPanel loaded
+[2026-12-09 23:13:37.921] [thread 34944] E:\SkyrimTools\Proj\CharacterPanel\src\main.cpp(107): [info] CharacterPanel v1-2-1-0
+[23:13:56.782] [34944] [I] OAR Animations V1 mapping API available
+[23:13:56.782] [34944] [I] OAR IED placement adapter available: three native placement/shield predicates, current source equipment/configuration; native registration unverified
+[23:13:56.782] [34944] [I] OAR IED historical placement unavailable
+[23:13:56.782] [34944] [I] OAR 3.1.6 hooks installed: ConditionBase::Evaluate + NumericValue::GetValue; preview scopes only; active query available
+[23:14:32.875] [22136] [I] ANIMATION setting UnarmedIdle=non_combat_loop
+[23:14:32.875] [22136] [I] DIAGNOSTICS setting DetailedAnimationTrace=false
+[23:14:32.875] [22136] [I] DIAGNOSTICS setting BehaviorGraphProbe=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting IndependentGraph=off
+[23:14:32.875] [22136] [I] EXPERIMENT setting DisplayPose=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting DisplayStep=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting SourceTimeline=off transient=false node-trace=false graph='' pose-capture=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting SourceVariableWriteProbe=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting SourceChildSyncProbe=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting PanelClipProjection=true equipped-write=weapon-type
+[23:14:32.875] [22136] [I] EXPERIMENT setting PanelClipProjectionShell=separate
+[23:14:32.875] [22136] [I] EXPERIMENT setting CandidateCloneGateProbe=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting CandidateVariableCensus=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting CandidateInputProbe=false variable='IsEquipping' value=1
+[23:14:32.875] [22136] [I] EXPERIMENT setting CandidateEquipPrime=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting CandidateEquipPrimeBranch=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting CandidateGenerationEntry=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting CandidateUnequipProbe=false event='Unequip'
+[23:14:32.875] [22136] [I] EXPERIMENT setting OarContextWatch=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting SamplingLiveness=off
+[23:14:32.875] [22136] [I] EXPERIMENT setting ObservationSnapshot=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting ClipIdentityCensus=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting EquipmentStateDump=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting K5FullSample=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting K5LayerAudit=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting K5Reconciliation=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting SetupAudit=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting TransitionStateProbe=false
+[23:14:32.875] [22136] [I] EXPERIMENT setting TransitionSubgraphProbe=false
+[23:14:32.875] [22136] [I] PROBE LIVENESS install-skip reason=off
+[23:14:32.875] [22136] [I] VARIABLE WRITE probe=off
+[23:14:32.875] [22136] [I] CHILD SYNC probe=off
+[23:14:32.877] [22136] [I] PANEL CLIP PROJECTION hooks=installed activate-route=native-bypasses-oar
+[23:14:32.877] [22136] [I] WORLD EQUIP probe=off
+[23:14:32.877] [22136] [I] DAC native inventory lifecycle sink installed
+[23:14:32.881] [22136] [I] All shaders compiled
+[23:14:32.881] [22136] [I] Installed pre-UI renderer hook
+[23:14:32.881] [22136] [I] Panel menu sink installed
+[23:14:32.881] [22136] [I] CharacterManager equipment sink installed
+[23:14:32.881] [22136] [I] SCENEGRAPH BUILD CharacterPanel-scenegraph-v202-pipeline-shell-20261209-b59e660409-cl94faaed0c6-20261209T151037Z runtime=1-6-1170-0 backend=scene-graph animation=isolated-OAR-query hotkeys=F7-recapture-or-timeline F8-toggle
+[23:14:32.903] [25804] [I] Studio host changed: 0x0 -> 0x220ad8c6980 (paused=true)
+[23:14:32.903] [25804] [I] Studio light node has been created
+[23:14:32.903] [25804] [I] CP-LIGHT slot 0: registered, shell 0x222308a7880 queued (ledger stays the authority)
+[23:14:32.903] [25804] [I] CP-LIGHT slot 1: registered, shell 0x222308a7740 queued (ledger stays the authority)
+[23:14:32.903] [25804] [I] CP-LIGHT slot 2: registered, shell 0x222308a7600 queued (ledger stays the authority)
+[23:14:32.903] [25804] [I] Studio lights registered on the ledger (scene=0x216bc366e80 -- ledger fetch will populate the slots)
+[23:14:32.903] [25804] [I] CP-LIGHT slot 0: ledger shell fetched 0x222308a7880 (after 0 miss frames)
+[23:14:32.903] [25804] [I] CP-LIGHT slot 1: ledger shell fetched 0x222308a7740 (after 0 miss frames)
+[23:14:32.903] [25804] [I] CP-LIGHT slot 2: ledger shell fetched 0x222308a7600 (after 0 miss frames)
+[23:14:53.401] [34944] [I] DAC old-world sessions discarded world=2
+[23:14:53.722] [25804] [I] CP-LIGHT slot 0: ledger shell dropped
+[23:14:53.722] [25804] [I] CP-LIGHT slot 1: ledger shell dropped
+[23:14:53.722] [25804] [I] CP-LIGHT slot 2: ledger shell dropped
+[23:14:53.722] [25804] [W] Studio lights not fully served by the ledger yet
+[23:14:57.963] [25804] [I] CharacterManager watch actor=00000014
+[23:14:57.970] [25804] [I] OAR bases stage=world-prewarm project=0x2205b6591a0 table=15203 requested=40 resolved=31 missing=9 elapsed_ms=4.147
+[23:14:57.970] [25804] [I] CP-LIGHT slot 0: fallback re-registered after 1 miss frames (shell 0x222308a7c40 filed to lightQueueAdd)
+[23:14:57.970] [25804] [I] CP-LIGHT slot 1: fallback re-registered after 1 miss frames (shell 0x222308a7240 filed to lightQueueAdd)
+[23:14:57.970] [25804] [I] CP-LIGHT slot 2: fallback re-registered after 1 miss frames (shell 0x222308a7100 filed to lightQueueAdd)
+[23:14:58.033] [25804] [I] CP-LIGHT slot 0: ledger shell fetched 0x222308a7c40 (after 1 miss frames)
+[23:14:58.033] [25804] [I] CP-LIGHT slot 1: ledger shell fetched 0x222308a7240 (after 1 miss frames)
+[23:14:58.033] [25804] [I] CP-LIGHT slot 2: ledger shell fetched 0x222308a7100 (after 1 miss frames)
+[23:15:24.902] [29028] [W] DAC native rule event='Reverse_On' unsupported for preview: native rule has non-restorable costs/chance/cooldown/target/dynamic casting
+[23:15:24.902] [29028] [W] DAC native spell fe0bb80a 'Exhaustion State Check' rejected: effect is outside the inert self-marker restoration subset (delivery=0 casting=1 cost=0 perk=0x0 effects=1 type=0)
+[23:15:24.902] [29028] [W] DAC native rule event='HitFrame' unsupported for preview: effect is outside the inert self-marker restoration subset
+[23:15:24.902] [29028] [W] DAC native spell fe0bb800 'Exhaustion State' rejected: effect is outside the inert self-marker restoration subset (delivery=0 casting=1 cost=0 perk=0x0 effects=4 type=0)
+[23:15:24.902] [29028] [W] DAC native rule event='MCO_WinOpen' unsupported for preview: effect is outside the inert self-marker restoration subset
+[23:15:24.902] [29028] [W] DAC native spell fe0bb800 'Exhaustion State' rejected: effect is outside the inert self-marker restoration subset (delivery=0 casting=1 cost=0 perk=0x0 effects=4 type=0)
+[23:15:24.902] [29028] [W] DAC native rule event='SBF_BlockStart' unsupported for preview: effect is outside the inert self-marker restoration subset
+[23:15:24.902] [29028] [W] DAC native spell fe0bb800 'Exhaustion State' rejected: effect is outside the inert self-marker restoration subset (delivery=0 casting=1 cost=0 perk=0x0 effects=4 type=0)
+[23:15:24.902] [29028] [W] DAC native rule event='SBF_NormalAttackStop' unsupported for preview: effect is outside the inert self-marker restoration subset
+[23:15:24.902] [29028] [W] DAC native spell fe0bb800 'Exhaustion State' rejected: effect is outside the inert self-marker restoration subset (delivery=0 casting=1 cost=0 perk=0x0 effects=4 type=0)
+[23:15:24.902] [29028] [W] DAC native rule event='SBF_PowerAttackStop' unsupported for preview: effect is outside the inert self-marker restoration subset
+[23:15:24.902] [29028] [W] DAC native spell fe0bb808 'Exhaustion State Dispell' rejected: effect is outside the inert self-marker restoration subset (delivery=0 casting=1 cost=0 perk=0x0 effects=1 type=0)
+[23:15:24.902] [29028] [W] DAC native rule event='FootRight' unsupported for preview: effect is outside the inert self-marker restoration subset
+[23:15:24.903] [29028] [I] DAC original NG Plus matched rules=33 handler=0x61fa0 stride=232
+[23:15:24.903] [29028] [I] DAC snapshot actor=00000014 epoch=1 effects=1 scope=19
+[23:15:24.903] [29028] [I] Panel menu opening=true revision=1
+[23:15:24.912] [34944] [I] ANIMATION actor=00000014 request=1 reason='panel-open' source-generation=1 equipment-target=none
+[23:15:24.920] [34944] [I] ANIMATION WORLD actor=00000014 request=1 snapshot=paused-source reason='panel-open' hands=(00000000,00000000) drawn=false build-ms=8.469 clips=|original='Animations\male\MT_Idle.HKX' index=12219 bound='data\meshes\actors\character\animations\OpenAnimationReplacer\SDB SVFI\SVFI 1 Base Idle\female\mt_idle.hkx' oar-api=available oar-result=replacement oar-path='data\meshes\actors\character\animations\OpenAnimationReplacer\SDB SVFI\SVFI 1 Base Idle\female\mt_idle.hkx' oar-project='DefaultFemale' oar-variant='' oar-submod='Idle 1' oar-mod='Seamless Varied Feminine Idles' t=18.38
+[23:15:24.920] [34944] [I] DAC actor=00000014 request=1 Smooth_loop preparation requested
+[23:15:24.920] [34944] [I] SCOPY BEGIN capture=1 actor=00000014 source=0x222df146b00 parent=0x222b422dec0 nodes=473 geoms=25 api=NiObject::Clone id=68835/70187
+[23:15:24.921] [34944] [I] SCOPY CLONE-RETURN capture=1 copy=0x2248b020e80
+[23:15:24.921] [34944] [I] SCOPY SOURCE-DIFF capture-diff root-same=true parent-same=true object-set-same=true local-drift=false world-tight=0 world-loose=0 bound-loose=0 objects=473 skin-bones=127
+[23:15:24.921] [34944] [I] SCOPY AUDIT shared-nodes=0 shared-skins=0 shared-properties=0 shared-buffers=0 shared-passes=0 external-roots=0 external-bones=0 external-transforms=0 external-pass-geometry=0 external-fade-nodes=0 invalid-arrays=0 unbound-slots=0
+[23:15:24.921] [34944] [I] SCOPY CENSUS source-nodes=473 copy-nodes=473 source-geoms=25 copy-geoms=25 source-skins=15 copy-skins=15 source-dynamic=8 copy-dynamic=8
+[23:15:24.921] [34944] [I] SCOPY HELD actor=00000014 attached=0 missing=0 source-graph=read-only
+[23:15:24.921] [34944] [I] SCOPY READY actor=00000014 capture=1 controllers-removed=14 collisions-removed=18
+[23:15:24.921] [34944] [I] SCOPY FRAME actor=00000014 skinned-bound valid=true radius=78.2 center=(6410.5,1435.0,258.5) graph-bound radius=78.5 scale=0.35 pruned-nodes=0
+[23:15:24.921] [34944] [I] ANIMATION actor=00000014 request=1 graph retarget=0x2248b020e80 time=0.00
+[23:15:24.928] [34944] [I] DAC actor=00000014 request=1 Smooth_loop preparation ready
+[23:15:24.928] [34944] [I] DAC actor=00000014 epoch=1 native-effect revision=2
+[23:15:24.928] [34944] [I] DAC actor=00000014 epoch=1 request=1 event='Smooth_loop' native call completed revision=2
+[23:15:24.936] [34944] [I] ANIMATION actor=00000014 request=1 goal=non-combat-idle family=none direct=false drawn=true
+[23:15:24.944] [34944] [I] ANIMATION actor=00000014 request=1 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:24.946] [34944] [I] ANIMATION actor=00000014 request=1 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:24.950] [34944] [I] ANIMATION actor=00000014 request=1 asset ready index=9457 base=681 replaced=true duration=2.67 path='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Unarmed\Unarmed Non-Combat idle Loop\h2h_idle.hkx' mapping=identity-unverified tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:24.951] [34944] [I] ANIMATION PANEL actor=00000014 request=1 accepted action=1 original='Animations\h2h_idle.hkx' base-index=681 logical='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Unarmed\Unarmed Non-Combat idle Loop\h2h_idle.hkx' variant='none' index=9457 bound='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Unarmed\Unarmed Combat idle start\1hm_turnleft60.hkx' status=replacement clip-time=0.000 blend=0.000 build-ms=1.216
+[23:15:24.952] [34944] [I] SCOPY FRAME calibrated offset=(-0.1,-1.3,0.8) radius=27.5
+[23:15:24.957] [34944] [I] FIGURE transparency geometries=25 blended=13 tested=16 render-flags=0x204 depth=opaque-write/alpha-read
+[23:15:24.957] [34944] [I] SceneGraph draw OM check: bound=0x221dff13b20 studio=0x221dff13b20 match=true
+[23:15:24.957] [34944] [I] SCOPY COMPOSITE src=0x22205831628 bound=0x22205831628 match=1 draws=1
+[23:15:27.206] [34944] [I] CharacterManager equipment actor=00000014 revision=1 equipped=true
+[23:15:27.221] [34944] [I] ANIMATION actor=00000014 request=2 reason='equipment' source-generation=1 equipment-target=1h
+[23:15:27.230] [34944] [I] ANIMATION WORLD actor=00000014 request=2 snapshot=paused-source reason='equipment' hands=(000139b8,00000000) drawn=false build-ms=8.636 clips=|original='Animations\male\MT_Idle.HKX' index=12219 bound='data\meshes\actors\character\animations\OpenAnimationReplacer\SDB SVFI\SVFI 1 Base Idle\female\mt_idle.hkx' oar-api=available oar-result=replacement oar-path='data\meshes\actors\character\animations\OpenAnimationReplacer\SDB SVFI\SVFI 1 Base Idle\female\mt_idle.hkx' oar-project='DefaultFemale' oar-variant='' oar-submod='Idle 1' oar-mod='Seamless Varied Feminine Idles' t=18.38
+[23:15:27.231] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=source-control when=before outcome=recorded graph=0x22098631a40 active=0x2206a9f2dd0 active-count=106 active-identities=320dc2c8ce131fb8 words=0x22097eca000 word-count=652 word-hash=afdf9972ee0a1987 queue=0x22097ec8db0 queue-header-21=251a73fb572e5cfa field-hash=[4aee2cc56d9ac319,6165945fb1e9bfa3,c464b2b28fcddfe8,cb50a42de8d58ee5,928ca103c7956024,6ec1cba24f85dc40,461f6b05323c8f87]
+[23:15:27.231] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 posture=standing phase=paths sex=1 behavior-path='' project-name='DefaultFemale' candidates=3
+[23:15:27.231] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=shell this=0xb10b8fad70 storage=0xb10b8fad70
+[23:15:27.238] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 posture=standing phase=load-try 1/3 source=race-bg-model path='Actors\Character\DefaultFemale.hkx' outcome=matched
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION phase=authored-walk outcome=complete nodes=35447 widest-children=2878 widest-node='1HM_AttackBehavior'
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 posture=standing phase=setup source-sneak=0 source-graph=0x22098631a40 private-graph=0x22097bb2280 shared-authored-root=true private-character=0xb10b8fae30 private-event-queue=0x22097b733e0 project=0x22097e999a0 bindings=0x220984fbb40 authored-nodes=35447 initial-right=0 target-right=4 activate-route=native-bypasses-oar
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 posture=standing phase=setup-ready active=97 sneak=0 locomotion=0 right-type=4 right-equipped=0 group=weapon-type
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=domain tag=setup-ready values='iState=0 currentDefaultState=0 iRightHandEquipped=0 iLeftHandEquipped=0 iMagicEquipped=0 bMLh_Ready=0 bMRh_Ready=0 bIsInMT=1 iRightHandType=4 iLeftHandType=0 IsNPC=0 IsPlayer=1 iIsPlayer=0'
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=sm tag=setup-ready found=1 matches=1 state=0 state-index=0 entered=1 start=0 previous=0 sync-index=113 sync-word=0 active=1 states=9 equip-state=0 can-reach-equip=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=selector tag=setup-ready name='Weap_Equip_MSG' found=0 requested=-1 effective=-1 generators=0 changed=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=selector tag=setup-ready name='MacEquipMSG' found=0 requested=-1 effective=-1 generators=0 changed=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 posture=standing phase=dispatch event=WeapEquip id=2 sneak=0 locomotion=0 right-type=4 right-equipped=4 left-type=0 left-equipped=0 magic=0 left-ready=0 right-ready=0 in-mt=0 pipeline-shell=separate
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=source-checkpoint tag=after-dispatch fields-moved='cloneState' active=0x2206a9f2dd0 active-count=106->106
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=sm tag=after-dispatch found=1 matches=1 state=10 state-index=2 entered=1 start=0 previous=0 sync-index=113 sync-word=10 active=1 states=9 equip-state=1 can-reach-equip=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=selector tag=after-dispatch name='Weap_Equip_MSG' found=1 requested=4 effective=4 generators=13 changed=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=selector tag=after-dispatch name='MacEquipMSG' found=1 requested=0 effective=0 generators=12 changed=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=step step=0 active=111 captured=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=substep tag=before-pipeline idx=1 found=1 matches=1 instance=0x22097bb28c0 authored=0x22058f2f340 state=10 state-index=2 entered=1 active=1 nodes=111 queue=36061a63b95422e7 queue-changed=0 queue-count=16 queue-cursor=0 queue-capacity=16 queue-ids='8160,1098,306,8098,656,367,96,1186,543,8484,371,306,332,19,8098,665' queue-truncated=0 queue-implausible=0 holds-weap-equip=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=substep tag=after-pipeline idx=2 found=1 matches=1 instance=0x22097bb28c0 authored=0x22058f2f340 state=10 state-index=2 entered=1 active=1 nodes=111 queue=36061a63b95422e7 queue-changed=0 queue-count=16 queue-cursor=0 queue-capacity=16 queue-ids='8160,1098,306,8098,656,367,96,1186,543,8484,371,306,332,19,8098,665' queue-truncated=0 queue-implausible=0 holds-weap-equip=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=substep tag=after-engine-update idx=3 found=1 matches=1 instance=0x22097bb28c0 authored=0x22058f2f340 state=10 state-index=2 entered=1 active=1 nodes=112 queue=30772ebed593009b queue-changed=1 queue-count=0 queue-cursor=3 queue-capacity=32 queue-ids='' queue-truncated=0 queue-implausible=0 holds-weap-equip=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=substep tag=after-sample idx=4 found=1 matches=1 instance=0x22097bb28c0 authored=0x22058f2f340 state=10 state-index=2 entered=1 active=1 nodes=112 queue=30772ebed593009b queue-changed=0 queue-count=0 queue-cursor=3 queue-capacity=32 queue-ids='' queue-truncated=0 queue-implausible=0 holds-weap-equip=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=step step=1 active=112 captured=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=sm tag=after-update-1 found=1 matches=1 state=10 state-index=2 entered=1 start=0 previous=0 sync-index=113 sync-word=10 active=1 states=9 equip-state=1 can-reach-equip=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=selector tag=after-update-1 name='Weap_Equip_MSG' found=1 requested=4 effective=4 generators=13 changed=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=selector tag=after-update-1 name='MacEquipMSG' found=1 requested=0 effective=0 generators=12 changed=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=substep-summary samples=4 recorded=4 entered-index=1 exited-index=1 path=held queue-changed=1 pipeline-shell=separate states='10>10>10>10' instances='1==='
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=step step=2 active=114 captured=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=sm tag=after-update found=1 matches=1 state=10 state-index=2 entered=1 start=0 previous=0 sync-index=113 sync-word=10 active=1 states=9 equip-state=1 can-reach-equip=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=selector tag=after-update name='Weap_Equip_MSG' found=1 requested=4 effective=4 generators=13 changed=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=selector tag=after-update name='MacEquipMSG' found=1 requested=0 effective=0 generators=12 changed=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=step step=3 active=112 captured=0
+[23:15:27.242] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=sm tag=after-update found=1 matches=1 state=10 state-index=2 entered=1 start=0 previous=0 sync-index=113 sync-word=10 active=1 states=9 equip-state=1 can-reach-equip=0
+[23:15:27.243] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=selector tag=after-update name='Weap_Equip_MSG' found=1 requested=4 effective=4 generators=13 changed=0
+[23:15:27.243] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=selector tag=after-update name='MacEquipMSG' found=1 requested=0 effective=0 generators=12 changed=0
+[23:15:27.243] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=source-checkpoint tag=before-cleanup fields-moved='cloneState' active=0x2206a9f2dd0 active-count=106->106
+[23:15:27.243] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=drive-done steps=3 captured=0 armed=true capture-calls=1 single-play=0 active=112
+[23:15:27.243] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=domain tag=drive-done values='iState=0 currentDefaultState=10 iRightHandEquipped=4 iLeftHandEquipped=0 iMagicEquipped=0 bMLh_Ready=0 bMRh_Ready=0 bIsInMT=0 iRightHandType=4 iLeftHandType=0 IsNPC=0 IsPlayer=1 iIsPlayer=0'
+[23:15:27.243] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=sm tag=drive-done found=1 matches=1 state=10 state-index=2 entered=1 start=0 previous=0 sync-index=113 sync-word=10 active=1 states=9 equip-state=1 can-reach-equip=0
+[23:15:27.243] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=sm-summary group=weapon-type entered=5 last=10 exited=0 trail='0->10' outcome=held captured=0 capture-calls=1 single-play=0 captured-names='Animations\Mac_Equip.hkx' prefilter-modes='1'
+[23:15:27.243] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 posture=standing phase=equip outcome=fallback reason=no-standing-equip-activation detail=''
+[23:15:27.243] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=shell-destroy this=0xb10b8fad70
+[23:15:27.243] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=cleanup path=active-stop outer-graph=0x22097bb2280
+[23:15:27.243] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=source-control when=after-cleanup outcome=stable graph=0x22098631a40 active=0x2206a9f2dd0 active-count=106 active-identities=6e54f23ed49395fa words=0x22097eca000 word-count=652 word-hash=afdf9972ee0a1987 queue=0x22097ec8db0 queue-header-21=251a73fb572e5cfa field-hash=[4aee2cc56d9ac319,6165945fb1e9bfa3,c464b2b28fcddfe8,cb50a42de8d58ee5,928ca103c7956024,6ec1cba24f85dc40,2af2b71a05835945]
+[23:15:27.243] [34944] [I] PANEL CLIP PROJECTION actor=00000014 request=2 phase=source-control fields-moved='cloneState' accepted=true active=0x2206a9f2dd0 active-count=106->106
+[23:15:29.159] [34944] [I] ANIMATION actor=00000014 request=2 transition=equip form=1h query-hands=current previous=(00000000,00000000) current=(000139b8,00000000)
+[23:15:29.166] [34944] [I] ANIMATION actor=00000014 request=2 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:29.168] [34944] [I] ANIMATION actor=00000014 request=2 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:29.170] [34944] [I] ANIMATION actor=00000014 request=2 asset ready index=11116 base=849 replaced=true duration=1.23 path='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Mace\Mace Equip Base\Mac_equip.hkx' mapping=identity-unverified tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:29.171] [34944] [I] ANIMATION PANEL actor=00000014 request=2 accepted action=2 original='Animations\mac_equip.hkx' base-index=849 logical='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Mace\Mace Equip Base\Mac_equip.hkx' variant='none' index=11116 bound='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Mace\Mace Equip Base\mac_equip.hkx' status=replacement clip-time=0.000 blend=0.300 build-ms=1.246
+[23:15:29.255] [34944] [I] SCOPY BEGIN capture=2 actor=00000014 source=0x222df146b00 parent=0x222b422dec0 nodes=479 geoms=30 api=NiObject::Clone id=68835/70187
+[23:15:29.255] [34944] [I] SCOPY CLONE-RETURN capture=2 copy=0x2248ae16e00
+[23:15:29.255] [34944] [I] SCOPY SOURCE-DIFF capture-diff root-same=true parent-same=true object-set-same=true local-drift=false world-tight=0 world-loose=0 bound-loose=0 objects=479 skin-bones=127
+[23:15:29.255] [34944] [I] SCOPY AUDIT shared-nodes=0 shared-skins=0 shared-properties=0 shared-buffers=0 shared-passes=0 external-roots=0 external-bones=0 external-transforms=0 external-pass-geometry=0 external-fade-nodes=0 invalid-arrays=0 unbound-slots=0
+[23:15:29.255] [34944] [I] SCOPY CENSUS source-nodes=479 copy-nodes=479 source-geoms=30 copy-geoms=30 source-skins=15 copy-skins=15 source-dynamic=8 copy-dynamic=8
+[23:15:29.256] [34944] [I] SCOPY HELD actor=00000014 attached=1 missing=0 source-graph=read-only
+[23:15:29.256] [34944] [I] SCOPY READY actor=00000014 capture=2 controllers-removed=15 collisions-removed=19
+[23:15:29.256] [34944] [I] SCOPY FRAME actor=00000014 skinned-bound valid=true radius=78.2 center=(6410.5,1435.0,258.5) graph-bound radius=78.5 scale=0.35 pruned-nodes=4
+[23:15:29.267] [34944] [I] ANIMATION actor=00000014 request=2 graph retarget=0x2248ae16e00 time=0.07
+[23:15:29.267] [34944] [I] SCOPY PARK actor=00000014 scope=process retained-total=1 retention=intentional-process-lifetime
+[23:15:29.267] [34944] [I] SCOPY FRAME calibrated offset=(-0.1,-1.3,0.8) radius=27.5
+[23:15:29.742] [34944] [I] DAC actor=00000014 epoch=1 native-effect revision=3
+[23:15:29.742] [34944] [I] DAC actor=00000014 epoch=1 request=2 event='weaponDraw' native call completed revision=3
+[23:15:30.438] [34944] [I] ANIMATION actor=00000014 request=2 goal=non-combat-idle family=1h direct=false drawn=true
+[23:15:30.470] [34944] [I] ANIMATION actor=00000014 request=2 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:30.471] [34944] [I] ANIMATION actor=00000014 request=2 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:30.474] [34944] [I] ANIMATION actor=00000014 request=2 asset ready index=9049 base=23 replaced=true duration=4.33 path='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Mace\Mace Non-Combat idle Start\1hm_idle.hkx' mapping=identity-unverified tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:30.475] [34944] [I] ANIMATION PANEL actor=00000014 request=2 accepted action=1 original='Animations\1hm_idle.hkx' base-index=23 logical='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Mace\Mace Non-Combat idle Start\1hm_idle.hkx' variant='none' index=9049 bound='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Axe\Axe Non-Combat idle Start\1hm_idle.hkx' status=replacement clip-time=0.000 blend=0.300 build-ms=1.260
+[23:15:30.999] [34944] [I] DAC actor=00000014 epoch=1 native-effect revision=4
+[23:15:30.999] [34944] [I] DAC actor=00000014 epoch=1 request=2 event='Smooth_NonCombat' native call completed revision=4
+[23:15:31.008] [34944] [I] ANIMATION actor=00000014 request=2 goal=non-combat-idle family=1h direct=false drawn=true
+[23:15:34.008] [34944] [I] DAC actor=00000014 epoch=1 native-effect revision=5
+[23:15:34.008] [34944] [I] DAC actor=00000014 epoch=1 request=2 event='Smooth_loop' native call completed revision=5
+[23:15:34.016] [34944] [I] ANIMATION actor=00000014 request=2 goal=non-combat-idle family=1h direct=false drawn=true
+[23:15:34.042] [34944] [I] ANIMATION actor=00000014 request=2 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:34.044] [34944] [I] ANIMATION actor=00000014 request=2 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:34.048] [34944] [I] ANIMATION actor=00000014 request=2 asset ready index=8984 base=23 replaced=true duration=13.50 path='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Mace\Mace Non-Combat idle Loop\1hm_idle.hkx' mapping=identity-unverified tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:34.049] [34944] [I] ANIMATION PANEL actor=00000014 request=2 accepted action=1 original='Animations\1hm_idle.hkx' base-index=23 logical='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Mace\Mace Non-Combat idle Loop\1hm_idle.hkx' variant='none' index=8984 bound='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Mace\Mace Non-Combat idle Loop\1hm_idle.hkx' status=replacement clip-time=0.000 blend=0.300 build-ms=1.278
+[23:15:35.378] [34944] [I] DAC restore actor=00000014 epoch=2 baseline=1 spell-groups=10 result=matched
+[23:15:35.378] [34944] [I] Panel menu opening=false revision=2
+[23:15:35.389] [34944] [I] ANIMATION actor=00000014 request=2 lifetime reset
+[23:15:43.291] [7892 ] [I] DAC snapshot actor=00000014 epoch=3 effects=1 scope=19
+[23:15:43.291] [7892 ] [I] Panel menu opening=true revision=3
+[23:15:43.299] [34944] [I] ANIMATION actor=00000014 request=3 reason='panel-open' source-generation=1 equipment-target=1h
+[23:15:43.308] [34944] [I] ANIMATION WORLD actor=00000014 request=3 snapshot=paused-source reason='panel-open' hands=(000139b8,00000000) drawn=false build-ms=8.908 clips=|original='Animations\male\MT_Idle.HKX' index=11971 bound='data\meshes\actors\character\animations\OpenAnimationReplacer\SDB SVFI\SVFI 6 Left Hand Behind\female\mt_idle.hkx' oar-api=available oar-result=replacement oar-path='data\meshes\actors\character\animations\OpenAnimationReplacer\SDB SVFI\SVFI 6 Left Hand Behind\female\mt_idle.hkx' oar-project='DefaultFemale' oar-variant='' oar-submod='Idle 6' oar-mod='Seamless Varied Feminine Idles' t=0.78
+[23:15:43.308] [34944] [I] DAC actor=00000014 request=3 Smooth_loop preparation requested
+[23:15:43.308] [34944] [I] ANIMATION actor=00000014 request=3 graph retarget=0x2248ae16e00 time=0.00
+[23:15:43.308] [34944] [I] SCOPY BEGIN capture=3 actor=00000014 source=0x222df146b00 parent=0x222b422dec0 nodes=479 geoms=30 api=NiObject::Clone id=68835/70187
+[23:15:43.309] [34944] [I] SCOPY CLONE-RETURN capture=3 copy=0x2248aecb280
+[23:15:43.309] [34944] [I] SCOPY SOURCE-DIFF capture-diff root-same=true parent-same=true object-set-same=true local-drift=false world-tight=0 world-loose=0 bound-loose=0 objects=479 skin-bones=127
+[23:15:43.309] [34944] [I] SCOPY AUDIT shared-nodes=0 shared-skins=0 shared-properties=0 shared-buffers=0 shared-passes=0 external-roots=0 external-bones=0 external-transforms=0 external-pass-geometry=0 external-fade-nodes=0 invalid-arrays=0 unbound-slots=0
+[23:15:43.309] [34944] [I] SCOPY CENSUS source-nodes=479 copy-nodes=479 source-geoms=30 copy-geoms=30 source-skins=15 copy-skins=15 source-dynamic=8 copy-dynamic=8
+[23:15:43.309] [34944] [I] SCOPY HELD actor=00000014 attached=1 missing=0 source-graph=read-only
+[23:15:43.309] [34944] [I] SCOPY READY actor=00000014 capture=3 controllers-removed=15 collisions-removed=19
+[23:15:43.309] [34944] [I] SCOPY FRAME actor=00000014 skinned-bound valid=true radius=78.9 center=(6410.2,1434.6,259.2) graph-bound radius=79.2 scale=0.35 pruned-nodes=4
+[23:15:43.309] [34944] [I] ANIMATION actor=00000014 request=3 graph retarget=0x2248aecb280 time=0.00
+[23:15:43.309] [34944] [I] SCOPY PARK actor=00000014 scope=process retained-total=2 retention=intentional-process-lifetime
+[23:15:43.312] [34944] [I] DAC actor=00000014 request=3 Smooth_loop preparation ready
+[23:15:43.312] [34944] [I] DAC actor=00000014 epoch=3 native-effect revision=8
+[23:15:43.312] [34944] [I] DAC actor=00000014 epoch=3 request=3 event='Smooth_loop' native call completed revision=8
+[23:15:43.320] [34944] [I] ANIMATION actor=00000014 request=3 goal=non-combat-idle family=1h direct=false drawn=true
+[23:15:43.328] [34944] [I] ANIMATION actor=00000014 request=3 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:43.329] [34944] [I] ANIMATION actor=00000014 request=3 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:43.333] [34944] [I] ANIMATION actor=00000014 request=3 asset ready index=8984 base=23 replaced=true duration=13.50 path='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Mace\Mace Non-Combat idle Loop\1hm_idle.hkx' mapping=identity-unverified tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:43.334] [34944] [I] ANIMATION PANEL actor=00000014 request=3 accepted action=1 original='Animations\1hm_idle.hkx' base-index=23 logical='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Mace\Mace Non-Combat idle Loop\1hm_idle.hkx' variant='none' index=8984 bound='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Mace\Mace Non-Combat idle Loop\1hm_idle.hkx' status=replacement clip-time=0.000 blend=0.000 build-ms=1.188
+[23:15:43.335] [34944] [I] SCOPY FRAME calibrated offset=(0.1,-1.3,1.0) radius=27.5
+[23:15:44.598] [34944] [I] CharacterManager equipment actor=00000014 revision=2 equipped=false
+[23:15:44.614] [34944] [I] ANIMATION actor=00000014 request=4 reason='equipment' source-generation=1 equipment-target=none
+[23:15:44.623] [34944] [I] ANIMATION WORLD actor=00000014 request=4 snapshot=paused-source reason='equipment' hands=(00000000,00000000) drawn=false build-ms=8.952 clips=|original='Animations\male\MT_Idle.HKX' index=11971 bound='data\meshes\actors\character\animations\OpenAnimationReplacer\SDB SVFI\SVFI 6 Left Hand Behind\female\mt_idle.hkx' oar-api=available oar-result=replacement oar-path='data\meshes\actors\character\animations\OpenAnimationReplacer\SDB SVFI\SVFI 6 Left Hand Behind\female\mt_idle.hkx' oar-project='DefaultFemale' oar-variant='' oar-submod='Idle 6' oar-mod='Seamless Varied Feminine Idles' t=0.78
+[23:15:46.560] [34944] [I] ANIMATION actor=00000014 request=4 transition=unequip form=1h query-hands=previous previous=(000139b8,00000000) current=(00000000,00000000)
+[23:15:46.569] [34944] [I] ANIMATION actor=00000014 request=4 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:46.570] [34944] [I] ANIMATION actor=00000014 request=4 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:46.571] [34944] [I] ANIMATION actor=00000014 request=4 asset ready index=850 base=850 replaced=false duration=1.33 path='Animations\mac_unequip.hkx' mapping=identity-unverified tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:46.573] [34944] [I] ANIMATION PANEL actor=00000014 request=4 accepted action=3 original='Animations\mac_unequip.hkx' base-index=850 logical='' variant='none' index=850 bound='Animations\mac_unequip.hkx' status=base clip-time=0.000 blend=0.300 build-ms=1.680
+[23:15:47.664] [34944] [I] SCOPY BEGIN capture=4 actor=00000014 source=0x222df146b00 parent=0x222b422dec0 nodes=473 geoms=25 api=NiObject::Clone id=68835/70187
+[23:15:47.665] [34944] [I] SCOPY CLONE-RETURN capture=4 copy=0x2248adf5180
+[23:15:47.665] [34944] [I] SCOPY SOURCE-DIFF capture-diff root-same=true parent-same=true object-set-same=true local-drift=false world-tight=0 world-loose=0 bound-loose=0 objects=473 skin-bones=127
+[23:15:47.665] [34944] [I] SCOPY AUDIT shared-nodes=0 shared-skins=0 shared-properties=0 shared-buffers=0 shared-passes=0 external-roots=0 external-bones=0 external-transforms=0 external-pass-geometry=0 external-fade-nodes=0 invalid-arrays=0 unbound-slots=0
+[23:15:47.665] [34944] [I] SCOPY CENSUS source-nodes=473 copy-nodes=473 source-geoms=25 copy-geoms=25 source-skins=15 copy-skins=15 source-dynamic=8 copy-dynamic=8
+[23:15:47.665] [34944] [I] SCOPY HELD actor=00000014 attached=0 missing=0 source-graph=read-only
+[23:15:47.665] [34944] [I] SCOPY READY actor=00000014 capture=4 controllers-removed=14 collisions-removed=18
+[23:15:47.665] [34944] [I] SCOPY FRAME actor=00000014 skinned-bound valid=true radius=78.9 center=(6410.2,1434.6,259.2) graph-bound radius=79.2 scale=0.35 pruned-nodes=0
+[23:15:47.668] [34944] [I] ANIMATION actor=00000014 request=4 graph retarget=0x2248adf5180 time=1.06
+[23:15:47.668] [34944] [I] SCOPY PARK actor=00000014 scope=process retained-total=3 retention=intentional-process-lifetime
+[23:15:47.669] [34944] [I] SCOPY FRAME calibrated offset=(0.1,-1.3,1.0) radius=27.5
+[23:15:47.944] [34944] [I] DAC actor=00000014 request=4 Smooth_loop preparation requested
+[23:15:47.964] [34944] [I] DAC actor=00000014 request=4 Smooth_loop preparation ready
+[23:15:47.964] [34944] [I] DAC actor=00000014 epoch=3 request=4 event='Smooth_loop' native call completed revision=8
+[23:15:47.972] [34944] [I] ANIMATION actor=00000014 request=4 goal=non-combat-idle family=none direct=false drawn=true
+[23:15:47.979] [34944] [I] ANIMATION actor=00000014 request=4 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:47.980] [34944] [I] ANIMATION actor=00000014 request=4 asset ready index=1022 base=1022 replaced=false duration=25.02 path='Animations\female\mt_idle.hkx' mapping=table tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:47.984] [34944] [I] ANIMATION actor=00000014 request=4 asset ready index=9457 base=681 replaced=true duration=2.67 path='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Unarmed\Unarmed Non-Combat idle Loop\h2h_idle.hkx' mapping=identity-unverified tracks=99 resolved=94 bone-nodes=116 pose=116 hkx-tracks=99 skeleton-bones=116 unresolved=''x_NPC LookNode [Look]' |'x_NPC Translate [Pos ]' |'x_NPC Rotate [Rot ]' |'SkirtLBone03' |'MagicEffectsNode' '
+[23:15:47.985] [34944] [I] ANIMATION PANEL actor=00000014 request=4 accepted action=1 original='Animations\h2h_idle.hkx' base-index=681 logical='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Unarmed\Unarmed Non-Combat idle Loop\h2h_idle.hkx' variant='none' index=9457 bound='data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - Unarmed\Unarmed Combat idle start\1hm_turnleft60.hkx' status=replacement clip-time=0.000 blend=0.000 build-ms=1.221
+[23:15:48.540] [34944] [I] DAC restore actor=00000014 epoch=4 baseline=0 spell-groups=3 result=matched
+[23:15:48.540] [34944] [I] Panel menu opening=false revision=4
+[23:15:48.551] [34944] [I] ANIMATION actor=00000014 request=4 lifetime reset

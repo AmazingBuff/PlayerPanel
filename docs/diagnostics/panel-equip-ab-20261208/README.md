@@ -87,7 +87,8 @@
 | v199 | `v199-sm-mode-20261208-9acb2525b7` | 修正 `sm-summary` 回退判定，新增 `trail` 与 `prefilter-modes`。4/4 与 4/0 两组共用该二进制。 |
 | v200 | `v200-substep-20261209-af8027da38` | 首步子边界采样：`phase=substep` 四个边界 + `phase=substep-summary` 判定路径。 |
 | v201 | `v201-queue-content-20261209-d6206bd22e` | `phase=substep` 追加环内事件 ID、三读数与 `holds-weap-equip`；run1 排除了队列清理。 |
-| v202 | `v202-pipeline-shell-20261209-b59e660409` | `[Experiment] PanelClipProjectionShell` A/B：`shared` / `separate`。**run1 `separate` 确认两参形态消除回退**（`path=held`、`trail='0->10'`、`bIsInMT 1→0`）。**当前安装位**。 |
+| v202 | `v202-pipeline-shell-20261209-b59e660409` | `[Experiment] PanelClipProjectionShell` A/B：`shared` / `separate`。run1 `separate` 确认两参形态消除回退（`path=held`、`trail='0->10'`、`bIsInMT 1→0`）。 |
+| v203 | `v203-separate-default-20261209-1df6096a97` | 把 `separate` 设为默认（解析、初始化、回退与 INI 全部）。**当前安装位**。 |
 
 四轮均为干净树、无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。注意 `PATH` 上的 CMake 3.31 不认识 `Visual Studio 18 2026` 生成器，构建需用 VS 自带的 4.3（`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`）。
 
@@ -101,10 +102,12 @@
 | v200 CharacterPanel.pdb | 37,736,448 | `6BDCC472D7E6129A39DCC1C022080E0EDF10A97DCB84BBDA328BD0812C4C44FD` |
 | v201 CharacterPanel.dll | 2,286,592 | `88F343EAF706392C47FD38E2C3DC6FA6B5A6B592EB63E3B68390C7A54BF6DAAD` |
 | v201 CharacterPanel.pdb | 37,761,024 | `87A4E49280569CBE036FD6B9BA49974EA5DEE65EAAB4CB2D026A3F03BCF67749` |
-| v202 CharacterPanel.dll | 见 `dist/v202-pipeline-shell-20261209/` | `36F664F03A937B893638179D2A1FACC103A30C6DDE83924FD2DAD2E9B85D422E` |
-| v202 CharacterPanel.pdb | 37,818,368 | 该目录内 |
+| v202 CharacterPanel.dll | 2,286,592 | `36F664F03A937B893638179D2A1FACC103A30C6DDE83924FD2DAD2E9B85D422E` |
+| v202 CharacterPanel.pdb | 37,818,368 | `6838A02594AE7BBA57CA843EE096D2AFFEC8E49BD1D9DAEEB80167BE1F0728C` |
+| v203 CharacterPanel.dll | 2,286,592 | `49B694701611A9C65B5E13BB4BF057C173945A847816BA9E3B1E6FC0057C6DBA` |
+| v203 CharacterPanel.pdb | 37,818,368 | `6838A02594AE7BBA57CA843EE096D2AFFEC8E49BD1D9DAEEB80167BE1F0728C` |
 
-归档在 `dist/v198-equiv-ab-20261208/`（含 group40/group44 两份 INI，仅 A/B 一行不同）、`dist/v199-sm-mode-20261208/`、`dist/v200-substep-20261209/`、`dist/v201-queue-content-20261209/` 与 `dist/v202-pipeline-shell-20261209/`（含 `CharacterPanel-separate.ini`）。v196 三件套备份在 `dist/deploy-backup-20261208-v196/`，v198 在 `dist/deploy-backup-20261208-v198/`，v199 在 `dist/deploy-backup-20261208-v199/`，v200 在 `dist/deploy-backup-20261209-v200/`，v201 在 `dist/deploy-backup-20261209-v201/`。
+归档在 `dist/v198-equiv-ab-20261208/`（含 group40/group44 两份 INI，仅 A/B 一行不同）、`dist/v199-sm-mode-20261208/`、`dist/v200-substep-20261209/`、`dist/v201-queue-content-20261209/` 与 `dist/v202-pipeline-shell-20261209/`（含 `CharacterPanel-separate.ini`）。v196 三件套备份在 `dist/deploy-backup-20261208-v196/`，v198 在 `dist/deploy-backup-20261208-v198/`，v199 在 `dist/deploy-backup-20261208-v199/`，v200 在 `dist/deploy-backup-20261209-v200/`，v201 在 `dist/deploy-backup-20261209-v201/`，v202 在 `dist/deploy-backup-20261209-v202/`。
 
 离线测试：`panel_clip_projection_ab_policy_test` 27 例（v202 新增 1 例覆盖形态解析与命名）、`panel_clip_projection_test` 2 例、`child_sync_probe_policy_test` 24 例、`world_equip_probe_policy_test` 14 例，全部通过。
 
@@ -400,5 +403,5 @@ v200 把机制锁在 `63602` 内的清队列分支上，v201 直接在 `phase=su
 - 复制 `config/CharacterPanel.ini` 到安装位时保留其余键；A/B 键只在 `PanelClipProjection=true` 时生效。
 - `observed` 沿用预先读取的装备值。观察值为 `4` 时两组实际派发相同，保留 `dispatch right-equipped=0` 的 `observed` 轮次才能与 `4/4` 比较。
 - 采样只读。`phase=sm`、`phase=selector` 与 `phase=substep` 不写游戏内存，只读取状态机、选择器与队列头/环内事件 ID。
-- 一次会话只装一个 DLL。当前安装位为 v202（`v202-pipeline-shell-20261209-b59e660409`），INI 为 `PanelClipProjection=true` + `PanelClipProjectionEquipped=weapon-type` + `PanelClipProjectionShell=separate`（本轮 A/B 的实验组）。产品默认档是 `PanelClipProjectionShell=shared`，见 `dist/v202-pipeline-shell-20261209/CharacterPanel.ini`。
+- 一次会话只装一个 DLL。当前安装位为 v203（`v203-separate-default-20261209-1df6096a97`），`separate` 已是代码与 INI 的共同默认；`shared` 仅用于复现旧的回退，见 `dist/v202-pipeline-shell-20261209/CharacterPanel.ini`。
 - v200 的 `phase=substep` 只在 `step=1` 打印，每次请求 4 行 + 1 行 `substep-summary`，不会因多次请求撑大日志。队列读取是同一批采样的附带字段，不增加行数。
