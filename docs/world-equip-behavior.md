@@ -89,9 +89,13 @@ v196 起改为 `arm_recording()` / `disarm_recording()` 两个布尔开关：武
 
 ## 七、待解（属投影线，不在本文范围）
 
+> **2026-12-09 已解决，见 [站立装备投影排查总结](diagnostics/panel-equip-ab-20261208/projection-line-summary.md)。** 下面保留当时的待解描述，不改写。
+
 v191 的投影数据：`after-dispatch currentDefaultState=10 active=111` → `step=1 active=97` → `drive-done currentDefaultState=0`。
 
 **投影写对了变量，但状态机没有真的停在 `Weap_Equip_State`。** 验证方法：在投影的 `drive-done` 时刻读 `hkbStateMachine` 的 `currentStateID`（`+0x80`）与内部索引（`+0x102`），与世界侧同一时刻对照。
+
+按此验法实测后确认是两个独立缺陷：`63602` 的调用形态把尾段作用到了真实图（v202/v203），以及采集门只收 `kModeSinglePlay` 而资产本来就是 `MODE_LOOPING`（v204）。
 
 ## 八、证据索引
 

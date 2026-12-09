@@ -1,5 +1,7 @@
 # 站立装备投影 A/B：`iRightHandEquipped` 的 4/0 与 4/4
 
+> **这条线已于 2026-12-09 闭环。** 完整排查总结（两个缺陷、每轮排除项、修复依据）见 [projection-line-summary.md](projection-line-summary.md)；本文保留逐轮原始读数，不改写。
+
 2026-12-08。实现 [2026-12-07 实机对照](../panel-equip-projection-20261206/README.md#retest)要求的 `4/0` 与 `4/4` 两组。上一轮文档只有结论，产生它的探针代码留在 `oar-idle3`；本轮把该提交并入 `main`（`c084a3e`）后补齐了 A/B 开关和四个采样点。
 
 **要回答的问题。** 世界在 `4/0` 下激活 `Mac_Equip`，投影预写 `4/4` 后回退。静态代入两组得到同一条 `Weap_Equip_MSG[4] → MacEquipMSG[0] → Mac_Equip`，所以差别若存在，只能出现在运行期。
