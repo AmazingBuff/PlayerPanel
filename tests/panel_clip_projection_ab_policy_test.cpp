@@ -367,7 +367,8 @@ namespace
     void pipeline_shell_mode_parses_and_names_stay_stable()
     {
         assert(parse_pipeline_shell_mode("shared") == PipelineShellMode::e_shared);
-        assert(parse_pipeline_shell_mode("") == PipelineShellMode::e_shared);
+        // v202 run1 made `separate` the default, so an empty key selects the working shape.
+        assert(parse_pipeline_shell_mode("") == PipelineShellMode::e_separate);
         assert(parse_pipeline_shell_mode("SHARED") == PipelineShellMode::e_shared);
         assert(parse_pipeline_shell_mode("separate") == PipelineShellMode::e_separate);
         assert(parse_pipeline_shell_mode("recipe") == PipelineShellMode::e_separate);

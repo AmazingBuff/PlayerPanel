@@ -51,7 +51,7 @@ namespace
         behavior_graph::panel_clip_projection::EquippedWriteMode::e_weapon_type;
     // v202: 63602 call shape. See panel_clip_projection_ab_policy.h for the disassembly basis.
     behavior_graph::panel_clip_projection::PipelineShellMode g_panel_clip_projection_shell =
-        behavior_graph::panel_clip_projection::PipelineShellMode::e_shared;
+        behavior_graph::panel_clip_projection::PipelineShellMode::e_separate;
 bool g_idle_chain_probe = false;
 bool g_g6_ledger = false;
 bool g_domain_sync = false;
@@ -120,12 +120,12 @@ void load_settings()
         parsed_projection_equipped.value_or(behavior_graph::panel_clip_projection::EquippedWriteMode::e_weapon_type);
     // v202: which call shape the projection uses for 63602 (shell, target). `shared` is the
     // shipped single object for both arguments; `separate` is the independent-graph recipe.
-    char const* const projection_shell = ini.GetValue("Experiment", "PanelClipProjectionShell", "shared");
+    char const* const projection_shell = ini.GetValue("Experiment", "PanelClipProjectionShell", "separate");
     std::optional<behavior_graph::panel_clip_projection::PipelineShellMode> const parsed_projection_shell =
         behavior_graph::panel_clip_projection::parse_pipeline_shell_mode(
             projection_shell ? std::string_view{ projection_shell } : std::string_view{});
     g_panel_clip_projection_shell =
-        parsed_projection_shell.value_or(behavior_graph::panel_clip_projection::PipelineShellMode::e_shared);
+        parsed_projection_shell.value_or(behavior_graph::panel_clip_projection::PipelineShellMode::e_separate);
     g_idle_chain_probe = ini.GetBoolValue("Experiment", "IdleChainProbe", false);
     g_g6_ledger = ini.GetBoolValue("Experiment", "G6Ledger", false);
     g_domain_sync = ini.GetBoolValue("Experiment", "CandidateDomainSync", false);

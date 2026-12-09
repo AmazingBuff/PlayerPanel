@@ -87,7 +87,7 @@
 | v199 | `v199-sm-mode-20261208-9acb2525b7` | 修正 `sm-summary` 回退判定，新增 `trail` 与 `prefilter-modes`。4/4 与 4/0 两组共用该二进制。 |
 | v200 | `v200-substep-20261209-af8027da38` | 首步子边界采样：`phase=substep` 四个边界 + `phase=substep-summary` 判定路径。 |
 | v201 | `v201-queue-content-20261209-d6206bd22e` | `phase=substep` 追加环内事件 ID、三读数与 `holds-weap-equip`；run1 排除了队列清理。 |
-| v202 | `v202-pipeline-shell-20261209-b59e660409` | `[Experiment] PanelClipProjectionShell` A/B：`shared` / `separate`。**当前安装位**（`separate` 待测）。 |
+| v202 | `v202-pipeline-shell-20261209-b59e660409` | `[Experiment] PanelClipProjectionShell` A/B：`shared` / `separate`。**run1 `separate` 确认两参形态消除回退**（`path=held`、`trail='0->10'`、`bIsInMT 1→0`）。**当前安装位**。 |
 
 四轮均为干净树、无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。注意 `PATH` 上的 CMake 3.31 不认识 `Visual Studio 18 2026` 生成器，构建需用 VS 自带的 4.3（`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`）。
 
@@ -313,6 +313,39 @@ PanelClipProjectionShell=shared    ; shared（默认，现状）| separate（独
 | 仍 `path=same-instance-wrote`、`states='10>0>0>0'` | 调用形态无关，回退另有来源；下一步查 `63587(dt=0)` 内部的状态写入点 |
 | 报 `phase=equip reason=...` 之类的新失败 | 空壳路径在本环境不成立，记录具体原因再定 |
 
+### v202 run1 结果（2026-12-09）：两参形态消除了回退，`path=held`
+
+| 日志 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| [CharacterPanel-v202-separate-run1.log](CharacterPanel-v202-separate-run1.log) | 43,436 | `36E0ED32013680CDEBE8EB966B12D15C41919B1494FCA2A7158A35530AD15E40` |
+
+`request=2`，`pipeline-shell=separate`，`dispatch right-equipped=4`，零 `[E]`。
+
+```
+idx=1 before-pipeline      instance=0x22097bb28c0 state=10 nodes=111 queue=36061a63… count=16
+idx=2 after-pipeline       instance=0x22097bb28c0 state=10 nodes=111 queue=36061a63… count=16  ← 关键：63602 返回后仍是 10
+idx=3 after-engine-update  instance=0x22097bb28c0 state=10 nodes=112 queue=30772ebe… count=0   changed=1
+idx=4 after-sample         instance=0x22097bb28c0 state=10 nodes=112 queue=30772ebe… count=0
+substep-summary path=held queue-changed=1 pipeline-shell=separate states='10>10>10>10' instances='1==='
+```
+
+**与 v201（`shared`）逐点对照：**
+
+| 边界 | v201 `shared` | v202 `separate` |
+| --- | --- | --- |
+| `after-pipeline` | `state=0`、`nodes=97` | **`state=10`、`nodes=111`** |
+| 队列（`after-pipeline`） | 已清空（`count=0`，容量 16→32） | **未清（`count=16`，保持容量 16）** |
+| `after-engine-update` | `state=0`、`nodes=97` | `state=10`、`nodes=112` |
+| `sm-summary` | `trail='0->10->0' outcome=rolled-back` | **`trail='0->10' outcome=held`** |
+| 后续步 | 一直 `state=0`、`nodes=97` | 全程 `state=10`，`nodes` 112/114/112 |
+| `bIsInMT`（`drive-done`） | `1`（未变） | **`0`**（与世界侧 G6 时序一致） |
+
+**结论：`63602` 的两参形态是回退的直接原因。** 把同一个已加载壳传给两个参数时，`+0x243`（壳字段）与 `+0x12e`（图字段）落在同一对象上，`63602` 的尾段在 `63587(dt=0)` 返回后把 `0xBB63BD` 复位标志、`0xBB63C8` 调 `63584`，同时清空事件队列、拆解活动集（`111 → 97`），并把状态机推回 `0`。改用空壳 + 目标图分离后，尾段只作用在空壳上，真实图的状态与活动集都保住了。
+
+**新增旁证**：`bIsInMT` 从 `1` 变为 `0`，与世界侧 G6 记录的"`currentDefaultState` 进入 `10` 后约 0.2 s 清 `bIsInMT`"一致。此前 `shared` 形态下该词全程为 `1`——这说明两参形态不只是避免了破坏，还恢复了域同步的正常行为。
+
+**仍未闭合的部分**：`capture-calls=1 single-play=0`、`captured=0`、`prefilter-modes='1'` 与 `shared` 完全相同，`phase=equip` 仍回退。状态机停在 `10` 但采集不到 `kModeSinglePlay` 的 `Mac_Equip`——这就是 [取名路径的处理依据](#取名路径的处理依据) 一节里的模式问题，现在已经与回退彻底分离，是两个独立缺陷。
+
 ### 已排除与仍开放的汇总
 
 | 候选 | 状态 |
@@ -321,7 +354,8 @@ PanelClipProjectionShell=shared    ; shared（默认，现状）| separate（独
 | 实例替换 | **排除**（v200/v201，指针全程不变） |
 | 选择器选错叶 | **排除**（`Weap_Equip_MSG 4→4`、`MacEquipMSG 0→0`，与世界一致） |
 | 队列清理丢掉 `WeapEquip` | **排除**（v201：队列里根本没有 id 2，且无一条 `10→0` 边可被这批事件触发） |
-| `63602` 的两参调用形态 | **v202 A/B 待上机**，见上一节 |
+| `63602` 的两参调用形态 | **确认是回退原因**（v202 `separate`：`path=held`、`trail='0->10'`、`bIsInMT 1→0`） |
+| 播放模式门（`kModeLooping` vs `kModeSinglePlay`） | **仍开放**，与回退独立；v202 停住状态后 `captured` 仍为 0 |
 
 ### v201：清队列前的内容（2026-12-09 已实现并部署，待上机）
 

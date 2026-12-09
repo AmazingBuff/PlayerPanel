@@ -444,8 +444,12 @@ namespace animation::behavior_graph::panel_clip_projection
             }
             return true;
         };
-        if (equal_ci(a_text, "shared") || equal_ci(a_text, "one") || a_text.empty()) return PipelineShellMode::e_shared;
-        if (equal_ci(a_text, "separate") || equal_ci(a_text, "two") || equal_ci(a_text, "recipe"))
+        // v202 run1 settled this: `separate` is the correct shape. The merged form made 63602's
+        // tail reset the real graph (state 10 -> 0, active 111 -> 97, queue cleared); the separate
+        // form leaves the target alone and it stays in Weap_Equip_State with bIsInMT cleared the
+        // way the world does it. `shared` stays reachable for reproducing the old failure.
+        if (equal_ci(a_text, "shared") || equal_ci(a_text, "one")) return PipelineShellMode::e_shared;
+        if (equal_ci(a_text, "separate") || equal_ci(a_text, "two") || equal_ci(a_text, "recipe") || a_text.empty())
             return PipelineShellMode::e_separate;
         return std::nullopt;
     }

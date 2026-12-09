@@ -26,6 +26,6 @@ namespace animation::behavior_graph::panel_clip_projection
     [[nodiscard]] std::string standing_equip_base(RE::BShkbAnimationGraph const& source,
         int previous_weapon_type, int weapon_type, std::uint32_t actor_id, std::uint64_t request,
         EquippedWriteMode a_equipped_write = EquippedWriteMode::e_weapon_type,
-        PipelineShellMode a_pipeline_shell = PipelineShellMode::e_shared);
+        PipelineShellMode a_pipeline_shell = PipelineShellMode::e_separate);
 }
 PLUGIN_NAMESPACE_END
