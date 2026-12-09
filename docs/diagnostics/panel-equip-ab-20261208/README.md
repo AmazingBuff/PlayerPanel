@@ -88,7 +88,8 @@
 | v200 | `v200-substep-20261209-af8027da38` | 首步子边界采样：`phase=substep` 四个边界 + `phase=substep-summary` 判定路径。 |
 | v201 | `v201-queue-content-20261209-d6206bd22e` | `phase=substep` 追加环内事件 ID、三读数与 `holds-weap-equip`；run1 排除了队列清理。 |
 | v202 | `v202-pipeline-shell-20261209-b59e660409` | `[Experiment] PanelClipProjectionShell` A/B：`shared` / `separate`。run1 `separate` 确认两参形态消除回退（`path=held`、`trail='0->10'`、`bIsInMT 1→0`）。 |
-| v203 | `v203-separate-default-20261209-1df6096a97` | 把 `separate` 设为默认（解析、初始化、回退与 INI 全部）。**当前安装位**。 |
+| v203 | `v203-separate-default-20261209-1df6096a97` | 把 `separate` 设为默认（解析、初始化、回退与 INI 全部）。 |
+| v204 | `v204-mode-gate-20261209-041348ba7a` | 采集门改为接受 `single-play` 或 `looping`（`[Experiment] PanelClipProjectionModeGate`，默认 `looping`）。**当前安装位**。 |
 
 四轮均为干净树、无 `+dirty`。VS 2026 自带 CMake 4.3.1-msvc1，工具集 14.52.37025，configure + build exit 0，无新增告警。注意 `PATH` 上的 CMake 3.31 不认识 `Visual Studio 18 2026` 生成器，构建需用 VS 自带的 4.3（`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`）。
 
@@ -106,10 +107,12 @@
 | v202 CharacterPanel.pdb | 37,818,368 | `6838A02594AE7BBA57CA843EE096D2AFFEC8E49BD1D9DAEEB80167BE1F0728C` |
 | v203 CharacterPanel.dll | 2,286,592 | `49B694701611A9C65B5E13BB4BF057C173945A847816BA9E3B1E6FC0057C6DBA` |
 | v203 CharacterPanel.pdb | 37,818,368 | `6838A02594AE7BBA57CA843EE096D2AFFEC8E49BD1D9DAEEB80167BE1F0728C` |
+| v204 CharacterPanel.dll | 见 `dist/v204-mode-gate-20261209/` | `4590B7E8E56AC64FDD82A0B3E7762DB40397014703ED071A2F15BAEFAC46D65B` |
+| v204 CharacterPanel.pdb | 37,851,136 | `1BDAEAE588175672771E4B13A2DFC8C9EE2AB93D0BEC4353210DEE31C67932AA` |
 
-归档在 `dist/v198-equiv-ab-20261208/`（含 group40/group44 两份 INI，仅 A/B 一行不同）、`dist/v199-sm-mode-20261208/`、`dist/v200-substep-20261209/`、`dist/v201-queue-content-20261209/` 与 `dist/v202-pipeline-shell-20261209/`（含 `CharacterPanel-separate.ini`）。v196 三件套备份在 `dist/deploy-backup-20261208-v196/`，v198 在 `dist/deploy-backup-20261208-v198/`，v199 在 `dist/deploy-backup-20261208-v199/`，v200 在 `dist/deploy-backup-20261209-v200/`，v201 在 `dist/deploy-backup-20261209-v201/`，v202 在 `dist/deploy-backup-20261209-v202/`。
+归档在 `dist/v198-equiv-ab-20261208/`（含 group40/group44 两份 INI，仅 A/B 一行不同）、`dist/v199-sm-mode-20261208/`、`dist/v200-substep-20261209/`、`dist/v201-queue-content-20261209/` 与 `dist/v202-pipeline-shell-20261209/`（含 `CharacterPanel-separate.ini`）。v196 三件套备份在 `dist/deploy-backup-20261208-v196/`，v198 在 `dist/deploy-backup-20261208-v198/`，v199 在 `dist/deploy-backup-20261208-v199/`，v200 在 `dist/deploy-backup-20261209-v200/`，v201 在 `dist/deploy-backup-20261209-v201/`，v202 在 `dist/deploy-backup-20261209-v202/`，v203 在 `dist/deploy-backup-20261209-v203/`。
 
-离线测试：`panel_clip_projection_ab_policy_test` 27 例（v202 新增 1 例覆盖形态解析与命名）、`panel_clip_projection_test` 2 例、`child_sync_probe_policy_test` 24 例、`world_equip_probe_policy_test` 14 例，全部通过。
+离线测试：`panel_clip_projection_ab_policy_test` 30 例（v204 新增 3 例覆盖模式门）、`panel_clip_projection_test` 2 例、`child_sync_probe_policy_test` 24 例、`world_equip_probe_policy_test` 14 例，全部通过。
 
 ```powershell
 # x64 VS developer shell, MSVC 14.52.37025
@@ -310,7 +313,7 @@ PanelClipProjectionShell=shared    ; shared（默认，现状）| separate（独
 
 判读：`phase=dispatch` 与 `phase=substep-summary` 都打印 `pipeline-shell=`。两组只差这一个键，`substep` 与 `substep-summary` 的行格式不变，可直接对比：
 
-| `pipeline-shell=separate` 下的 `substep-summary` | 结论 |
+| `pipeline-shell=` 下的 `substep-summary` | 结论 |
 | --- | --- |
 | `path=held` / `states='10>10>10>10'` | **假设成立**：合并参数导致尾段复位，两参形态修好了它。接着看 `captured` 是否变 1 |
 | 仍 `path=same-instance-wrote`、`states='10>0>0>0'` | 调用形态无关，回退另有来源；下一步查 `63587(dt=0)` 内部的状态写入点 |
@@ -349,6 +352,26 @@ substep-summary path=held queue-changed=1 pipeline-shell=separate states='10>10>
 
 **仍未闭合的部分**：`capture-calls=1 single-play=0`、`captured=0`、`prefilter-modes='1'` 与 `shared` 完全相同，`phase=equip` 仍回退。状态机停在 `10` 但采集不到 `kModeSinglePlay` 的 `Mac_Equip`——这就是 [取名路径的处理依据](#取名路径的处理依据) 一节里的模式问题，现在已经与回退彻底分离，是两个独立缺陷。
 
+### v204：采集门放宽（2026-12-09 已实现并部署，待上机）
+
+[clip-mode-origin.md](clip-mode-origin.md) 证明站立选择器里的装备片段本来就被标成 `MODE_LOOPING`，所以采集门的 `kModeSinglePlay` 判据筛错了属性。v204 把它改为：
+
+```ini
+[Experiment]
+PanelClipProjectionModeGate=looping    ; looping（默认，接受 single-play 与 looping）| single-play（旧的严格门）
+```
+
+`kModeUserControlled(2)` 与 `kModePingPong(3)` 仍然拒绝；站立父链校验与唯一候选校验不变——它们才是真正区分"正确片段"的判据。
+
+判读（`path=held` + `mode-gate=looping` 是前提，二者都在日志里）：
+
+| `sm-summary` | 结论 |
+| --- | --- |
+| `captured=1`，`phase=equip outcome=preferred-base base='Animations\Mac_Equip.hkx'` | **投影闭环**：选片链、状态机、采集、取名全部走通。接着核对面板最终接受的 OAR 路径是不是 Smooth Moveset 的钉锤替换 |
+| `captured=1` 但 `base` 报 `ambiguous-base` | 候选不唯一（父链上还有别的装备 clip），需要收窄站立父链判据 |
+| `captured=1` 但 `phase=equip reason=base-unavailable` | 取名成功但原项目没有该 base 片段，核对 `base_animation` 查询 |
+| 仍 `capture-calls=1 single-play=0` | 门没生效或 `Mac_Equip` 没到回调，核对 `mode-gate=` 与该行 `prefilter-modes` |
+
 ### 已排除与仍开放的汇总
 
 | 候选 | 状态 |
@@ -358,7 +381,7 @@ substep-summary path=held queue-changed=1 pipeline-shell=separate states='10>10>
 | 选择器选错叶 | **排除**（`Weap_Equip_MSG 4→4`、`MacEquipMSG 0→0`，与世界一致） |
 | 队列清理丢掉 `WeapEquip` | **排除**（v201：队列里根本没有 id 2，且无一条 `10→0` 边可被这批事件触发） |
 | `63602` 的两参调用形态 | **确认是回退原因**（v202 `separate`：`path=held`、`trail='0->10'`、`bIsInMT 1→0`） |
-| 播放模式门（`kModeLooping` vs `kModeSinglePlay`） | **仍开放**，与回退独立；v202 停住状态后 `captured` 仍为 0 |
+| 播放模式门（`kModeLooping` vs `kModeSinglePlay`） | **判据已修正**（v204 接受 `looping`）；待上机确认 `captured=1` |
 
 ### v201：清队列前的内容（2026-12-09 已实现并部署，待上机）
 
@@ -407,5 +430,5 @@ v200 把机制锁在 `63602` 内的清队列分支上，v201 直接在 `phase=su
 - 复制 `config/CharacterPanel.ini` 到安装位时保留其余键；A/B 键只在 `PanelClipProjection=true` 时生效。
 - `observed` 沿用预先读取的装备值。观察值为 `4` 时两组实际派发相同，保留 `dispatch right-equipped=0` 的 `observed` 轮次才能与 `4/4` 比较。
 - 采样只读。`phase=sm`、`phase=selector` 与 `phase=substep` 不写游戏内存，只读取状态机、选择器与队列头/环内事件 ID。
-- 一次会话只装一个 DLL。当前安装位为 v203（`v203-separate-default-20261209-1df6096a97`），`separate` 已是代码与 INI 的共同默认；`shared` 仅用于复现旧的回退，见 `dist/v202-pipeline-shell-20261209/CharacterPanel.ini`。
+- 一次会话只装一个 DLL。当前安装位为 v204（`v204-mode-gate-20261209-041348ba7a`），三个实验键的默认都已收敛到修好的形态：`PanelClipProjectionShell=separate`、`PanelClipProjectionModeGate=looping`。`shared` 与 `single-play` 仅用于复现旧缺陷。
 - v200 的 `phase=substep` 只在 `step=1` 打印，每次请求 4 行 + 1 行 `substep-summary`，不会因多次请求撑大日志。队列读取是同一批采样的附带字段，不增加行数。
