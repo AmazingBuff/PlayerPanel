@@ -31,6 +31,14 @@ using test_plugin::animation::behavior_graph::World_Equip_No_Weapon;
 using test_plugin::animation::behavior_graph::World_Equip_Settle_Ms;
 using test_plugin::animation::behavior_graph::World_Equip_Window_Ms;
 using test_plugin::animation::behavior_graph::WorldEquipArm;
+using test_plugin::animation::behavior_graph::WorldEquipHand;
+using test_plugin::animation::behavior_graph::WorldEquipItemKind;
+using test_plugin::animation::behavior_graph::WorldEquipEventRow;
+using test_plugin::animation::behavior_graph::world_equip_hand_name;
+using test_plugin::animation::behavior_graph::world_equip_item_kind_name;
+using test_plugin::animation::behavior_graph::world_equip_kind_has_equip_event;
+using test_plugin::animation::behavior_graph::world_equip_kind_changed;
+using test_plugin::animation::behavior_graph::world_equip_event_in_graph;
 
 namespace
 {
@@ -172,6 +180,60 @@ namespace
         assert(!world_equip_activation_in_graph(0, 0));
         assert(!world_equip_activation_in_graph(0x1000, 0));
     }
+
+    // ---- 2026-12-10: left hand and the dispatched event ----
+
+    // A shield and a torch carry no WEAPON_TYPE but do have authored equip events, so the kind
+    // has to be its own axis. Folding them into "no weapon" is what made the left domain
+    // invisible to the right-hand-only probe.
+    void the_item_kind_is_separate_from_the_weapon_type()
+    {
+        assert(world_equip_kind_has_equip_event(WorldEquipItemKind::kWeapon));
+        assert(world_equip_kind_has_equip_event(WorldEquipItemKind::kShield));
+        assert(world_equip_kind_has_equip_event(WorldEquipItemKind::kTorch));
+        assert(world_equip_kind_has_equip_event(WorldEquipItemKind::kSpell));
+        // An empty hand is the absence of an equip, and "other" was never measured.
+        assert(!world_equip_kind_has_equip_event(WorldEquipItemKind::kEmpty));
+        assert(!world_equip_kind_has_equip_event(WorldEquipItemKind::kOther));
+    }
+
+    void a_kind_or_form_change_is_a_change()
+    {
+        assert(world_equip_kind_changed(WorldEquipItemKind::kEmpty, WorldEquipItemKind::kShield, 0, 0x1234));
+        assert(world_equip_kind_changed(WorldEquipItemKind::kShield, WorldEquipItemKind::kShield, 0x1111, 0x2222));
+        assert(!world_equip_kind_changed(WorldEquipItemKind::kShield, WorldEquipItemKind::kShield, 0x1111, 0x1111));
+    }
+
+    // The log must name the side that moved, otherwise a left-hand window reads as a right-hand
+    // one and the whole run is misattributed.
+    void hand_and_kind_names_are_stable_for_log_parsing()
+    {
+        assert(std::string_view{ world_equip_hand_name(WorldEquipHand::kRight) } == "right");
+        assert(std::string_view{ world_equip_hand_name(WorldEquipHand::kLeft) } == "left");
+        assert(std::string_view{ world_equip_item_kind_name(WorldEquipItemKind::kEmpty) } == "empty");
+        assert(std::string_view{ world_equip_item_kind_name(WorldEquipItemKind::kWeapon) } == "weapon");
+        assert(std::string_view{ world_equip_item_kind_name(WorldEquipItemKind::kShield) } == "shield");
+        assert(std::string_view{ world_equip_item_kind_name(WorldEquipItemKind::kTorch) } == "torch");
+        assert(std::string_view{ world_equip_item_kind_name(WorldEquipItemKind::kSpell) } == "spell");
+    }
+
+    // The event row is only attributable to the actor when the dispatch landed in that actor's
+    // own graph, for the same reason activations are gated: the panel's private copy receives
+    // its own dispatches and must not be counted as the world's.
+    void an_event_needs_the_exact_world_graph()
+    {
+        WorldEquipEventRow mine{};
+        mine.id = 2;
+        mine.graph = 0x1000;
+        assert(world_equip_event_in_graph(mine, 0x1000));
+        WorldEquipEventRow foreign{};
+        foreign.id = 2;
+        foreign.graph = 0x2000;
+        assert(!world_equip_event_in_graph(foreign, 0x1000));
+        WorldEquipEventRow null_graph{};
+        assert(!world_equip_event_in_graph(null_graph, 0x1000));
+        assert(!world_equip_event_in_graph(null_graph, 0));
+    }
 }
 
 int main()
@@ -190,6 +252,10 @@ int main()
     two_settle_snapshots_are_ordered();
     only_a_changed_word_earns_a_row();
     an_activation_needs_the_exact_world_graph();
-    std::puts("world_equip_probe_policy_test: 14 cases passed");
+    the_item_kind_is_separate_from_the_weapon_type();
+    a_kind_or_form_change_is_a_change();
+    hand_and_kind_names_are_stable_for_log_parsing();
+    an_event_needs_the_exact_world_graph();
+    std::puts("world_equip_probe_policy_test: 18 cases passed");
     return 0;
 }

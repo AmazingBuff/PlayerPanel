@@ -41,8 +41,18 @@ namespace
         assert(static_cast<int>(both_hands[0].type) == 12);
         const auto crossbow_equip = projection::equipment_route(unarmed, both_hands);
         assert(crossbow_equip && crossbow_equip->event == "WeapEquip" && !crossbow_equip->keep_observed_off_hand);
+        // A two-handed previous weapon is still the 0->1 pair from the private graph's sheathed
+        // start, so it dispatches WeapEquip. 417 is measured only on the 2->1 (magic) pair, and
+        // routing here sent the swap where Weap_Equip_MSG is not active (v205 run: found=0).
         const auto from_crossbow = projection::equipment_route(both_hands, { sword, mace });
-        assert(from_crossbow && from_crossbow->event == "WeapOutRightReplaceForceEquip");
+        assert(from_crossbow && from_crossbow->event == "WeapEquip");
+        const auto two_hand_swap = projection::equipment_route(
+            EquipmentHands{ EquippedHand{ 5, Type::e_greatsword }, empty },
+            EquipmentHands{ EquippedHand{ 6, Type::e_two_hand_axe }, empty });
+        assert(two_hand_swap && two_hand_swap->event == "WeapEquip");
+        // Magic is the one domain 417 belongs to.
+        const auto from_magic = projection::equipment_route({ spell, empty }, { mace, empty });
+        assert(from_magic && from_magic->event == "WeapOutRightReplaceForceEquip");
     }
 
     void spells_and_left_hand_accessories_use_their_authored_events()

@@ -178,5 +178,89 @@ namespace animation::behavior_graph
     {
         return a_activation_graph != 0 && a_activation_graph == a_world_graph;
     }
+
+    // Which hand a change belongs to. v188-v197 watched the right hand only because the whole
+    // investigation was the right-hand mace selector. The 2026-12-10 run then showed the left,
+    // shield and torch domains dispatching events the private graph never sees, so the probe has
+    // to observe those hands too before their routes can be implemented from evidence.
+    enum class WorldEquipHand : std::uint8_t
+    {
+        kRight,
+        kLeft
+    };
+
+    // A hand can hold a weapon, a shield or a torch, and each resolves to a different graph event.
+    // Keeping the kind separate from WEAPON_TYPE lets the left hand report a shield (no weapon
+    // type) without collapsing it into "empty".
+    enum class WorldEquipItemKind : std::uint8_t
+    {
+        kEmpty,
+        kWeapon,
+        kShield,
+        kTorch,
+        kSpell,
+        kOther
+    };
+
+    [[nodiscard]] inline char const* world_equip_hand_name(WorldEquipHand a_hand) noexcept
+    {
+        return a_hand == WorldEquipHand::kLeft ? "left" : "right";
+    }
+
+    [[nodiscard]] inline char const* world_equip_item_kind_name(WorldEquipItemKind a_kind) noexcept
+    {
+        switch (a_kind)
+        {
+        case WorldEquipItemKind::kEmpty: return "empty";
+        case WorldEquipItemKind::kWeapon: return "weapon";
+        case WorldEquipItemKind::kShield: return "shield";
+        case WorldEquipItemKind::kTorch: return "torch";
+        case WorldEquipItemKind::kSpell: return "spell";
+        case WorldEquipItemKind::kOther: return "other";
+        }
+        return "other";
+    }
+
+    // A window is worth opening when either hand changed to or from something the graph has an
+    // equip event for. A spell is included because Magic_Equip is a real authored event; "other"
+    // is excluded because nothing was measured for it.
+    [[nodiscard]] inline bool world_equip_kind_has_equip_event(WorldEquipItemKind a_kind) noexcept
+    {
+        switch (a_kind)
+        {
+        case WorldEquipItemKind::kWeapon:
+        case WorldEquipItemKind::kShield:
+        case WorldEquipItemKind::kTorch:
+        case WorldEquipItemKind::kSpell: return true;
+        case WorldEquipItemKind::kEmpty:
+        case WorldEquipItemKind::kOther: return false;
+        }
+        return false;
+    }
+
+    [[nodiscard]] inline bool world_equip_kind_changed(WorldEquipItemKind a_previous,
+        WorldEquipItemKind a_current, std::uint32_t a_previous_form, std::uint32_t a_current_form) noexcept
+    {
+        return a_previous != a_current || a_previous_form != a_current_form;
+    }
+
+    // The event the engine dispatched, as the probe records it. The id is the raw
+    // hkbEventBase::id; the name is what the private graph's own event table calls it, resolved
+    // by the caller. Keeping both means a reader never has to trust a hand-written mapping.
+    struct WorldEquipEventRow
+    {
+        std::uint32_t id{ 0 };
+        std::uintptr_t graph{ 0 };
+        bool in_world_graph{ false };
+    };
+
+    // Only an event that reached the actor's own graph can explain the actor's transition. A
+    // dispatch into a different graph (the panel's private copy, a nested character) is counted
+    // but not attributed, for the same reason activations are gated.
+    [[nodiscard]] inline bool world_equip_event_in_graph(WorldEquipEventRow const& a_row,
+        std::uintptr_t a_world_graph) noexcept
+    {
+        return a_row.graph != 0 && a_row.graph == a_world_graph;
+    }
 }
 PLUGIN_NAMESPACE_END

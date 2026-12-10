@@ -143,7 +143,13 @@ namespace animation::behavior_graph::panel_clip_projection
 
         if (incoming_right && (weapon_hand(right) || right == Type::e_empty))
         {
-            if (previous_right == Type::e_magic || occupies_both_hands(previous_right))
+            // The private graph always starts from currentDefaultState 0 (sheathed), so this is
+            // the world's 0->1 pair, which dispatches WeapEquip. 417 belongs to the 2->1 pair
+            // (magic -> draw) only; C-G6-CON v3 2.2 measured it there and nowhere else. Treating
+            // a previous two-handed weapon as a magic domain sent 2HC/2HW/Bow/Staff swaps down
+            // 417, where Weap_Equip_MSG is absent from the active set (v205 run: found=0) and the
+            // capture had nothing to walk.
+            if (previous_right == Type::e_magic)
                 return EquipmentRoute{ "WeapOutRightReplaceForceEquip", Weap_Equip_State_Id, {}, false };
             const bool keep_off_hand = !left_changed && one_hand_weapon(right) &&
                 (previous_right == Type::e_empty || one_hand_weapon(previous_right)) && !weapon_hand(left);

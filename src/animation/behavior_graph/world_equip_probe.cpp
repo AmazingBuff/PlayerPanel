@@ -14,14 +14,23 @@
 #include "RE/B/BShkbAnimationGraph.h"
 #include "RE/H/hkbBehaviorGraph.h"
 #include "RE/H/hkbBehaviorGraphData.h"
+#include "RE/H/hkbBehaviorGraphStringData.h"
 #include "RE/H/hkbClipGenerator.h"
+#include "RE/H/hkbContext.h"
+#include "RE/H/hkbEvent.h"
 #include "RE/H/hkbNodeInfo.h"
 #include "RE/H/hkbVariableBindingSet.h"
 #include "RE/H/hkbVariableValueSet.h"
+#include "RE/M/MagicCaster.h"
+#include "RE/M/MagicSystem.h"
+#include "RE/P/PlayerCharacter.h"
+#include "RE/T/TESObjectARMO.h"
+#include "RE/T/TESObjectLIGH.h"
 #include "RE/T/TESObjectWEAP.h"
 #include "RE/U/UI.h"
 
 #include <Windows.h>
+#include <detours/detours.h>
 
 #include <array>
 #include <chrono>
@@ -40,9 +49,11 @@ namespace animation::behavior_graph
     {
         // The words an equip transition moves. iRightHandType is the selector input the whole
         // investigation is about; the rest ride along because a change in any of them dates the
-        // frame the engine wrote the selector index.
-        constexpr std::array<std::string_view, 5> Watch_Names{
-            "iRightHandType", "iRightHandEquipped", "IsEquipping", "currentDefaultState", "iLeftHandType"
+        // frame the engine wrote the selector index. The left-hand and magic words joined in the
+        // 2026-12-10 extension so the left, shield and torch routes can be read from evidence.
+        constexpr std::array<std::string_view, 9> Watch_Names{
+            "iRightHandType", "iRightHandEquipped", "IsEquipping", "currentDefaultState", "iLeftHandType",
+            "iLeftHandEquipped", "iMagicEquipped", "bMLh_Ready", "bIsInMT"
         };
 
         // A selector's chosen child sits at +0x48 (generators) / +0x50 (count) / +0x58 (index).
@@ -87,6 +98,17 @@ namespace animation::behavior_graph
             return true;
         }
 
+        // One hand, classified by what the graph would have to react to. GetEquippedObject(true)
+        // is the left hand. A shield is a TESObjectARMO, a torch a TESObjectLIGH, and a spell is
+        // equipped through the magic caster rather than the object slot, so each is its own kind
+        // instead of being flattened into "no weapon".
+        struct HandObservation
+        {
+            WorldEquipItemKind kind{ WorldEquipItemKind::kEmpty };
+            std::int32_t weapon_type{ World_Equip_No_Weapon };
+            RE::FormID form{ 0 };
+        };
+
         struct Window
         {
             bool active{ false };
@@ -122,6 +144,22 @@ namespace animation::behavior_graph
             std::int64_t draw_started_ms{ -1 };
             std::int64_t draw_settled_ms{ -1 };
             bool settle_repeat_logged{ false };
+            // 2026-12-10 extension: the hand that changed, so a left/shield/torch window is not
+            // reported with the right hand's words. Both hands are sampled every frame; the
+            // window keeps the pair that actually moved.
+            WorldEquipHand hand{ WorldEquipHand::kRight };
+            WorldEquipItemKind previous_kind{ WorldEquipItemKind::kEmpty };
+            WorldEquipItemKind current_kind{ WorldEquipItemKind::kEmpty };
+            RE::FormID previous_form{ 0 };
+            RE::FormID current_form{ 0 };
+            // Every event the engine dispatched into this actor's graph during the window, in
+            // order. This is the only channel that can name the route: the clip activations say
+            // what played, but not which event the engine used to get there.
+            std::array<WorldEquipEventRow, 128> events{};
+            std::size_t event_count{ 0 };
+            std::size_t event_dropped{ 0 };
+            std::uint32_t event_rows{ 0 };
+            bool events_unavailable_logged{ false };
         };
 
         struct State
@@ -131,6 +169,9 @@ namespace animation::behavior_graph
             bool baseline_known{ false };
             std::int32_t baseline_type{ World_Equip_No_Weapon };
             RE::FormID baseline_weapon{ 0 };
+            // 2026-12-10: the left hand is observed on the same frame as the right, because a
+            // shield or torch change is exactly the route the private graph could not resolve.
+            HandObservation baseline_left{};
             std::uint32_t armed{ 0 };
             std::uint32_t panel_skipped{ 0 };
             std::uint32_t windows{ 0 };
@@ -140,6 +181,7 @@ namespace animation::behavior_graph
             bool pre_panel_known{ false };
             std::int32_t pre_panel_type{ World_Equip_No_Weapon };
             std::uint32_t pre_panel_weapon{ 0 };
+            HandObservation pre_panel_left{};
             bool was_panel_open{ false };
             std::uint32_t panel_closes{ 0 };
             std::uint32_t close_windows{ 0 };
@@ -247,6 +289,27 @@ namespace animation::behavior_graph
             return text ? std::string_view{ text } : std::string_view{};
         }
 
+        // The graph's own event table. Resolving the dispatched id here is what keeps the log
+        // free of a hand-written mapping: the name printed is the one this graph ships, so a
+        // mismatch between an assumed event name and the real one becomes visible instead of
+        // being silently absorbed.
+        char const* world_equip_event_name(std::uint32_t a_id) noexcept
+        {
+            static thread_local char s_buffer[64]{};
+            RE::Actor* const actor = RE::PlayerCharacter::GetSingleton();
+            if (!actor) return "unknown";
+            RE::hkbBehaviorGraph* const graph = world_graph_of(*actor);
+            if (!graph) return "unknown";
+            auto const* const data = graph->data.get();
+            if (!data || !data->stringData) return "unknown";
+            auto const& names = data->stringData->eventNames;
+            if (static_cast<std::size_t>(a_id) >= names.size()) return "unknown";
+            char const* const text = names[static_cast<std::size_t>(a_id)].c_str();
+            if (!text) return "unknown";
+            std::snprintf(s_buffer, sizeof(s_buffer), "%s", text);
+            return s_buffer;
+        }
+
         RE::hkbVariableValue const* word_array(RE::hkbBehaviorGraph const& a_graph, std::int32_t& a_count)
         {
             a_count = 0;
@@ -279,6 +342,137 @@ namespace animation::behavior_graph
             if (!weapon)
                 return { World_Equip_No_Weapon, 0 };
             return { static_cast<std::int32_t>(weapon->GetWeaponType()), weapon->GetFormID() };
+        }
+
+        HandObservation observe_hand(RE::Actor& a_actor, WorldEquipHand a_hand)
+        {
+            HandObservation observation{};
+            RE::TESForm* const held = a_actor.GetEquippedObject(a_hand == WorldEquipHand::kLeft);
+            if (!held)
+            {
+                // A spell occupies the hand without an object; the magic caster is where it
+                // shows up. CastingSource is kLeftHand/kRightHand, matching the hand asked for.
+                const auto source = a_hand == WorldEquipHand::kLeft
+                    ? RE::MagicSystem::CastingSource::kLeftHand
+                    : RE::MagicSystem::CastingSource::kRightHand;
+                auto const* const caster = a_actor.GetMagicCaster(source);
+                auto const* const spell = caster ? caster->currentSpell : nullptr;
+                if (spell)
+                {
+                    observation.kind = WorldEquipItemKind::kSpell;
+                    observation.form = spell->GetFormID();
+                }
+                return observation;
+            }
+            if (auto const* const weapon = held->As<RE::TESObjectWEAP>())
+            {
+                observation.kind = WorldEquipItemKind::kWeapon;
+                observation.weapon_type = static_cast<std::int32_t>(weapon->GetWeaponType());
+                observation.form = weapon->GetFormID();
+                return observation;
+            }
+            if (held->As<RE::TESObjectARMO>())
+            {
+                observation.kind = WorldEquipItemKind::kShield;
+                observation.form = held->GetFormID();
+                return observation;
+            }
+            if (held->As<RE::TESObjectLIGH>())
+            {
+                observation.kind = WorldEquipItemKind::kTorch;
+                observation.form = held->GetFormID();
+                return observation;
+            }
+            observation.kind = WorldEquipItemKind::kOther;
+            observation.form = held->GetFormID();
+            return observation;
+        }
+
+        // ---- event capture (58377) ----
+        //
+        // hkbBehaviorGraph vtable slot 6 dispatches one event into a graph. The audit already
+        // pinned the signature as (behavior, ctx, event*) with event = hkbEventBase (u32 id at
+        // +0x00, payload at +0x08). Nothing in the probe family recorded the id before, which is
+        // why the 2026-12-10 run could show what played but not which route produced it.
+        using DispatchEvent = void (*)(RE::hkbBehaviorGraph*, RE::hkbContext const&, RE::hkbEvent const*);
+
+        struct EventRing
+        {
+            std::array<WorldEquipEventRow, 512> rows{};
+            std::size_t count{ 0 };
+            std::size_t dropped{ 0 };
+            bool armed{ false };
+            std::uintptr_t watch_graph{ 0 };
+            bool installed{ false };
+        };
+
+        EventRing& event_ring()
+        {
+            static EventRing s_ring;
+            return s_ring;
+        }
+
+        DispatchEvent s_dispatch_original = nullptr;
+
+        void record_event(RE::hkbBehaviorGraph* a_graph, RE::hkbEvent const* a_event) noexcept
+        {
+            if (!a_event) return;
+            EventRing& ring = event_ring();
+            if (!ring.armed) return;
+            // Gate on the graph the window was opened for, but count the rest: an event into
+            // another graph (the panel copy, a nested character) is real and worth knowing about.
+            const std::uintptr_t graph = reinterpret_cast<std::uintptr_t>(a_graph);
+            WorldEquipEventRow row{};
+            row.id = static_cast<std::uint32_t>(a_event->id);
+            row.graph = graph;
+            row.in_world_graph = ring.watch_graph != 0 && graph == ring.watch_graph;
+            if (ring.count < ring.rows.size())
+            {
+                ring.rows[ring.count++] = row;
+                return;
+            }
+            ++ring.dropped;
+        }
+
+        void dispatch_thunk(RE::hkbBehaviorGraph* a_graph, RE::hkbContext const& a_context,
+            RE::hkbEvent const* a_event)
+        {
+            record_event(a_graph, a_event);
+            if (s_dispatch_original) s_dispatch_original(a_graph, a_context, a_event);
+        }
+
+        bool install_event_capture()
+        {
+            EventRing& ring = event_ring();
+            if (ring.installed) return true;
+            // Slot 6 of hkbBehaviorGraph's vtable is the dispatch primitive (RELOCATION ID 58377
+            // per behavior-graph-construction-audit.md). Resolving through the relocation keeps
+            // this correct for the one runtime the projection supports.
+            auto** const slot = reinterpret_cast<void**>(RE::VTABLE_hkbBehaviorGraph[0].address()) + 6;
+            if (!readable(slot, sizeof(*slot)) || !readable(*slot, 1))
+                return false;
+            void* const target = *slot;
+            if (!target) return false;
+            s_dispatch_original = reinterpret_cast<DispatchEvent>(target);
+            LONG result = DetourTransactionBegin();
+            if (result == NO_ERROR) result = DetourUpdateThread(GetCurrentThread());
+            if (result == NO_ERROR)
+                result = DetourAttach(reinterpret_cast<PVOID*>(&s_dispatch_original),
+                    reinterpret_cast<PVOID>(&dispatch_thunk));
+            if (result != NO_ERROR)
+            {
+                DetourTransactionAbort();
+                s_dispatch_original = nullptr;
+                return false;
+            }
+            result = DetourTransactionCommit();
+            if (result != NO_ERROR)
+            {
+                s_dispatch_original = nullptr;
+                return false;
+            }
+            ring.installed = true;
+            return true;
         }
 
         void log_row(std::string_view a_text)
@@ -611,7 +805,10 @@ namespace animation::behavior_graph
         }
 
         void open_window(std::int32_t a_previous_type, std::int32_t a_current_type,
-            RE::FormID a_previous_weapon, RE::FormID a_current_weapon)
+            RE::FormID a_previous_weapon, RE::FormID a_current_weapon,
+            WorldEquipHand a_hand = WorldEquipHand::kRight,
+            WorldEquipItemKind a_previous_kind = WorldEquipItemKind::kWeapon,
+            WorldEquipItemKind a_current_kind = WorldEquipItemKind::kWeapon)
         {
             State& s = state();
             s.window = Window{};
@@ -621,7 +818,22 @@ namespace animation::behavior_graph
             s.window.current_type = a_current_type;
             s.window.previous_weapon = a_previous_weapon;
             s.window.current_weapon = a_current_weapon;
+            s.window.hand = a_hand;
+            s.window.previous_kind = a_previous_kind;
+            s.window.current_kind = a_current_kind;
+            s.window.previous_form = a_previous_weapon;
+            s.window.current_form = a_current_weapon;
             s.window.spell_or_torch = !world_equip_involves_weapon(a_previous_type, a_current_type);
+            // Arm the event ring for this graph. Events before this point belong to whatever ran
+            // earlier, so the ring is cleared rather than watermarked: unlike activations, a
+            // dispatch has no stable pointer identity to scan back to.
+            if (EventRing& ring = event_ring(); ring.installed)
+            {
+                ring.armed = true;
+                ring.watch_graph = 0;
+                ring.count = 0;
+                ring.dropped = 0;
+            }
             // Establish the ring watermark. The activations already in the ring happened before
             // the equip was observed, so none of them may be attributed to this window. drain()
             // returns a copy rather than consuming the ring (clip_activate.cpp says so and
@@ -638,16 +850,67 @@ namespace animation::behavior_graph
                 }
             }
             ++s.windows;
-            if (world_equip_is_mace(a_current_type) || world_equip_is_mace(a_previous_type))
-                logger::info("WORLD EQUIP actor={:08x} status=window-open trigger=mace previous-type={} current-type={} "
-                    "previous-weapon={:08x} current-weapon={:08x} window={}ms pre-window-ring={}",
-                    s.actor, a_previous_type, a_current_type, a_previous_weapon, a_current_weapon,
-                    static_cast<long long>(World_Equip_Window_Ms), s.window.pre_window_ring);
-            else
-                logger::info("WORLD EQUIP actor={:08x} status=window-open trigger=other previous-type={} current-type={} "
-                    "previous-weapon={:08x} current-weapon={:08x} window={}ms pre-window-ring={}",
-                    s.actor, a_previous_type, a_current_type, a_previous_weapon, a_current_weapon,
-                    static_cast<long long>(World_Equip_Window_Ms), s.window.pre_window_ring);
+            const bool mace = world_equip_is_mace(a_current_type) || world_equip_is_mace(a_previous_type);
+            logger::info("WORLD EQUIP actor={:08x} status=window-open trigger={} hand={} previous-type={} "
+                "current-type={} previous-weapon={:08x} current-weapon={:08x} previous-kind={} current-kind={} "
+                "window={}ms pre-window-ring={} event-capture={}",
+                s.actor, mace ? "mace" : "other", world_equip_hand_name(a_hand), a_previous_type,
+                a_current_type, a_previous_weapon, a_current_weapon,
+                world_equip_item_kind_name(a_previous_kind), world_equip_item_kind_name(a_current_kind),
+                static_cast<long long>(World_Equip_Window_Ms), s.window.pre_window_ring,
+                event_ring().installed ? "on" : "absent");
+        }
+
+        // Emits every event the engine dispatched during the window, in order, with the id the
+        // private graph's own table resolves it to. This is the channel that names the route:
+        // the clip activations say what played, not which event produced it.
+        void log_events(RE::hkbBehaviorGraph* a_graph)
+        {
+            State& s = state();
+            Window& window = s.window;
+            EventRing& ring = event_ring();
+            if (!ring.installed)
+            {
+                if (!window.events_unavailable_logged)
+                {
+                    window.events_unavailable_logged = true;
+                    log_row("channel=events status=unavailable reason=dispatch-hook-not-installed");
+                }
+                ring.armed = false;
+                return;
+            }
+            const std::uintptr_t world_graph = reinterpret_cast<std::uintptr_t>(a_graph);
+            std::size_t in_world = 0;
+            std::size_t foreign = 0;
+            for (std::size_t i = 0; i < ring.count; ++i)
+            {
+                WorldEquipEventRow const& row = ring.rows[i];
+                const bool mine = world_graph != 0 && row.graph == world_graph;
+                if (mine) ++in_world;
+                else ++foreign;
+                ++window.event_rows;
+                char text[192]{};
+                std::snprintf(text, sizeof(text),
+                    "channel=events t=%lld ms seq=%zu id=%u(%s) graph=%p in-world-graph=%d",
+                    static_cast<long long>(window.elapsed_ms), i + 1, row.id,
+                    world_equip_event_name(row.id), reinterpret_cast<void*>(row.graph), mine ? 1 : 0);
+                log_row(text);
+            }
+            if (ring.dropped != 0)
+            {
+                char text[128]{};
+                std::snprintf(text, sizeof(text), "channel=events status=truncated dropped=%zu cap=%zu",
+                    ring.dropped, ring.rows.size());
+                log_row(text);
+            }
+            char summary[160]{};
+            std::snprintf(summary, sizeof(summary),
+                "channel=events status=done total=%zu in-world-graph=%zu foreign=%zu dropped=%zu",
+                ring.count, in_world, foreign, ring.dropped);
+            log_row(summary);
+            ring.armed = false;
+            ring.count = 0;
+            ring.dropped = 0;
         }
 
         void close_window(RE::hkbBehaviorGraph* a_graph)
@@ -656,11 +919,12 @@ namespace animation::behavior_graph
             Window& window = s.window;
             RE::NodeList const* const list = a_graph ? a_graph->activeNodes : nullptr;
             const std::int32_t active = list && list->data() ? list->size() : 0;
-            logger::info("WORLD EQUIP actor={:08x} status=window-close previous-type={} current-type={} elapsed={}ms "
-                "frames={} word-rows={} activation-rows={} foreign-activations={} pre-window-ring={} "
-                "draw-started-at={}ms draw-settled-at={}ms active={} rows={}",
-                s.actor, window.previous_type, window.current_type, static_cast<long long>(window.elapsed_ms),
-                window.frames, window.word_rows, window.activation_rows, window.foreign_activations,
+            logger::info("WORLD EQUIP actor={:08x} status=window-close hand={} previous-type={} current-type={} "
+                "elapsed={}ms frames={} word-rows={} activation-rows={} event-rows={} foreign-activations={} "
+                "pre-window-ring={} draw-started-at={}ms draw-settled-at={}ms active={} rows={}",
+                s.actor, world_equip_hand_name(window.hand), window.previous_type, window.current_type,
+                static_cast<long long>(window.elapsed_ms),
+                window.frames, window.word_rows, window.activation_rows, window.event_rows, window.foreign_activations,
                 window.pre_window_ring, static_cast<long long>(window.draw_started_ms),
                 static_cast<long long>(window.draw_settled_ms), active, window.lines);
 
@@ -678,6 +942,7 @@ namespace animation::behavior_graph
                     oar::clip_activate::drain_watched().size(), oar::clip_activate::watched_dropped());
             }
             oar::clip_activate::disarm_recording();
+            log_events(a_graph);
 
             window.active = false;
             window.settle_logged = false;
@@ -702,8 +967,10 @@ namespace animation::behavior_graph
             return;
         }
         s.installed = true;
-        logger::info("WORLD EQUIP probe=installed clip-channel={} window={}ms settle={}ms budget={}",
+        const bool events = install_event_capture();
+        logger::info("WORLD EQUIP probe=installed clip-channel={} event-channel={} window={}ms settle={}ms budget={}",
             oar::clip_activate::installed() ? "clip-activate-watch" : "absent",
+            events ? "dispatch-58377" : "absent",
             static_cast<long long>(World_Equip_Window_Ms), static_cast<long long>(World_Equip_Settle_Ms),
             World_Equip_Line_Budget);
     }
@@ -732,20 +999,25 @@ namespace animation::behavior_graph
         const auto [observed_type, observed_weapon] = right_hand_weapon(a_actor);
         const std::int32_t type = observed_type;
         const std::uint32_t weapon = observed_weapon;
+        const HandObservation left = observe_hand(a_actor, WorldEquipHand::kLeft);
 
         if (!s.baseline_known)
         {
             s.baseline_known = true;
             s.baseline_type = type;
             s.baseline_weapon = weapon;
-            logger::info("WORLD EQUIP actor={:08x} status=baseline type={} weapon={:08x} panel-open={}",
-                s.actor, type, weapon, panel_open ? 1 : 0);
+            s.baseline_left = left;
+            logger::info("WORLD EQUIP actor={:08x} status=baseline type={} weapon={:08x} left-kind={} "
+                "left-type={} left-form={:08x} panel-open={}",
+                s.actor, type, weapon, world_equip_item_kind_name(left.kind), left.weapon_type,
+                left.form, panel_open ? 1 : 0);
             s.was_panel_open = panel_open;
             if (panel_open)
             {
                 s.pre_panel_known = true;
                 s.pre_panel_type = type;
                 s.pre_panel_weapon = weapon;
+                s.pre_panel_left = left;
             }
             return;
         }
@@ -758,8 +1030,10 @@ namespace animation::behavior_graph
             s.pre_panel_known = true;
             s.pre_panel_type = type;
             s.pre_panel_weapon = weapon;
-            logger::info("WORLD EQUIP actor={:08x} status=panel-open pre-type={} pre-weapon={:08x}",
-                s.actor, type, weapon);
+            s.pre_panel_left = left;
+            logger::info("WORLD EQUIP actor={:08x} status=panel-open pre-type={} pre-weapon={:08x} "
+                "pre-left-kind={} pre-left-type={} pre-left-form={:08x}",
+                s.actor, type, weapon, world_equip_item_kind_name(left.kind), left.weapon_type, left.form);
         }
         const bool panel_closed = !panel_open && s.was_panel_open;
         s.was_panel_open = panel_open;
@@ -774,16 +1048,39 @@ namespace animation::behavior_graph
             //                a paused menu), so "nothing changed" cannot be proven. The window is
             //                bounded, so opening it and reporting the gap is cheaper than missing
             //                the one transition this probe exists for.
-            const bool verified = world_equip_panel_close_changed(s.pre_panel_known, s.pre_panel_type,
+            const bool right_changed = world_equip_panel_close_changed(s.pre_panel_known, s.pre_panel_type,
                 s.pre_panel_weapon, type, weapon);
+            // The left hand is compared the same way; a shield or torch swap is the route the
+            // private graph could not resolve, so it has to arm its own window.
+            const bool left_changed = s.pre_panel_known &&
+                world_equip_kind_changed(s.pre_panel_left.kind, left.kind, s.pre_panel_left.form, left.form) &&
+                (world_equip_kind_has_equip_event(s.pre_panel_left.kind) ||
+                    world_equip_kind_has_equip_event(left.kind));
+            const bool verified = right_changed || left_changed;
             ++s.close_windows;
             logger::info("WORLD EQUIP actor={:08x} status=window-open trigger=panel-close outcome={} "
-                "pre-panel-known={} pre-type={} pre-weapon={:08x} now-type={} now-weapon={:08x} window={}ms",
+                "pre-panel-known={} pre-type={} pre-weapon={:08x} now-type={} now-weapon={:08x} "
+                "pre-left-kind={} now-left-kind={} right-changed={} left-changed={} window={}ms",
                 s.actor, verified ? "verified-change" : "unverified", s.pre_panel_known ? 1 : 0,
                 s.pre_panel_type, s.pre_panel_weapon, type, weapon,
+                world_equip_item_kind_name(s.pre_panel_left.kind), world_equip_item_kind_name(left.kind),
+                right_changed ? 1 : 0, left_changed ? 1 : 0,
                 static_cast<long long>(World_Equip_Window_Ms));
-            open_window(s.pre_panel_known ? s.pre_panel_type : s.baseline_type, type,
-                s.pre_panel_known ? s.pre_panel_weapon : s.baseline_weapon, weapon);
+            // A left-only change reports the left hand, so the words and the window header name
+            // the side that actually moved.
+            const bool report_left = left_changed && !right_changed;
+            if (report_left)
+            {
+                open_window(s.pre_panel_left.weapon_type, left.weapon_type, s.pre_panel_left.form, left.form,
+                    WorldEquipHand::kLeft, s.pre_panel_left.kind, left.kind);
+            }
+            else
+            {
+                open_window(s.pre_panel_known ? s.pre_panel_type : s.baseline_type, type,
+                    s.pre_panel_known ? s.pre_panel_weapon : s.baseline_weapon, weapon,
+                    WorldEquipHand::kRight,
+                    s.pre_panel_known ? s.pre_panel_left.kind : s.baseline_left.kind, left.kind);
+            }
             s.pre_panel_known = false;
         }
 
@@ -794,7 +1091,8 @@ namespace animation::behavior_graph
         {
         case WorldEquipArm::kArmed:
             ++s.armed;
-            open_window(s.baseline_type, type, s.baseline_weapon, weapon);
+            open_window(s.baseline_type, type, s.baseline_weapon, weapon, WorldEquipHand::kRight,
+                s.baseline_left.kind, left.kind);
             break;
         case WorldEquipArm::kPanelOpen:
             ++s.panel_skipped;
