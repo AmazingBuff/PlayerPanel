@@ -1371,7 +1371,10 @@ void AnimationController::poll()
         (proposal.torch_clip.has_value() != state.active->torch_clip.has_value() ||
             (proposal.stage.action.form == WeaponForm::kTorch) !=
                 (state.active->stage.action.form == WeaponForm::kTorch));
-    state.blend_duration = handover_blend_seconds(static_cast<float>(state.blend_duration), arm_pose_changed);
+    const bool returning_to_unarmed = state.active && weapon_to_unarmed_handover(
+        state.active->stage.action.form, proposal.stage.action.kind, state.target);
+    state.blend_duration = handover_blend_seconds(static_cast<float>(state.blend_duration),
+        arm_pose_changed || returning_to_unarmed);
     state.outgoing_seconds = state.clock.seconds();
     state.outgoing = std::move(state.active);
     state.active = std::move(state.pending);

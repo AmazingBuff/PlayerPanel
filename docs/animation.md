@@ -120,6 +120,8 @@ Missing DAC/Smooth, unsafe tags or a two-second observation timeout do not force
 
 `ActionKind::e_standing_idle` (0) selects plain standing; `e_weapon_idle` (1) selects an equipped/unarmed family idle. Idle targets loop; equipment transitions play once. Movement direction 0=None is true while standing, other directions are false, and combat state remains zero; panel-drawn comes from the target. Source equipment and identity remain actual reads.
 
+In equipment mode, the panel blends the outgoing weapon pose into empty-hand idle. A positive OAR blend time takes precedence. A zero-duration handoff uses a 0.3-second blend, including when an unavailable unequip projection leads straight to idle. Compare the idle's accepted `blend` with the archived [zero-duration mace handoff](diagnostics/panel-equip-ab-20261208/CharacterPanel-v204-mode-gate-run1.log#L246).
+
 Logical selection paths remain separate from loading index/binding name. Native interruptibility, replace-on-loop, blend durations and variant/PlayOnce/Random metadata remain copied values. Request generation immediately rejects obsolete queued mutations. Compatible refresh adopts the current generation only for future accepted events; changed equipment does not authorize the old clip's events.
 
 ### Torch weather and left-shield transitions (2026-10-22)

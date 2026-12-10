@@ -97,18 +97,34 @@ namespace animation
         std::string_view source;
     };
 
-    // A handover that changes the left arm's raised pose must stay visible: the raised-arm pose
-    // lives in the torch arm layer (one-handed weapon + torch) or baked into the torch-only idle
-    // body clip (tor_idle), and the clip's own blend time is often zero for vanilla-base
-    // selections. Floor such handovers at the same 0.3 s the OAR replacements use so the left arm
-    // lowers or lifts through the blend instead of snapping on the switch frame. A positive clip
-    // blend already samples the outgoing side, so it passes through unchanged.
-    constexpr float Arm_Layer_Blend_Seconds = 0.3f;
+    [[nodiscard]] inline bool weapon_to_unarmed_handover(
+        WeaponForm outgoing, ActionKind incoming, IdleTarget const& target) noexcept
+    {
+        if (target.mode != PanelAnimationMode::e_equipment || !target.empty() ||
+            (incoming != ActionKind::e_standing_idle && incoming != ActionKind::e_weapon_idle))
+            return false;
 
-    [[nodiscard]] constexpr float handover_blend_seconds(float clip_blend, bool arm_pose_changed)
+        switch (outgoing)
+        {
+        case WeaponForm::kOneHanded:
+        case WeaponForm::kTwoHanded:
+        case WeaponForm::kTwoHandedAxe:
+        case WeaponForm::kDualWield:
+        case WeaponForm::kBow:
+        case WeaponForm::kCrossbow:
+        case WeaponForm::kStaff:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    constexpr float Default_Handover_Blend_Seconds = 0.3f;
+
+    [[nodiscard]] constexpr float handover_blend_seconds(float clip_blend, bool pose_needs_blend)
     {
         if (clip_blend > 0.0f) return clip_blend;
-        return arm_pose_changed ? Arm_Layer_Blend_Seconds : 0.0f;
+        return pose_needs_blend ? Default_Handover_Blend_Seconds : 0.0f;
     }
 
     [[nodiscard]] inline WeaponHandoff weapon_handoff(ActionKind action, std::span<Annotation const> annotations,

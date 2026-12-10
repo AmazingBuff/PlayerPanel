@@ -184,6 +184,24 @@ void sheathed_weapon_nodes_follow_the_weapon_type_and_its_hand()
     assert(weapon_sheath_nodes(10, false).primary.empty());
 }
 
+void weapon_removal_uses_a_short_blend_into_unarmed_idle()
+{
+    using namespace animation;
+    const auto unarmed = idle_target(WeaponForm::kNone, false, UnarmedIdle::e_non_combat_loop);
+    const auto direct_unarmed = idle_target(WeaponForm::kNone, false, UnarmedIdle::e_mt_idle);
+    const auto armed = idle_target(WeaponForm::kOneHanded, false, UnarmedIdle::e_non_combat_loop);
+    const auto mt_idle = idle_target(WeaponForm::kNone, false, UnarmedIdle::e_non_combat_loop, PanelAnimationMode::e_mt_idle);
+
+    const bool weapon_to_idle = weapon_to_unarmed_handover(WeaponForm::kOneHanded, ActionKind::e_weapon_idle, unarmed);
+    assert(handover_blend_seconds(0.0f, weapon_to_idle) == Default_Handover_Blend_Seconds);
+    assert(handover_blend_seconds(0.15f, weapon_to_idle) == 0.15f);
+    assert(weapon_to_unarmed_handover(WeaponForm::kCrossbow, ActionKind::e_standing_idle, direct_unarmed));
+    assert(!weapon_to_unarmed_handover(WeaponForm::kOneHanded, ActionKind::e_unequip, unarmed));
+    assert(!weapon_to_unarmed_handover(WeaponForm::kOneHanded, ActionKind::e_weapon_idle, armed));
+    assert(!weapon_to_unarmed_handover(WeaponForm::kNone, ActionKind::e_weapon_idle, unarmed));
+    assert(!weapon_to_unarmed_handover(WeaponForm::kOneHanded, ActionKind::e_standing_idle, mt_idle));
+}
+
 int main()
 {
     default_equipment_idle_waits_for_native_goal_and_keeps_entry_snapshot();
@@ -192,5 +210,6 @@ int main()
     projected_transitions_never_query_legacy_candidates();
     mt_idle_mode_keeps_the_same_standing_loop_for_equipment_changes();
     sheathed_weapon_nodes_follow_the_weapon_type_and_its_hand();
-    std::cout << "6 panel idle policy/native preparation cases passed\n";
+    weapon_removal_uses_a_short_blend_into_unarmed_idle();
+    std::cout << "7 panel idle policy/native preparation cases passed\n";
 }

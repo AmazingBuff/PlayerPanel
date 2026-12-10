@@ -73,7 +73,7 @@ void arm_pose_change_gets_a_floored_handover_blend()
     // Any left-arm raised-pose change across a handover gets the floor: the torch arm layer
     // appearing or disappearing, or the torch-only idle (raised arm baked into the body clip)
     // swapping with a non-torch idle.
-    assert(handover_blend_seconds(0.0f, true) == Arm_Layer_Blend_Seconds);
+    assert(handover_blend_seconds(0.0f, true) == Default_Handover_Blend_Seconds);
     // Arm-preserving handovers keep their existing zero blend.
     assert(handover_blend_seconds(0.0f, false) == 0.0f);
     // A clip-provided blend already samples the outgoing side and passes through.
