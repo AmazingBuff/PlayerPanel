@@ -1,77 +1,109 @@
-# v206 世界侧事件取证结果（2026-12-10 → 12-11）
+# 世界侧事件取证结果（v206 → v207，2026-12-10 → 12-11）
 
-> 运行身份 `CharacterPanel-scenegraph-v206-world-probe-left-20261210-802551fd0f-cl94faaed0c6-20261210T155554Z`。
-> 探针装上（`event-channel=dispatch-58377`），27 个窗口、1144 行事件记录。
+> v206：`…-v206-world-probe-left-20261210-802551fd0f-…`（27 窗口 / 1144 事件行）
+> v207：`…-v207-probe-hands-20261211-c44c8f9539-…`（逐帧手部采样版）
 
-## 一、结论一：世界侧只有四个装备事件
+## 零、v206 的结论已撤回（方法论失误）
 
-`in-world-graph=1` 的事件全部记录按 id 归并：
+v206 首版本文写过「世界侧只有四个装备事件，`ShdEquip`/`torchEquip`/`416`/`WeapSoloEquip`
+一次都没出现」。**这是错的，已撤回。**
 
-| id | 名称 | 次数 |
+原因：v206 那一轮的操作**全部经由面板完成**（`trigger=panel-close`）。面板是暂停 UI，
+装备由投影写入，世界侧没有走完整路径，所以那些事件自然不会派发。v207 改在**世界里**直接操作，
+四个事件全部出现：
+
+| id | 名称 | v206（面板） | v207（世界） |
+| --- | --- | --- | --- |
+| 2 | `WeapEquip` | 3 | 3 |
+| 20 | `WeapSoloEquip` | 0 | **1** |
+| 144 | `Unequip` | 7 | 1 |
+| 205 | `torchUnequip` | 0 | **1** |
+| 416 | `WeapOutLeftReplaceForceEquip` | 0 | **2** |
+| 417 | `WeapOutRightReplaceForceEquip` | 5 | 1 |
+
+**教训**：取证必须用被观测的那条路径本身。用面板改装备再去问"世界侧派什么事件"，
+测到的是投影，不是世界。v206 的窗口里 `trigger=panel-close` 占 10/27，正是漏测来源。
+
+## 一、v207 实测（按 `seq` 排序，`in-world-graph=1`）
+
+事件在窗口关闭时统一 dump（`t≈6000`），所以时间戳不可用于排序；`seq=` 是环内顺序，可靠。
+
+| 时间 | 起始态 | `currentDefaultState` 轨迹 | 事件序列（seq 序） | 场景解读 |
+| --- | --- | --- | --- | --- |
+| 00:24:25 | 0 | `0→10` | `WeapEquip` | 收鞘 → 右手装武器 |
+| 00:25:49 | 0 | `0→10→1→10` | `WeapEquip`(1) → `WeapOutLeftReplaceForceEquip`(173) | 右手装武器 + 左手装盾 |
+| 00:26:18 | 1 | `1→10→1→10→1→12→0` | `WeapOutRightReplaceForceEquip`(1) → `torchUnequip`(66) → `WeapOutLeftReplaceForceEquip`(68) → `Unequip`(105) | 拔刀态：火把 → 盾 |
+| 00:26:52 | 0 | `0→10→1` | `WeapEquip`(33) → `WeapSoloEquip`(193) | 右手装武器 + 左手卸盾 |
+
+## 二、能确定的结论
+
+### 2.1 左手装盾走 `416`，但**取决于右手是否持武器**
+
+| 场景 | 事件 | 来源 |
 | --- | --- | --- |
-| 144 | `Unequip` | 7 |
-| 417 | `WeapOutRightReplaceForceEquip` | 5 |
-| 2 | `WeapEquip` | 3 |
-| 208 | `Magic_Equip` | 1 |
+| 右手**有武器**时左手装盾 | `WeapOutLeftReplaceForceEquip`(416) | v207 00:25:49、00:26:18 |
+| 两手都空时左手装盾 | `WeapEquip`(2) | v206 00:06:34（该轮为面板触发，仅作参考） |
 
-**`ShdEquip(21)`、`torchEquip(203)`、`WeapOutLeftReplaceForceEquip(416)`、`WeapSoloEquip(20)` 一次都没有出现。**
+这与 `equipment_route` 现有条件方向一致：
+`incoming_left && (weapon_hand(left) || (left == e_shield && current[Right_Hand].form))` → `416`。
+**原有左手分支逻辑没有错**，v206 的"应删除"判断是基于错误数据的。
 
-这否定了 `equipment_route` 左手/盾/火把分支的前提。那些事件名来自静态 HKX dump 的 wildcard 表，
-但 wildcard 的 `cond` 与运行期输入组合从未成立，所以引擎不走它们。
+### 2.2 左手单独卸盾走 `WeapSoloEquip`(20)
 
-## 二、结论二：左手装盾/火把走 `WeapEquip`
+v207 00:26:52：`WeapEquip`(33) → `WeapSoloEquip`(193)，轨迹 `0→10→1`。
+对应 `equipment_route` 的 `!right.form && remove_left && left == e_shield` → `WeapSoloEquip`，
+**条件方向正确**。
 
-| 用例（时间） | 世界侧事件 | `currentDefaultState` |
-| --- | --- | --- |
-| 左手空 → 盾（00:06:34） | `WeapEquip`, `Unequip` | `0→10→1→12→0` |
-| 左手盾 → 火把（00:07:57） | `WeapEquip` | `0→10→1` |
-| 左手盾 → 空（00:05:58） | `WeapOutRightReplaceForceEquip`, `Unequip`×2 | `1→10→1→12→0` |
+### 2.3 卸火把走 `torchUnequip`(205)
 
-盾和火把在行为图里没有专属事件；它们和右手武器共用 `WeapEquip`。
+v207 00:26:18 seq66。对应 `equipment_route` 的 `!right.form && remove_left && left == e_torch` → `torchUnequip`，
+**方向正确**。
 
-## 三、结论三：卸装一律 `Unequip`
+### 2.4 收鞘态右手装武器走 `WeapEquip`
 
-| 用例 | 事件 | 轨迹 |
-| --- | --- | --- |
-| 右手卸装（00:12:42） | `Unequip` | `10→1→12→0` |
-| 左手盾 → 空（00:05:58） | `Unequip` ×2 | `1→10→1→12→0` |
+v207 00:24:25：起始态 `0`，`WeapEquip`，轨迹 `0→10`。与 v205 第 1 条修复一致。
 
-## 四、结论四：法术域正确
+## 三、仍未确定
 
-| 用例 | 事件 | 轨迹 |
-| --- | --- | --- |
-| 空手 → 法术（00:11:03） | `Magic_Equip` | `0→11→2` |
+### 3.1 `417` 的触发条件
 
-`11 → 2` 与 C-G6-CON v3 的魔法域签名一致。
+v207 唯一一次 `417` 出现在 00:26:18，起始态 `1`（拔刀态）。但该窗口同时混了火把卸除和盾装备，
+**无法单独归因**。
 
-## 五、未解决：`417` 的触发条件
+v206 也有两次 `417` 起始态为 `1`。两次独立观测都指向"起始态 `1` 时用 `417`"，
+但都缺干净的单操作窗口。
 
-00:10:11 与 00:11:28 两轮右手事件是 `417(WeapOutRightReplaceForceEquip)`，但**轨迹起始状态是 `1` 不是 `0`**：
+**这条仍未闭合。** 若成立，v205 第 1 条修复（只在 `previous_right == e_magic` 时用 `417`）对
+"拔刀态换武器" 这种情况不完整。
 
-```
-00:10:11 right empty->weapon ev=[WeapOutRightReplaceForceEquip] state=[1, 10, 1]
-00:11:28 right empty->other  ev=[WeapOutRightReplaceForceEquip] state=[1, 10, 1]
-```
+### 3.2 两手都空时左手装盾是否真走 `WeapEquip`
 
-私有图每次请求都从 `currentDefaultState=0` 开始，所以这两轮不是同一场景。可能解释：
+只有 v206 一次面板触发的观测，不可靠。需要世界侧干净复测。
 
-1. 世界侧当时处于拔刀态（`1`），空手→武器的替换确实走 `417`；
-2. 或探针窗口跨越了上一次转换的尾部。
+### 3.3 `417` 与 `416` 的顺序关系
 
-**这一点必须在第二轮取证里澄清**，否则 v205 的第 1 条修复可能对「从拔刀态换武器」这种情况不成立。
+00:26:18 的 `417`(seq1) 早于 `torchUnequip`(seq66)，而起始态是 `1`。
+`417` 把 `1→10`，随后 `torchUnequip`、`416`、`Unequip` 各自驱动后续转段。
+这个窗口包含至少 3 个操作，需要拆开重测。
 
-## 六、探针缺陷（v207 已修）
+## 四、探针缺陷（v207 已修）
 
 | 缺陷 | 表现 | 修法 |
 | --- | --- | --- |
 | 手部快照取在 open 帧 | `empty->empty` 窗口却有完整 `0→10→1` 轨迹 | 窗口内逐帧 `sample_hands()`，只打印变化 |
 | `panel-close` 日志缺字段 | 10 个窗口无 `hand=`/`kind=` | 补 `hand=` 与 `event-capture=` |
-| kind 与实际不符 | `right shield->shield` 却派了 `WeapEquip`+`Unequip` | 同第一项：改为窗口内采样 |
+| 事件时间戳失真 | 全部在 `t≈6000` dump，无法按时间排序 | 待修：改为事件发生即打印 |
+| 窗口内容混杂 | 一个窗口含多个操作 | 操作之间停 3 秒以上，或缩短窗口 |
 
-事件 id 的结论不受这些缺陷影响——`channel=events` 直接读 58377 实参。
+事件 id 的结论不受前三项影响——`channel=events` 直接读 58377 实参。
 
-## 七、下一轮要回答的
+## 五、下一轮要回答的
 
-1. `417` 在什么 `currentDefaultState` 起始值下出现？（对照 `channel=words` 的 `currentDefaultState` 首行）
-2. 左手装盾时，`WeapEquip` 之前是否还有别的 id？
-3. 窗口内 `channel=hands` 的实际变化序列，与事件的时间对应关系。
+| # | 问题 | 设计 |
+| --- | --- | --- |
+| 1 | `417` 是否只在起始态 `1` 出现 | 拔刀态下只换武器一次，无其它操作；对照收鞘态同操作 |
+| 2 | 两手都空时左手装盾 | 世界侧，右手空手，只装盾 |
+| 3 | `416` 是否要求右手持武器 | 右手空手 vs 右手持武器，两次左手装盾 |
+| 4 | 左手卸盾的完整序列 | 只卸盾，无其它操作 |
+
+**操作纪律**：每条之间停 3 秒以上，一次只改一只手，不要在同一窗口内连续操作。

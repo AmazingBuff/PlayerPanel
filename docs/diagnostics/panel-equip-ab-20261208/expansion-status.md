@@ -109,12 +109,17 @@ mode 是**每个 `hkbClipGenerator` 节点各自声明**的。clip 收集必须*
 | --- | --- | --- |
 | 右手单手（type 1–4） | v204 已闭环 | **已验收**：五轮全 `preferred-base`，零 fallback |
 | 弓（7）/法杖（8）/弩（9） | `equipment_route` 走 `WeapEquip`，`graph_hands` 把弩归为占双手 | 待上机 |
-| 双手（5/6） | `occupies_both_hands` 让双手武器只占一个图槽；同 FormID 双持仍保留两槽 | 待上机 |
-| 左手段 | `WeapOutLeftReplaceForceEquip` / `ShdEquip` / `torchEquip` | 待上机 |
-| 法术 | `Magic_Equip` / `MagicForceEquip{Right,Left}` | 待上机 |
+| 双手（5/6） | `occupies_both_hands` 让双手武器只占一个图槽；同 FormID 双持仍保留两槽；换装事件已修正为 `WeapEquip`（v205） | 待上机 |
+| 左手段 | 右手持武器时装盾走 `WeapOutLeftReplaceForceEquip`（416，v207 实测）、单独卸盾走 `WeapSoloEquip`（20）、卸火把走 `torchUnequip`（205）；`ShdEquip`/`torchEquip` 尚未观测到 | **部分取证**，见 [v206/v207 结果](../../v206-world-probe-20261210/results.md) |
+| 法术 | `Magic_Equip` / `MagicForceEquip{Right,Left}`；空手→法术 `0→11→2` 已实测 | **事件已证实**，投影侧待上机 |
 | 卸装 | `Unequip` 经 `WeapEquip` / `Magic_Equip` 预置到 `12` / `13` | 待上机 |
 | 单件卸装 / 混持只卸左手 | 无可靠事件，记 `unequip-route-unavailable` 并进待机 | 待上机（预期路径，非缺陷） |
 | `PanelAnimationMode=mt_idle` | 新待机模式 + 收鞘挂点 + 换武器保留 | 待上机 |
+
+> **2026-12-11 更正**：本表曾依据 v206 一轮写「左手/盾/火把事件世界侧不派发」，该结论**已撤回**。
+> v206 的操作全部经面板完成（`trigger=panel-close`），测到的是投影而非世界。v207 在世界里直接操作，
+> `416`/`WeapSoloEquip`/`torchUnequip` 全部出现，**原有左手分支的条件方向正确**。详见
+> [v206/v207 结果](../../v206-world-probe-20261210/results.md) §零。
 
 仍未闭合的**离线事实**（不影响已实现路径，只在需要新证据时才要）：
 

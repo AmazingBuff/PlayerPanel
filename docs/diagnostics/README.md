@@ -1,5 +1,20 @@
 # 诊断证据保留与恢复
 
+## 世界侧装备事件取证（2026-12-10 → 12-11，v206/v207）
+
+**[结果与更正](v206-world-probe-20261210/results.md)**：为投影的左手段/盾/火把/卸装路由取证「引擎在世界侧派发哪个事件」。v206 首版误用面板触发（`trigger=panel-close`），得出「左手/盾/火把事件不派发」的错误结论，**已撤回**。v207 改为世界里直接操作并逐帧采样双手，实测：
+
+| 场景 | 世界侧事件 | 轨迹 |
+| --- | --- | --- |
+| 收鞘 → 右手装武器 | `WeapEquip`(2) | `0→10` |
+| 右手持武器时左手装盾 | `WeapOutLeftReplaceForceEquip`(416) | `0→10→1→10` |
+| 左手单独卸盾 | `WeapSoloEquip`(20) | `0→10→1` |
+| 卸火把 | `torchUnequip`(205) | — |
+| 空手 → 法术 | `Magic_Equip`(208) | `0→11→2` |
+| 卸装 | `Unequip`(144) | `10→1→12→0` |
+
+**仍开放**：`417` 的触发条件（两次观测都在起始态 `1`，但窗口混杂多操作，需干净复测）；`ShdEquip`/`torchEquip` 未观测到。探针事件通道为 `hkbBehaviorGraph` 虚表槽 6（ID 58377），`channel=events` 直读实参，id 结论不受采样缺陷影响。
+
 ## 站立装备投影（2026-12-08 → 12-09，已闭环）
 
 **[排查总结](panel-equip-ab-20261208/projection-line-summary.md)**：这条线卡住的是两个互不相关的缺陷。完整证据链见 [A/B 判读](panel-equip-ab-20261208/README.md) 与 [clip 模式取证](panel-equip-ab-20261208/clip-mode-origin.md)。排查与扩域进度见 **[投影扩域当前状态](panel-equip-ab-20261208/expansion-status.md)**（右手单手 1–4 已实机闭环、13 槽映射、下一步排序）。
