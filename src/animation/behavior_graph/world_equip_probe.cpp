@@ -107,6 +107,8 @@ namespace animation::behavior_graph
             WorldEquipItemKind kind{ WorldEquipItemKind::kEmpty };
             std::int32_t weapon_type{ World_Equip_No_Weapon };
             RE::FormID form{ 0 };
+            // Only filled for kOther: the raw FormType that failed every classification.
+            std::int32_t form_type{ -1 };
         };
 
         struct Window
@@ -379,20 +381,27 @@ namespace animation::behavior_graph
                 }
                 return observation;
             }
-            if (auto const* const weapon = held->As<RE::TESObjectWEAP>())
+            // Classify by the form type, not by As<T>(). The v209 run reported the left hand as
+            // `other` with form 00043324 - a real torch - so the RTTI-based cast did not answer
+            // for this actor's equipped object. GetFormType() reads the field the engine itself
+            // keeps, which is what the graph's own conditions branch on.
+            const RE::FormType form_type = held->GetFormType();
+            if (form_type == RE::FormType::Weapon)
             {
+                auto const* const weapon = held->As<RE::TESObjectWEAP>();
                 observation.kind = WorldEquipItemKind::kWeapon;
-                observation.weapon_type = static_cast<std::int32_t>(weapon->GetWeaponType());
-                observation.form = weapon->GetFormID();
+                observation.weapon_type = weapon ? static_cast<std::int32_t>(weapon->GetWeaponType())
+                                                 : World_Equip_No_Weapon;
+                observation.form = held->GetFormID();
                 return observation;
             }
-            if (held->As<RE::TESObjectARMO>())
+            if (form_type == RE::FormType::Armor)
             {
                 observation.kind = WorldEquipItemKind::kShield;
                 observation.form = held->GetFormID();
                 return observation;
             }
-            if (held->As<RE::TESObjectLIGH>())
+            if (form_type == RE::FormType::Light)
             {
                 observation.kind = WorldEquipItemKind::kTorch;
                 observation.form = held->GetFormID();
@@ -400,6 +409,10 @@ namespace animation::behavior_graph
             }
             observation.kind = WorldEquipItemKind::kOther;
             observation.form = held->GetFormID();
+            // Carry the raw form type so an unclassified object names itself in the log instead
+            // of appearing as a bare `other`. A future mismatch is then one number away from the
+            // FormType enum rather than a separate investigation.
+            observation.form_type = static_cast<std::int32_t>(form_type);
             return observation;
         }
 
@@ -852,13 +865,13 @@ namespace animation::behavior_graph
             window.last_right_form = right.form;
             window.last_left_form = left.form;
             ++window.hand_rows;
-            char row[288]{};
+            char row[320]{};
             std::snprintf(row, sizeof(row),
-                "channel=hands t=%lld ms right-kind=%s right-type=%d right-form=%08x "
-                "left-kind=%s left-type=%d left-form=%08x first=%d",
+                "channel=hands t=%lld ms right-kind=%s right-type=%d right-form=%08x right-ftype=%d "
+                "left-kind=%s left-type=%d left-form=%08x left-ftype=%d first=%d",
                 static_cast<long long>(window.elapsed_ms),
-                world_equip_item_kind_name(right.kind), right.weapon_type, right.form,
-                world_equip_item_kind_name(left.kind), left.weapon_type, left.form, first ? 1 : 0);
+                world_equip_item_kind_name(right.kind), right.weapon_type, right.form, right.form_type,
+                world_equip_item_kind_name(left.kind), left.weapon_type, left.form, left.form_type, first ? 1 : 0);
             log_row(row);
         }
 
