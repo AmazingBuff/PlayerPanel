@@ -1194,16 +1194,32 @@ namespace animation::behavior_graph
             s.pre_panel_known = false;
         }
 
-        const bool changed = type != s.baseline_type || weapon != s.baseline_weapon;
-        const WorldEquipArm arm = classify_world_equip_arm(panel_open, s.baseline_known, changed,
-            s.baseline_type, type);
+        const bool right_changed = type != s.baseline_type || weapon != s.baseline_weapon;
+        const bool left_changed = world_equip_kind_changed(s.baseline_left.kind, left.kind,
+            s.baseline_left.form, left.form);
+        const WorldEquipArm arm = classify_world_equip_arm_hands(panel_open, s.baseline_known,
+            right_changed, s.baseline_type, type, left_changed, s.baseline_left.kind, left.kind);
         switch (arm)
         {
         case WorldEquipArm::kArmed:
+        {
             ++s.armed;
-            open_window(s.baseline_type, type, s.baseline_weapon, weapon, WorldEquipHand::kRight,
-                s.baseline_left.kind, left.kind);
+            // A left-only change reports the left hand, so the window header names the side that
+            // actually moved. Before this the world arm only ever watched the right hand, which is
+            // why a torch or shield placed in the left hand produced no window at all.
+            const bool report_left = left_changed && !right_changed;
+            if (report_left)
+            {
+                open_window(s.baseline_left.weapon_type, left.weapon_type, s.baseline_left.form, left.form,
+                    WorldEquipHand::kLeft, s.baseline_left.kind, left.kind);
+            }
+            else
+            {
+                open_window(s.baseline_type, type, s.baseline_weapon, weapon, WorldEquipHand::kRight,
+                    s.baseline_left.kind, left.kind);
+            }
             break;
+        }
         case WorldEquipArm::kPanelOpen:
             ++s.panel_skipped;
             break;
@@ -1215,6 +1231,7 @@ namespace animation::behavior_graph
         // last one seen rather than against a value that may be several frames stale.
         s.baseline_type = type;
         s.baseline_weapon = weapon;
+        s.baseline_left = left;
 
         if (!s.window.active)
             return;

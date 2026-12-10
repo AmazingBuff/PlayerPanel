@@ -39,6 +39,7 @@ using test_plugin::animation::behavior_graph::world_equip_item_kind_name;
 using test_plugin::animation::behavior_graph::world_equip_kind_has_equip_event;
 using test_plugin::animation::behavior_graph::world_equip_kind_changed;
 using test_plugin::animation::behavior_graph::world_equip_event_in_graph;
+using test_plugin::animation::behavior_graph::classify_world_equip_arm_hands;
 
 namespace
 {
@@ -235,6 +236,39 @@ namespace
         assert(!world_equip_event_in_graph(null_graph, 0));
     }
 
+    // 2026-12-11: the world arm watched the right hand only, so a torch or shield placed in the
+    // left hand produced no window at all. These cases pin that a left-only change now arms, and
+    // that an empty-to-empty frame still does not.
+    void a_left_hand_change_arms_the_window()
+    {
+        // Torch placed in an otherwise empty left hand, right hand untouched.
+        assert(classify_world_equip_arm_hands(false, true, false, World_Equip_No_Weapon,
+            World_Equip_No_Weapon, true, WorldEquipItemKind::kEmpty,
+            WorldEquipItemKind::kTorch) == WorldEquipArm::kArmed);
+        // Shield removed, leaving nothing on either side.
+        assert(classify_world_equip_arm_hands(false, true, false, World_Equip_No_Weapon,
+            World_Equip_No_Weapon, true, WorldEquipItemKind::kShield,
+            WorldEquipItemKind::kEmpty) == WorldEquipArm::kArmed);
+        // Neither hand moved: no window.
+        assert(classify_world_equip_arm_hands(false, true, false, World_Equip_No_Weapon,
+            World_Equip_No_Weapon, false, WorldEquipItemKind::kTorch,
+            WorldEquipItemKind::kTorch) == WorldEquipArm::kNotArmed);
+        // A left change to "other" has no authored event to observe.
+        assert(classify_world_equip_arm_hands(false, true, false, World_Equip_No_Weapon,
+            World_Equip_No_Weapon, true, WorldEquipItemKind::kEmpty,
+            WorldEquipItemKind::kOther) == WorldEquipArm::kNotArmed);
+        // The panel still owns the frame when it is open.
+        assert(classify_world_equip_arm_hands(true, true, false, World_Equip_No_Weapon,
+            World_Equip_No_Weapon, true, WorldEquipItemKind::kEmpty,
+            WorldEquipItemKind::kShield) == WorldEquipArm::kPanelOpen);
+        // The right hand alone still arms, as before.
+        assert(classify_world_equip_arm_hands(false, true, true, World_Equip_No_Weapon, 1,
+            false, WorldEquipItemKind::kEmpty, WorldEquipItemKind::kEmpty) == WorldEquipArm::kArmed);
+        // An unknown baseline cannot define a change.
+        assert(classify_world_equip_arm_hands(false, false, true, World_Equip_No_Weapon, 1,
+            true, WorldEquipItemKind::kEmpty, WorldEquipItemKind::kTorch) == WorldEquipArm::kNotArmed);
+    }
+
     // The dispatch is stamped when it happens, not when the window closes. v206/v207 buffered
     // every row and printed them at t=6000, so a window holding several operations could only be
     // read by seq. A negative stamp means the ring was never given a window clock.
@@ -276,6 +310,7 @@ int main()
     hand_and_kind_names_are_stable_for_log_parsing();
     an_event_needs_the_exact_world_graph();
     an_event_carries_its_own_dispatch_time();
-    std::puts("world_equip_probe_policy_test: 19 cases passed");
+    a_left_hand_change_arms_the_window();
+    std::puts("world_equip_probe_policy_test: 20 cases passed");
     return 0;
 }

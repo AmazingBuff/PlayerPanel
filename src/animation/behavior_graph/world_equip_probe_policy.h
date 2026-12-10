@@ -67,6 +67,12 @@ namespace animation::behavior_graph
     // The panel is paused UI: an equip performed there belongs to the projection, not to normal
     // play. An unknown previous state (first observation after a load) cannot define a change,
     // so that frame is always consumed as the baseline.
+    //
+    // 2026-12-11: the world arm used to look at the right hand only, so a torch or shield placed
+    // in the left hand never opened a window at all - the v209/v210 runs recorded a `panel-close`
+    // snapshot instead, which is why the left hand read as the spell the save had carried. A
+    // change on either hand now arms, as long as one side holds something the graph has an equip
+    // event for.
     [[nodiscard]] inline WorldEquipArm classify_world_equip_arm(bool a_panel_open,
         bool a_previous_known, bool a_hand_changed, std::int32_t a_previous_type,
         std::int32_t a_current_type) noexcept
@@ -236,6 +242,27 @@ namespace animation::behavior_graph
         case WorldEquipItemKind::kOther: return false;
         }
         return false;
+    }
+
+    // The either-hand form of the arm decision. The right-hand predicate above stays the
+    // right-hand answer it has always been; this one adds the left hand's kinds, because a shield
+    // or a torch carries no WEAPON_TYPE and the weapon-only test rejected it. The v209/v210 runs
+    // placed a torch and a shield in the left hand and got no window at all - only a panel-close
+    // snapshot taken before the change, which is why the left hand read as the spell the save had
+    // carried.
+    [[nodiscard]] inline WorldEquipArm classify_world_equip_arm_hands(bool a_panel_open,
+        bool a_previous_known, bool a_right_changed, std::int32_t a_previous_type,
+        std::int32_t a_current_type, bool a_left_changed, WorldEquipItemKind a_previous_left,
+        WorldEquipItemKind a_current_left) noexcept
+    {
+        if (!a_previous_known)
+            return WorldEquipArm::kNotArmed;
+        const bool right_arms = a_right_changed && world_equip_involves_weapon(a_previous_type, a_current_type);
+        const bool left_arms = a_left_changed &&
+            (world_equip_kind_has_equip_event(a_previous_left) || world_equip_kind_has_equip_event(a_current_left));
+        if (!right_arms && !left_arms)
+            return WorldEquipArm::kNotArmed;
+        return a_panel_open ? WorldEquipArm::kPanelOpen : WorldEquipArm::kArmed;
     }
 
     [[nodiscard]] inline bool world_equip_kind_changed(WorldEquipItemKind a_previous,
