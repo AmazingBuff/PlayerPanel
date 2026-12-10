@@ -21,6 +21,15 @@
 
 ### Changed
 
+- Measure the left-hand equip events on the world side (2026-12-11). The world probe now observes both hands every frame, classifies weapon/shield/torch/spell/empty, hooks `hkbBehaviorGraph` vtable slot 6 (RELOCATION 58377) to record every dispatched event with the graph it landed in, stamps each dispatch when it happens, and refuses an open that would overlap a running window. The measured routes:
+
+  | context | equip torch | equip shield | remove |
+  | --- | --- | --- | --- |
+  | sheathed (`currentDefaultState=0`, `bIsInMT=1`) | `torchEquip`(203) | **no event** | **no event** |
+  | drawn (`=1`, `bIsInMT=0`) | `WeapOutLeftReplaceForceEquip`(416) | `WeapOutLeftReplaceForceEquip`(416) | `WeapSoloEquip`(20) |
+
+  `ShdEquip`(21) never appeared. Because `equipment_route`'s `outer_state` is the projection graph's target state and the private graph always starts at `currentDefaultState=0`, the projection's context is always sheathed, so the drawn-state `416`/`20` routes do not transfer. The shield-equip and unequip branches should therefore return `nullopt` and take the current-equipment idle, keeping `torchEquip` as the one usable route. **The route code is not changed yet.** [Left-hand conclusion](docs/diagnostics/left-hand-projection-20261211/README.md) · [v213 evidence](docs/diagnostics/v213-probe-left-arm-20261211/results.md)
+
 - Split the `substep-summary` verdict by exit target (2026-12-10). The old single `path=same-instance-wrote` covered both a run that completed and one that reverted, because both commit on the clone the machine already had. `is_completion_successor` now applies the authored Default_State transition table — `10 → 1` for weapon equip, `11 → 2` or `1` for magic equip, `12` and `13 → 0` for unequip — and the log reports `path=same-instance-completed` or `path=same-instance-reverted` plus a new `exited-state=` and `completed=` pair. The same state id therefore reads correctly per domain: `0` completes an unequip and reverts an equip. Engine-free coverage in [panel_clip_projection_ab_policy_test.cpp](tests/panel_clip_projection_ab_policy_test.cpp) (34 cases, up from 30). Evidence for the transition table: [v5 HKX dump](docs/diagnostics/g5-transition-probe-v5-20261119/hkx/0_master_default_state_subtree.txt).
 
 ### Removed
