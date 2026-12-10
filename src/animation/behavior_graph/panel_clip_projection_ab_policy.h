@@ -263,6 +263,27 @@ namespace animation::behavior_graph::panel_clip_projection
         return sample;
     }
 
+    // Leaving the transition state is not by itself a failure: the same exit is how a run
+    // completes. The Default_State transition table in the v5 HKX dump gives the only
+    // legitimate successor per outer state, so "left 10" must be read against its target:
+    //   10 Weap_Equip_State    -> 1  Weap_Readied_State (WeapEquip_Out / WeapEquip_OutMoving)
+    //   11 Magic_Equip_State   -> 2  Magic_Readied_State, or 1 on the left-hand MLh branch
+    //   12 Weap_Unequip_State  -> 0  MT_Behavior_State  (Unequip_Out / Unequip_OutMoving)
+    //   13 Magic_Unequip_State -> 0  MT_Behavior_State  (Magic_Unequip_Out)
+    // The same state id therefore means opposite things per domain: 0 completes an unequip and
+    // reverts an equip. Judging by the exit alone cannot tell them apart.
+    [[nodiscard]] inline bool is_completion_successor(std::int32_t a_outer_state, std::int32_t a_target) noexcept
+    {
+        switch (a_outer_state)
+        {
+        case Weap_Equip_State_Id: return a_target == 1;
+        case Magic_Equip_State_Id: return a_target == 2 || a_target == 1;
+        case Weap_Unequip_State_Id:
+        case Magic_Unequip_State_Id: return a_target == MT_Behavior_State_Id;
+        default: return false;
+        }
+    }
+
     enum class RollbackPath : std::uint8_t
     {
         e_unknown,
@@ -270,7 +291,12 @@ namespace animation::behavior_graph::panel_clip_projection
         e_held,
         e_absent,
         e_instance_replaced,
-        e_same_instance_wrote
+        // v205: the single `same-instance-wrote` value hid the difference between a run that
+        // completed and one that reverted, because both commit on the clone we already had.
+        // The mechanism (same clone vs rebuilt) and the outcome (completed vs reverted) are
+        // separate questions, so the outcome gets its own value here.
+        e_same_instance_completed,
+        e_same_instance_reverted
     };
 
     [[nodiscard]] inline char const* rollback_path_name(RollbackPath a_path) noexcept
@@ -281,31 +307,36 @@ namespace animation::behavior_graph::panel_clip_projection
         case RollbackPath::e_held: return "held";
         case RollbackPath::e_absent: return "instance-absent";
         case RollbackPath::e_instance_replaced: return "instance-replaced";
-        case RollbackPath::e_same_instance_wrote: return "same-instance-wrote";
+        case RollbackPath::e_same_instance_completed: return "same-instance-completed";
+        case RollbackPath::e_same_instance_reverted: return "same-instance-reverted";
         case RollbackPath::e_unknown: return "unknown";
         }
         return "unknown";
     }
 
-    // Index of the last sample still in the equip state, the first sample after it, and whether
-    // the queue header moved anywhere in between. Indices let the log name the boundary instead
-    // of forcing a diff across six rows.
+    // Index of the last sample still in the transition state, the first sample after it, where
+    // it went, and whether the queue header moved anywhere in between. Indices let the log name
+    // the boundary instead of forcing a diff across six rows.
     struct RollbackVerdict
     {
         RollbackPath path{ RollbackPath::e_unknown };
         std::size_t entered_index{ 0 };
         std::size_t exited_index{ 0 };
         bool queue_changed{ false };
+        // -1 when the trace never left the outer state, so a held run cannot be mistaken for a
+        // completed one whose target happened to be the last sample.
+        std::int32_t exited_state{ -1 };
+        bool completed{ false };
     };
 
     [[nodiscard]] inline RollbackVerdict classify_substep_rollback(
-        std::span<MachineIdentitySample const> a_samples, std::int32_t a_equip_state = Weap_Equip_State_Id) noexcept
+        std::span<MachineIdentitySample const> a_samples, std::int32_t a_outer_state = Weap_Equip_State_Id) noexcept
     {
         RollbackVerdict verdict{};
         if (a_samples.empty()) return verdict;
         std::size_t entered = a_samples.size();
         for (std::size_t i = 0; i < a_samples.size(); ++i)
-            if (a_samples[i].found && a_samples[i].state_id == a_equip_state)
+            if (a_samples[i].found && a_samples[i].state_id == a_outer_state)
             {
                 entered = i;
                 break;
@@ -326,15 +357,22 @@ namespace animation::behavior_graph::panel_clip_projection
 
         for (std::size_t i = entered + 1; i < a_samples.size(); ++i)
         {
-            if (a_samples[i].found && a_samples[i].state_id == a_equip_state) continue;
+            if (a_samples[i].found && a_samples[i].state_id == a_outer_state) continue;
             verdict.exited_index = i;
             verdict.queue_changed = any_queue_change(entered, i);
             // A missing instance is its own outcome: the machine left the active set entirely,
             // which a state word alone cannot distinguish from a write.
             if (!a_samples[i].found) verdict.path = RollbackPath::e_absent;
             else
-                verdict.path = a_samples[i].instance == a_samples[entered].instance
-                    ? RollbackPath::e_same_instance_wrote : RollbackPath::e_instance_replaced;
+            {
+                verdict.exited_state = a_samples[i].state_id;
+                verdict.completed = is_completion_successor(a_outer_state, a_samples[i].state_id);
+                if (a_samples[i].instance != a_samples[entered].instance)
+                    verdict.path = RollbackPath::e_instance_replaced;
+                else
+                    verdict.path = verdict.completed
+                        ? RollbackPath::e_same_instance_completed : RollbackPath::e_same_instance_reverted;
+            }
             return verdict;
         }
         verdict.queue_changed = any_queue_change(entered, a_samples.size() - 1);

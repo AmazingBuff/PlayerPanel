@@ -44,6 +44,10 @@ using test_plugin::animation::behavior_graph::panel_clip_projection::read_state_
 using test_plugin::animation::behavior_graph::panel_clip_projection::reachable_equip_source_states;
 using test_plugin::animation::behavior_graph::panel_clip_projection::RollbackPath;
 using test_plugin::animation::behavior_graph::panel_clip_projection::rollback_path_name;
+using test_plugin::animation::behavior_graph::panel_clip_projection::is_completion_successor;
+using test_plugin::animation::behavior_graph::panel_clip_projection::Magic_Equip_State_Id;
+using test_plugin::animation::behavior_graph::panel_clip_projection::Magic_Unequip_State_Id;
+using test_plugin::animation::behavior_graph::panel_clip_projection::Weap_Unequip_State_Id;
 using test_plugin::animation::behavior_graph::panel_clip_projection::selector_selected_expected_branch;
 using test_plugin::animation::behavior_graph::panel_clip_projection::snapshot_holds_event;
 using test_plugin::animation::behavior_graph::panel_clip_projection::state_machine_can_reach_equip;
@@ -202,15 +206,52 @@ namespace
             static_cast<std::uint16_t>(state), true, 111, 0, false, 0, false);
     }
 
-    void same_instance_holding_zero_is_a_commit()
+    void equip_left_for_mt_state_is_a_revert()
     {
         // after-dispatch 10, then the first drive step commits 0 on the same machine.
+        // 10's only exits go to 1, so landing on 0 is the 63602 revert.
         std::array const samples{ identity(0x1000, Weap_Equip_State_Id), identity(0x1000, 0) };
         auto verdict = classify_substep_rollback(samples);
-        assert(verdict.path == RollbackPath::e_same_instance_wrote);
+        assert(verdict.path == RollbackPath::e_same_instance_reverted);
+        assert(!verdict.completed);
+        assert(verdict.exited_state == 0);
         assert(verdict.entered_index == 0);
         assert(verdict.exited_index == 1);
         assert(!verdict.queue_changed);
+    }
+
+    void equip_left_for_readied_is_a_completion()
+    {
+        // The sword round: request=3 completes 10 -> 1 Weap_Readied_State. Same clone, so the
+        // mechanism is identical to the revert above; only the target differs.
+        std::array const samples{ identity(0x1000, Weap_Equip_State_Id), identity(0x1000, 1) };
+        auto verdict = classify_substep_rollback(samples);
+        assert(verdict.path == RollbackPath::e_same_instance_completed);
+        assert(verdict.completed);
+        assert(verdict.exited_state == 1);
+    }
+
+    void unequip_left_for_mt_state_is_a_completion()
+    {
+        // 12 Weap_Unequip_State completes at 0 MT_Behavior_State (Unequip_Out). The same target
+        // that reverts an equip completes an unequip, so the verdict must be per-domain.
+        std::array const samples{ identity(0x1000, Weap_Unequip_State_Id), identity(0x1000, 0) };
+        auto verdict = classify_substep_rollback(samples, Weap_Unequip_State_Id);
+        assert(verdict.path == RollbackPath::e_same_instance_completed);
+        assert(verdict.completed);
+        assert(verdict.exited_state == 0);
+    }
+
+    void magic_domains_use_their_own_successor_states()
+    {
+        // 11 -> 2 Magic_Readied_State, or 1 when the left-hand MLh branch finishes.
+        std::array const magic{ identity(0x1000, Magic_Equip_State_Id), identity(0x1000, 2) };
+        assert(classify_substep_rollback(magic, Magic_Equip_State_Id).completed);
+        std::array const magic_left{ identity(0x1000, Magic_Equip_State_Id), identity(0x1000, 1) };
+        assert(classify_substep_rollback(magic_left, Magic_Equip_State_Id).completed);
+        // 13 Magic_Unequip_State completes at 0.
+        std::array const magic_out{ identity(0x1000, Magic_Unequip_State_Id), identity(0x1000, 0) };
+        assert(classify_substep_rollback(magic_out, Magic_Unequip_State_Id).completed);
     }
 
     void different_instance_holding_zero_is_a_replacement()
@@ -221,6 +262,8 @@ namespace
         assert(verdict.path == RollbackPath::e_instance_replaced);
         assert(verdict.entered_index == 0);
         assert(verdict.exited_index == 1);
+        // A replacement is its own mechanism, so it does not also claim a completion verdict.
+        assert(!verdict.completed);
     }
 
     void queue_change_is_reported_separately_from_the_path()
@@ -234,7 +277,7 @@ namespace
         assert(after.queue_changed);
         std::array const samples{ before, after };
         auto verdict = classify_substep_rollback(samples);
-        assert(verdict.path == RollbackPath::e_same_instance_wrote);
+        assert(verdict.path == RollbackPath::e_same_instance_reverted);
         assert(verdict.queue_changed);
     }
 
@@ -247,6 +290,9 @@ namespace
         auto verdict = classify_substep_rollback(held);
         assert(verdict.path == RollbackPath::e_held);
         assert(verdict.entered_index == 0);
+        // A held run never left, so it must not report a target or a completion.
+        assert(verdict.exited_state == -1);
+        assert(!verdict.completed);
     }
 
     void absent_instance_is_its_own_path()
@@ -356,11 +402,27 @@ namespace
 
     void path_names_are_stable_for_log_parsing()
     {
-        assert(std::string_view{ rollback_path_name(RollbackPath::e_same_instance_wrote) } == "same-instance-wrote");
+        // v205 split the old `same-instance-wrote` into the two outcomes it was hiding.
+        assert(std::string_view{ rollback_path_name(RollbackPath::e_same_instance_completed) } == "same-instance-completed");
+        assert(std::string_view{ rollback_path_name(RollbackPath::e_same_instance_reverted) } == "same-instance-reverted");
         assert(std::string_view{ rollback_path_name(RollbackPath::e_instance_replaced) } == "instance-replaced");
         assert(std::string_view{ rollback_path_name(RollbackPath::e_absent) } == "instance-absent");
         assert(std::string_view{ rollback_path_name(RollbackPath::e_never_entered) } == "never-entered");
         assert(std::string_view{ rollback_path_name(RollbackPath::e_held) } == "held");
+    }
+
+    void completion_successors_match_the_authored_transition_table()
+    {
+        // The v5 HKX dump gives exactly these exits; anything else is a revert.
+        assert(is_completion_successor(Weap_Equip_State_Id, 1));
+        assert(!is_completion_successor(Weap_Equip_State_Id, 0));
+        assert(is_completion_successor(Magic_Equip_State_Id, 2));
+        assert(is_completion_successor(Magic_Equip_State_Id, 1));
+        assert(!is_completion_successor(Magic_Equip_State_Id, 0));
+        assert(is_completion_successor(Weap_Unequip_State_Id, 0));
+        assert(is_completion_successor(Magic_Unequip_State_Id, 0));
+        // A state outside the four domains has no authored successor.
+        assert(!is_completion_successor(MT_Behavior_State_Id, 0));
     }
 
     // ---- v202: the 63602 call shape ----
@@ -429,7 +491,10 @@ int main()
     outcome_distinguishes_completion_from_a_reset();
     selector_effective_index_tracks_a_change();
     absent_selector_reports_nothing();
-    same_instance_holding_zero_is_a_commit();
+    equip_left_for_mt_state_is_a_revert();
+    equip_left_for_readied_is_a_completion();
+    unequip_left_for_mt_state_is_a_completion();
+    magic_domains_use_their_own_successor_states();
     different_instance_holding_zero_is_a_replacement();
     queue_change_is_reported_separately_from_the_path();
     never_entered_and_held_are_distinct();
@@ -437,6 +502,7 @@ int main()
     empty_trace_reports_unknown();
     trace_formats_keep_state_and_identity_aligned();
     path_names_are_stable_for_log_parsing();
+    completion_successors_match_the_authored_transition_table();
     queue_snapshot_reads_a_plausible_ring();
     queue_snapshot_flags_an_implausible_header();
     empty_queue_is_readable_but_holds_nothing();
@@ -447,6 +513,6 @@ int main()
     looping_gate_accepts_the_authored_equip_modes();
     single_play_gate_keeps_the_old_behaviour();
     mode_gate_parses_and_names_stay_stable();
-    std::printf("panel clip projection A/B policy: 30 cases passed\n");
+    std::printf("panel clip projection A/B policy: 34 cases passed\n");
     return 0;
 }

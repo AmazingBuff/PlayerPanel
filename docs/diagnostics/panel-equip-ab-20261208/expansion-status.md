@@ -101,37 +101,59 @@ mode 是**每个 `hkbClipGenerator` 节点各自声明**的。clip 收集必须*
 
 `msg[6]/msg[0]`（LOOPING）与 `msg[6]/msg[4]`（SINGLE_PLAY）是不同对象、不同槽。生效索引一次只指向一个，`ambiguous-base` 风险不成立。
 
-## 三、尚未解决的
+## 三、已实现、待上机验收（2026-12-10）
+
+> 本节已改写。此前这里列的是「尚未解决、按风险排序去实现」；四个 2026-12-10 提交（`0bd65ed` / `f89ddad` / `f5a56bd` / `a072840`）把下列域**全部实现**了，所以现在的缺口从「写代码」变成「上机验收」。逐域用例表见文首两节。
+
+| 域 | 实现 | 上机状态 |
+| --- | --- | --- |
+| 右手单手（type 1–4） | v204 已闭环 | **已验收**：五轮全 `preferred-base`，零 fallback |
+| 弓（7）/法杖（8）/弩（9） | `equipment_route` 走 `WeapEquip`，`graph_hands` 把弩归为占双手 | 待上机 |
+| 双手（5/6） | `occupies_both_hands` 让双手武器只占一个图槽；同 FormID 双持仍保留两槽 | 待上机 |
+| 左手段 | `WeapOutLeftReplaceForceEquip` / `ShdEquip` / `torchEquip` | 待上机 |
+| 法术 | `Magic_Equip` / `MagicForceEquip{Right,Left}` | 待上机 |
+| 卸装 | `Unequip` 经 `WeapEquip` / `Magic_Equip` 预置到 `12` / `13` | 待上机 |
+| 单件卸装 / 混持只卸左手 | 无可靠事件，记 `unequip-route-unavailable` 并进待机 | 待上机（预期路径，非缺陷） |
+| `PanelAnimationMode=mt_idle` | 新待机模式 + 收鞘挂点 + 换武器保留 | 待上机 |
+
+仍未闭合的**离线事实**（不影响已实现路径，只在需要新证据时才要）：
 
 | 项 | 状态 | 需要的动作 |
 | --- | --- | --- |
-| 弓（7）/法杖（8）/弩（9）落在哪个槽 | 未知 | 展开 `msg[1]` `Weap_EquipBehavior` 子图，或确认 `msg[6]`/`msg[7]` 的归属 |
-| `DG_2HM_Equip/State1` 的 `ManualSelectorGenerator247`（n=5） | 只展开 `msg[0]` | 继续 dump |
-| 左手段 `1HMForceEquipDefaultState` 的 9 状态表细节 | 部分展开 | Dagger/Axe/Mace/Shield 四个状态是共享 clip 对象，需 `obj` 回溯 |
+| 弓/法杖/弩具体落在 `Weap_Equip_MSG` 哪个槽 | 未知 | 展开 `msg[1]` `Weap_EquipBehavior` 子图，或确认 `msg[6]`/`msg[7]` 归属；仅用于核对日志，选择器已能自动选槽 |
+| `DG_2HM_Equip/State1` 的 `ManualSelectorGenerator247`（n=5） | 只展开 `msg[0]` | 需要更细的 2HM 分支证据时再 dump |
+| 左手段 `1HMForceEquipDefaultState` 的 9 状态表细节 | 部分展开 | Dagger/Axe/Mace/Shield 是共享 clip 对象，需 `obj` 回溯 |
 | 卸装 `temp00`（n=9）的 9 个子项 | dedupe 折叠 | 需对象地址或定向 dump |
-| 左手段与卸装是否值得扩 | **未评估** | 两者都要改入场条件（`previous_hands[0]` 与 `!unequip`），成本高 |
 
-## 四、已发现但未修的缺陷
+## 四、已修：`substep-summary` 的判据（2026-12-10，v205）
 
-`substep-summary` 的 `path` 把「离开 state 10」一律记为 `same-instance-wrote`，无法区分：
+旧判据把「离开转换态」一律记为 `path=same-instance-wrote`，因此**无法区分完成与回退**——两者都在同一个 `nodeClone` 上提交，只是目标不同：
 
 | 离开到 | 含义 | 出现场合 |
 | --- | --- | --- |
 | `1` `Weap_Readied_State` | **正常完成** | 剑（`request=3`，`captured=6`） |
 | `0` `MT_Behavior_State` | **回退** | v200/v201/v202 的所有失败轮 |
 
-前几轮都是离开到 0，所以没暴露。下次改版应把判据按目标状态拆开，命名也要改（`same-instance-wrote` 对"完成"是误称）。
+v205 起按目标状态判：`is_completion_successor` 采用 v5 HKX dump 的 Default_State 转移表（`10 → 1`、`11 → 2` 或 `1`、`12`/`13 → 0`），日志改为 `path=same-instance-completed` / `path=same-instance-reverted`，并新增 `exited-state=` 与 `completed=`。同一个状态号在不同域含义相反——`0` 完成卸装、回退装备——所以判据必须按域取，不能只看离开。
 
-## 五、下一步建议
+这对本轮验收直接有用：卸装域正常完成就是 `12 → 0`，若沿用旧判据会被误记成「回退」。
 
-| 顺序 | 任务 | 工作量 | 风险 |
-| --- | --- | --- | --- |
-| 1 | 弓/法杖/弩（type 7/8/9） | 改两处边界值 | 低——仍走 selector 槽 |
-| 2 | 双手（5/6） | 读 `DG_2HM_Equip` 2 状态机 | 中 |
-| 3 | 左手段 | 改入场条件 + 换采样模型 | 高 |
-| 4 | 卸装 | 改入场条件 + 三层嵌套定位 | 高 |
+## 五、下一步
 
-**先做 1**：唯一还能保持零结构改动的扩域。前置是先确认弓/弩的槽位归属（见 §三第一行）。
+实现阶段结束，接下来是**上机验收**，不是继续写代码。
+
+| 顺序 | 任务 | 判据 |
+| --- | --- | --- |
+| 1 | 右手单手回归（剑/匕首/斧/钉锤） | 保持 v204 的 `preferred-base` + `status=replacement`；`substep-summary` 出现 `path=same-instance-completed exited-state=1` |
+| 2 | 双手（5/6）、弓、弩、双手法杖 | 图词与 `graph_hands` 归一化一致；弩图输入为 `12` |
+| 3 | 左手段、法术、盾、火把 | 走对应事件；右手武器保持原挂点 |
+| 4 | 卸装 | `phase=unequip outcome=preferred-base`、`query-hands=previous`、`accepted action=3`；`path=same-instance-completed exited-state=0` |
+| 5 | 单件卸装 / 混持只卸左手 | 记 `unequip-route-unavailable` 并进当前装备待机（**预期行为**，不是失败） |
+| 6 | `PanelAnimationMode=mt_idle` | accepted idle 的 original base 是 `MT_Idle.hkx`；换武器出现 `outcome=model-refresh`；`SCOPY SHEATH` 报挂点 |
+
+每轮保留 `phase=dispatch`、`phase=sm-summary`、`phase=equip`/`phase=unequip`、`ANIMATION PANEL … accepted`、`phase=source-control` 五类行；源图应为 `stable`。
+
+上机前必须先把构建标签从 `v204-mode-gate-20261209` 改掉（本轮用 `v205-both-hands-20261210`），否则新代码的日志会与 v204 混在一起。部署位的 INI 目前没有 `PanelAnimationMode` 键，等价于 `equipment`；要测 mt_idle 需手动加键。
 
 ## 六、工具与复现
 

@@ -120,7 +120,7 @@
 | `phase=sm` | 九状态机 `currentStateID(+0x80)`、`+0x102` 拆出的索引与 entered、`syncVariableIndex(+0x7C)` 及解析槽值 |
 | `phase=selector` | `Weap_Equip_MSG` / `MacEquipMSG` 的 `+0x58` 请求索引与 `+0x59` 生效索引 |
 | `phase=substep` | 首步四个边界（`before-pipeline` / `after-pipeline` / `after-engine-update` / `after-sample`）：实例指针、状态、活动节点数、队列头哈希与环内事件 ID |
-| `phase=substep-summary` | `path=`（`held` / `same-instance-wrote` / `instance-replaced` / `instance-absent` / `never-entered`）、`states` 与 `instances` 逐项对齐的轨迹 |
+| `phase=substep-summary` | `path=`（`held` / `same-instance-completed` / `same-instance-reverted` / `instance-replaced` / `instance-absent` / `never-entered`）、`exited-state=`、`completed=`、`states` 与 `instances` 逐项对齐的轨迹。v205 起按目标状态判完成/回退；v200–v204 的旧日志只有 `same-instance-wrote` |
 | `phase=sm-summary` | `trail=`、`outcome=`、`captured=`、`mode-gate=`、`prefilter-modes=` |
 
 ## 六、证据索引

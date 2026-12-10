@@ -1891,21 +1891,22 @@ namespace animation::behavior_graph::panel_clip_projection
             sample_selector("MacEquipMSG", 1, step == 1 ? "after-update-1" : "after-update");
             if (trace_substeps)
             {
-                // The first step's verdict: which boundary the equip state left at, whether the
-                // machine instance survived, and whether the queue header moved in the same span.
-                // `same-instance-wrote` and `instance-replaced` need different fixes, so this one
-                // line is the round's answer rather than something to diff out of five rows.
+                // The first step's verdict: which boundary the transition state left at, where it
+                // went, whether the machine instance survived, and whether the queue header moved
+                // in the same span. v205: the exit target decides completion, because the same
+                // state id completes an unequip (-> 0) and reverts an equip (-> 0). The path name
+                // now carries that verdict instead of calling every same-clone exit a write.
                 const std::span samples{ substep_samples.data(), std::min(substep_count, substep_samples.size()) };
                 const RollbackVerdict verdict = classify_substep_rollback(samples, equipment->outer_state);
                 // Two 48-byte traces cover eight boundaries with room for three-digit ids.
                 std::array<char, 48> states{};
                 std::array<char, 48> instances{};
                 logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=substep-summary "
-                    "samples={} recorded={} entered-index={} exited-index={} path={} queue-changed={} "
-                    "pipeline-shell={} states='{}' instances='{}'",
+                    "samples={} recorded={} entered-index={} exited-index={} path={} exited-state={} "
+                    "completed={} queue-changed={} pipeline-shell={} states='{}' instances='{}'",
                     actor_id, request, substep_count, samples.size(), verdict.entered_index + 1, verdict.exited_index + 1,
-                    rollback_path_name(verdict.path), verdict.queue_changed ? 1 : 0,
-                    pipeline_shell_mode_name(a_pipeline_shell),
+                    rollback_path_name(verdict.path), verdict.exited_state, verdict.completed ? 1 : 0,
+                    verdict.queue_changed ? 1 : 0, pipeline_shell_mode_name(a_pipeline_shell),
                     format_state_trace(samples, states).data(), format_instance_trace(samples, instances).data());
             }
         }
