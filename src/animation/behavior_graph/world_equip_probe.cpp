@@ -160,6 +160,18 @@ namespace animation::behavior_graph
             std::size_t event_dropped{ 0 };
             std::uint32_t event_rows{ 0 };
             bool events_unavailable_logged{ false };
+            // The v206 run showed the open-time kind snapshot is not the transition: the panel
+            // closes on the same frame the graph has already finished, so `empty->empty` windows
+            // still carried a full 0->10->1 trail. Sampling both hands every frame inside the
+            // window and printing only the changes removes that ordering assumption.
+            WorldEquipItemKind last_right_kind{ WorldEquipItemKind::kEmpty };
+            WorldEquipItemKind last_left_kind{ WorldEquipItemKind::kEmpty };
+            std::int32_t last_right_type{ World_Equip_No_Weapon };
+            std::int32_t last_left_type{ World_Equip_No_Weapon };
+            RE::FormID last_right_form{ 0 };
+            RE::FormID last_left_form{ 0 };
+            bool hand_known{ false };
+            std::uint32_t hand_rows{ 0 };
         };
 
         struct State
@@ -804,6 +816,41 @@ namespace animation::behavior_graph
             log_row(summary);
         }
 
+        // Both hands, every frame, reporting only what moved. The v206 run opened its windows
+        // from a hand snapshot taken on the close frame, and that snapshot was already stale: the
+        // graph had finished 0->10->1 while the probe still printed `empty->empty`. A reader
+        // cannot attribute an event to a hand from that, so the window samples the pair itself.
+        void sample_hands(RE::Actor& a_actor)
+        {
+            State& s = state();
+            Window& window = s.window;
+            const HandObservation right = observe_hand(a_actor, WorldEquipHand::kRight);
+            const HandObservation left = observe_hand(a_actor, WorldEquipHand::kLeft);
+            const bool right_moved = !window.hand_known ||
+                world_equip_kind_changed(window.last_right_kind, right.kind, window.last_right_form, right.form);
+            const bool left_moved = !window.hand_known ||
+                world_equip_kind_changed(window.last_left_kind, left.kind, window.last_left_form, left.form);
+            if (!right_moved && !left_moved)
+                return;
+            const bool first = !window.hand_known;
+            window.hand_known = true;
+            window.last_right_kind = right.kind;
+            window.last_left_kind = left.kind;
+            window.last_right_type = right.weapon_type;
+            window.last_left_type = left.weapon_type;
+            window.last_right_form = right.form;
+            window.last_left_form = left.form;
+            ++window.hand_rows;
+            char row[288]{};
+            std::snprintf(row, sizeof(row),
+                "channel=hands t=%lld ms right-kind=%s right-type=%d right-form=%08x "
+                "left-kind=%s left-type=%d left-form=%08x first=%d",
+                static_cast<long long>(window.elapsed_ms),
+                world_equip_item_kind_name(right.kind), right.weapon_type, right.form,
+                world_equip_item_kind_name(left.kind), left.weapon_type, left.form, first ? 1 : 0);
+            log_row(row);
+        }
+
         void open_window(std::int32_t a_previous_type, std::int32_t a_current_type,
             RE::FormID a_previous_weapon, RE::FormID a_current_weapon,
             WorldEquipHand a_hand = WorldEquipHand::kRight,
@@ -920,11 +967,12 @@ namespace animation::behavior_graph
             RE::NodeList const* const list = a_graph ? a_graph->activeNodes : nullptr;
             const std::int32_t active = list && list->data() ? list->size() : 0;
             logger::info("WORLD EQUIP actor={:08x} status=window-close hand={} previous-type={} current-type={} "
-                "elapsed={}ms frames={} word-rows={} activation-rows={} event-rows={} foreign-activations={} "
-                "pre-window-ring={} draw-started-at={}ms draw-settled-at={}ms active={} rows={}",
+                "elapsed={}ms frames={} word-rows={} activation-rows={} event-rows={} hand-rows={} "
+                "foreign-activations={} pre-window-ring={} draw-started-at={}ms draw-settled-at={}ms active={} rows={}",
                 s.actor, world_equip_hand_name(window.hand), window.previous_type, window.current_type,
                 static_cast<long long>(window.elapsed_ms),
-                window.frames, window.word_rows, window.activation_rows, window.event_rows, window.foreign_activations,
+                window.frames, window.word_rows, window.activation_rows, window.event_rows, window.hand_rows,
+                window.foreign_activations,
                 window.pre_window_ring, static_cast<long long>(window.draw_started_ms),
                 static_cast<long long>(window.draw_settled_ms), active, window.lines);
 
@@ -1058,28 +1106,34 @@ namespace animation::behavior_graph
                     world_equip_kind_has_equip_event(left.kind));
             const bool verified = right_changed || left_changed;
             ++s.close_windows;
-            logger::info("WORLD EQUIP actor={:08x} status=window-open trigger=panel-close outcome={} "
+            // The left-only case reports the left hand, so the header names the side that moved.
+            // Without this the panel-close rows carried no hand at all, and the v206 run had to
+            // infer the side from which change flag fired.
+            const bool report_left = left_changed && !right_changed;
+            const WorldEquipHand changed_hand = report_left ? WorldEquipHand::kLeft : WorldEquipHand::kRight;
+            const WorldEquipItemKind previous_kind = report_left
+                ? s.pre_panel_left.kind
+                : (s.pre_panel_known ? s.pre_panel_left.kind : s.baseline_left.kind);
+            const WorldEquipItemKind current_kind = report_left ? left.kind : left.kind;
+            logger::info("WORLD EQUIP actor={:08x} status=window-open trigger=panel-close hand={} outcome={} "
                 "pre-panel-known={} pre-type={} pre-weapon={:08x} now-type={} now-weapon={:08x} "
-                "pre-left-kind={} now-left-kind={} right-changed={} left-changed={} window={}ms",
-                s.actor, verified ? "verified-change" : "unverified", s.pre_panel_known ? 1 : 0,
+                "pre-left-kind={} now-left-kind={} right-changed={} left-changed={} window={}ms event-capture={}",
+                s.actor, world_equip_hand_name(changed_hand), verified ? "verified-change" : "unverified",
+                s.pre_panel_known ? 1 : 0,
                 s.pre_panel_type, s.pre_panel_weapon, type, weapon,
                 world_equip_item_kind_name(s.pre_panel_left.kind), world_equip_item_kind_name(left.kind),
                 right_changed ? 1 : 0, left_changed ? 1 : 0,
-                static_cast<long long>(World_Equip_Window_Ms));
-            // A left-only change reports the left hand, so the words and the window header name
-            // the side that actually moved.
-            const bool report_left = left_changed && !right_changed;
+                static_cast<long long>(World_Equip_Window_Ms), event_ring().installed ? "on" : "absent");
             if (report_left)
             {
                 open_window(s.pre_panel_left.weapon_type, left.weapon_type, s.pre_panel_left.form, left.form,
-                    WorldEquipHand::kLeft, s.pre_panel_left.kind, left.kind);
+                    WorldEquipHand::kLeft, previous_kind, current_kind);
             }
             else
             {
                 open_window(s.pre_panel_known ? s.pre_panel_type : s.baseline_type, type,
                     s.pre_panel_known ? s.pre_panel_weapon : s.baseline_weapon, weapon,
-                    WorldEquipHand::kRight,
-                    s.pre_panel_known ? s.pre_panel_left.kind : s.baseline_left.kind, left.kind);
+                    WorldEquipHand::kRight, previous_kind, current_kind);
             }
             s.pre_panel_known = false;
         }
@@ -1143,6 +1197,7 @@ namespace animation::behavior_graph
         }
         sample_words(*graph);
         sample_activations();
+        sample_hands(a_actor);
 
         // The draw itself. IsWeaponDrawn() collapses kWantToDraw/kDrawing into "not drawn", so a
         // window that sampled only that flag saw nothing until the clip had already finished - the
