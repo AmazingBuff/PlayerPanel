@@ -8,6 +8,7 @@ namespace animation
 {
 namespace
 {
+    PanelAnimationMode g_panel_animation_mode = PanelAnimationMode::e_equipment;
     UnarmedIdle g_unarmed_idle = Default_Unarmed_Idle;
     bool g_detailed_animation_trace = false;
     bool g_behavior_graph_probe = false;
@@ -69,6 +70,10 @@ void load_settings()
     CSimpleIniA ini;
     ini.SetUnicode();
     (void)ini.LoadFile("Data/SKSE/Plugins/CharacterPanel.ini");
+    char const* const panel_mode = ini.GetValue("Animation", "PanelAnimationMode", "equipment");
+    const std::optional<PanelAnimationMode> parsed_mode = parse_panel_animation_mode(panel_mode);
+    g_panel_animation_mode = parsed_mode.value_or(PanelAnimationMode::e_equipment);
+
     char const* value = ini.GetValue("Animation", "UnarmedIdle", "non_combat_loop");
     std::optional<UnarmedIdle> parsed = parse_unarmed_idle(value);
     g_unarmed_idle = parsed.value_or(Default_Unarmed_Idle);
@@ -146,6 +151,7 @@ void load_settings()
     std::optional<behavior_graph::ProbeLivenessMode> const parsed_sampling_liveness =
         behavior_graph::parse_probe_liveness(sampling_liveness ? std::string_view{ sampling_liveness } : std::string_view{});
     g_sampling_liveness_mode = parsed_sampling_liveness.value_or(behavior_graph::ProbeLivenessMode::e_off);
+    if (!parsed_mode) logger::warn("ANIMATION invalid Animation.PanelAnimationMode='{}'; using equipment", panel_mode);
     if (!parsed) logger::warn("ANIMATION invalid Animation.UnarmedIdle='{}'; using non_combat_loop", value);
     if (!parsed_experiment) logger::warn("EXPERIMENT invalid Experiment.IndependentGraph='{}'; using off", experiment);
     if (!parsed_timeline)
@@ -157,6 +163,8 @@ void load_settings()
     if (!parsed_projection_equipped)
         logger::warn("EXPERIMENT invalid Experiment.PanelClipProjectionEquipped='{}'; using weapon-type "
             "(expected weapon-type|observed)", projection_equipped ? projection_equipped : "");
+    logger::info("ANIMATION setting PanelAnimationMode={}",
+        g_panel_animation_mode == PanelAnimationMode::e_mt_idle ? "mt_idle" : "equipment");
     logger::info("ANIMATION setting UnarmedIdle={}", g_unarmed_idle == UnarmedIdle::e_mt_idle ? "mt_idle" : "non_combat_loop");
     logger::info("DIAGNOSTICS setting DetailedAnimationTrace={}", g_detailed_animation_trace);
     logger::info("DIAGNOSTICS setting BehaviorGraphProbe={}", g_behavior_graph_probe);
@@ -210,6 +218,7 @@ void load_settings()
     if (g_source_world_equip_probe)
         logger::info("EXPERIMENT setting WorldEquipProbe=true");
 }
+PanelAnimationMode panel_animation_mode() { return g_panel_animation_mode; }
 UnarmedIdle unarmed_idle_setting() { return g_unarmed_idle; }
 bool g6_ledger_enabled() { return g_g6_ledger; }
 bool domain_sync_enabled() { return g_domain_sync; }

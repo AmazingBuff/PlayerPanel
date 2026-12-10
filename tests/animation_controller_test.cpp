@@ -6,6 +6,7 @@
 #include "animation/idle_policy.h"
 #include "animation/dac/idle_goal.h"
 #include "animation/dac/session_core.h"
+#include "character/weapon_mount_policy.h"
 #include <array>
 #include <cassert>
 #include <iostream>
@@ -146,11 +147,50 @@ void projected_transitions_never_query_legacy_candidates()
     assert(legacy_queries == 1);
 }
 
+void mt_idle_mode_keeps_the_same_standing_loop_for_equipment_changes()
+{
+    using namespace animation;
+    const PanelAnimationMode mode = parse_panel_animation_mode("mt_idle").value();
+    assert(parse_panel_animation_mode("equipment") == PanelAnimationMode::e_equipment);
+    assert(!parse_panel_animation_mode("static_mt_idle"));
+    for (const WeaponForm form : { WeaponForm::kNone, WeaponForm::kOneHanded, WeaponForm::kDualWield,
+            WeaponForm::kTwoHanded, WeaponForm::kTwoHandedAxe, WeaponForm::kBow, WeaponForm::kCrossbow, WeaponForm::kMagic,
+            WeaponForm::kStaff, WeaponForm::kShield, WeaponForm::kTorch })
+    {
+        const IdleTarget target = idle_target(form, false, UnarmedIdle::e_non_combat_loop, mode);
+        assert(target.form == form && target.uses_standing_base() && !target.direct && !target.drawn());
+        assert(!needs_idle_preparation(target));
+        const auto bases = target.bases();
+        assert(bases.size() == 1 && bases.front() == "Animations\\MT_Idle.hkx");
+    }
+    const auto unarmed = idle_target(WeaponForm::kNone, false, UnarmedIdle::e_mt_idle, mode);
+    assert(unarmed.uses_standing_base() && !unarmed.direct && !unarmed.drawn());
+    assert(!idle_target(WeaponForm::kOneHanded, false, UnarmedIdle::e_mt_idle).direct);
+    assert(equipment_refresh_keeps_idle(mode, 2, 2));
+    assert(!equipment_refresh_keeps_idle(mode, 2, 3));
+    assert(!equipment_refresh_keeps_idle(PanelAnimationMode::e_equipment, 2, 2));
+}
+
+void sheathed_weapon_nodes_follow_the_weapon_type_and_its_hand()
+{
+    assert(weapon_sheath_nodes(1, false).primary == "WeaponSword");
+    assert(weapon_sheath_nodes(1, true).primary == "WeaponSwordLeft");
+    assert(weapon_sheath_nodes(2, true).primary == "WeaponDaggerLeft");
+    assert(weapon_sheath_nodes(5, true).primary == "WeaponBack");
+    assert(weapon_sheath_nodes(6, false).alternate == "WeaponBackAxeMace");
+    assert(weapon_sheath_nodes(8, true).primary == "WeaponStaffLeft");
+    assert(weapon_sheath_nodes(9, false).primary == "WeaponBow");
+    assert(weapon_sheath_nodes(9, false).alternate == "WeaponCrossBow");
+    assert(weapon_sheath_nodes(10, false).primary.empty());
+}
+
 int main()
 {
     default_equipment_idle_waits_for_native_goal_and_keeps_entry_snapshot();
     direct_empty_idle_rejects_old_preparation_after_request_and_close();
     idle_preparation_follows_the_completed_transition();
     projected_transitions_never_query_legacy_candidates();
-    std::cout << "4 panel idle policy/native preparation cases passed\n";
+    mt_idle_mode_keeps_the_same_standing_loop_for_equipment_changes();
+    sheathed_weapon_nodes_follow_the_weapon_type_and_its_hand();
+    std::cout << "6 panel idle policy/native preparation cases passed\n";
 }

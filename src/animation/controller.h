@@ -40,6 +40,7 @@ namespace animation
         // The placement calibration measures this pose, so the frozen root is the MT_Idle
         // standard rather than whichever action happens to be displayed at capture.
         bool apply_standing_pose(RE::NiAVObject& root);
+        [[nodiscard]] bool has_animation_request() const;
         [[nodiscard]] bool ready() const;
         [[nodiscard]] std::uint64_t diagnostic_accepted_request() const;
         // Only the changing hand parks its mapped weapon at the sheath during a handoff.

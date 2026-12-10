@@ -695,7 +695,8 @@ public:
         }
         else selected = select(source, bases, preview, *proposal, channel, activation);
         selected.binding_name = oar::animation_binding_name(graph->characterInstance, selected.index);
-        if (target.empty() && !direct && action.kind != ActionKind::e_unequip && (!selected.found || !selected.replaced))
+        if (target.empty() && !direct && !target.uses_standing_base() &&
+            action.kind != ActionKind::e_unequip && (!selected.found || !selected.replaced))
         {
             base_fallback = true;
             logger::warn("ANIMATION actor={:08x} request={} unarmed replacement unavailable; direct MT_Idle fallback", actor_id, generation);
@@ -814,8 +815,9 @@ public:
 
     void queue_idle(RE::Actor& source, ChoiceReason reason, Proposal* reusable = nullptr)
     {
-        bool direct = target.direct || base_fallback;
-        if (!direct)
+        const bool direct = target.direct || (target.mode == PanelAnimationMode::e_equipment && base_fallback);
+        const bool plain = target.uses_standing_base() || (direct && target.empty());
+        if (!direct && !plain)
         {
             const dac::IdleReadiness readiness = session->idle_readiness(dac_request);
             if (readiness == dac::IdleReadiness::e_pending)
@@ -835,9 +837,8 @@ public:
         }
         if (waiting_goal) trace_decision("waiting-goal-leave", choice_reason_name(reason), pending.get());
         waiting_goal = false;
-        std::vector<std::string_view> bases = target.direct || (direct && target.empty()) ?
+        std::vector<std::string_view> bases = plain ?
             std::vector<std::string_view>{ "Animations\\MT_Idle.hkx" } : target.bases();
-        const bool plain = target.direct || (direct && target.empty());
         // Marker diagnostics report the non-dispelled effects on the source.
         if (detailed_animation_trace())
             logger::info("ANIMATION actor={:08x} request={} smooth markers='{}'",
@@ -845,7 +846,8 @@ public:
         logger::info("ANIMATION actor={:08x} request={} goal=non-combat-idle family={} direct={} drawn={}",
             actor_id, generation, weapon_form_name(target.form), direct, !plain);
         queue(source, std::move(bases), { plain ? ActionKind::e_standing_idle : ActionKind::e_weapon_idle,
-            target.form, true }, preview_state(!plain), reason, direct, reason == ChoiceReason::e_request, reusable);
+            plain ? WeaponForm::kNone : target.form, true }, preview_state(!plain),
+            reason, direct, reason == ChoiceReason::e_request, reusable);
     }
 
     void queue_idle_after_projection_failure(RE::Actor& source, ChoiceReason reason)
@@ -904,13 +906,15 @@ void AnimationController::prepare_base_indices(RE::Actor& source)
 void AnimationController::request(RE::Actor& source, SourceObservation const& observation, dac::Session& session)
 {
     RE::BSTSmartPointer<RE::BShkbAnimationGraph> graph = source_graph(source);
+    const PanelAnimationMode mode = panel_animation_mode();
+    const bool mt_idle_mode = mode == PanelAnimationMode::e_mt_idle;
     State& old = *m_state;
     const bool new_lifetime = old.actor_id != source.GetFormID() || old.graph.get() != graph.get() ||
         old.source_generation != observation.source_graph_generation;
     const bool torch_only_change = !new_lifetime && old.has_observation && left_torch_only_changed(
         old.observed.hands, observation.hands, old.observed.left_torch, observation.left_torch);
     // Keep queued annotations valid across a refresh of only the left-arm torch layer.
-    if (!torch_only_change) session.request(observation.request_generation);
+    if (!mt_idle_mode && !torch_only_change) session.request(observation.request_generation);
     if (new_lifetime)
     {
         RE::NiAVObject* root = old.root;
@@ -921,7 +925,7 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     State& state = *m_state;
     state.session = &session;
     const bool had_observation = state.has_observation;
-    const IdleTarget target = idle_target(observation.form, observation.left_primary, unarmed_idle_setting());
+    const IdleTarget target = idle_target(observation.form, observation.left_primary, unarmed_idle_setting(), mode);
     const bool equipment_changed = !state.has_observation || state.observed.hands != observation.hands || state.target != target;
     const bool preserve_transition = !equipment_changed || torch_only_change;
     const bool refresh_idle = !equipment_changed || (torch_only_change && state.target == target);
@@ -958,6 +962,11 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     state.has_observation = true;
     state.graph = std::move(graph);
     if (!state.graph) { state.pending.reset(); return; }
+    if (mt_idle_mode)
+    {
+        state.queue_idle(source, ChoiceReason::e_request);
+        return;
+    }
     state.equipped_ied_placements = oar::capture_ied_placements(source, observation.hands);
     behavior_graph::DisplaySourceIdentity const display_source{
         state.actor_id, state.source_generation, reinterpret_cast<std::uintptr_t>(state.graph.get()),
@@ -1244,7 +1253,8 @@ void AnimationController::retarget(RE::NiAVObject& root)
 void AnimationController::poll()
 {
     State& state = *m_state;
-    if (state.session)
+    const bool mt_idle_mode = state.target.mode == PanelAnimationMode::e_mt_idle;
+    if (state.session && !mt_idle_mode)
     {
         state.session->observe();
         const std::uint64_t revision = state.session->revision();
@@ -1271,7 +1281,7 @@ void AnimationController::poll()
         state.pending.reset(); return;
     }
     const std::uint64_t current_effect_revision = state.session->revision();
-    if (state.pending->effect_revision != current_effect_revision)
+    if (!mt_idle_mode && state.pending->effect_revision != current_effect_revision)
     {
         const auto source = state.source_handle.get();
         if (!source)
@@ -1341,10 +1351,11 @@ void AnimationController::poll()
     // Loader fallback metadata describes the actual retained binding, not the rejected choice.
     // A one-shot transition must not pin the idle to the base: its fallback is about that move,
     // while the following idle still deserves the query.
-    if (proposal.stage.action.kind != ActionKind::e_equip && proposal.stage.action.kind != ActionKind::e_unequip &&
+    if (!mt_idle_mode && proposal.stage.action.kind != ActionKind::e_equip && proposal.stage.action.kind != ActionKind::e_unequip &&
         proposal.stage.clip.replaced && !proposal.asset->selection().replaced) state.base_fallback = true;
     proposal.stage.clip = proposal.asset->selection();
-    if (state.base_fallback || (state.target.empty() && !proposal.stage.clip.replaced)) proposal.direct = true;
+    if (!mt_idle_mode && (state.base_fallback || (state.target.empty() && !proposal.stage.clip.replaced)))
+        proposal.direct = true;
     state.blend_duration = 0.0;
     if (state.active)
     {
@@ -1382,7 +1393,7 @@ void AnimationController::poll()
     if (state.active->torch_clip && state.active->torch_clip->variants)
         state.variants.commit(*state.active->torch_clip->variants, state.active->torch_clip->variant, state.active->torch_clip->clip_key);
     const ClipPlayback& clip = state.active->asset->playback();
-    auto annotations = clip_annotations(*clip.animation);
+    auto annotations = mt_idle_mode ? std::vector<Annotation>{} : clip_annotations(*clip.animation);
     const double duration = std::max(static_cast<double>(clip.duration), 0.05);
     const WeaponHandoff handoff = weapon_handoff(state.active->stage.action.kind, annotations, duration);
     state.handoff_seconds = handoff.seconds;
@@ -1403,6 +1414,11 @@ void AnimationController::poll()
             selection.name, state.handoff_seconds, handoff.source, clip.duration);
     state.publish_mapping();
     state.begin_pose_probe("handover");
+}
+
+bool AnimationController::has_animation_request() const
+{
+    return m_state->active || m_state->pending;
 }
 
 bool AnimationController::ready() const
@@ -1452,8 +1468,9 @@ std::size_t AnimationController::advance(RE::NiAVObject& root)
 {
     State& state = *m_state;
     if (!ready() || state.root != &root) return 0;
+    const bool mt_idle_mode = state.target.mode == PanelAnimationMode::e_mt_idle;
     // The owned source graph keeps the context alive through an opt-in candidate step.
-    if (display_pose())
+    if (!mt_idle_mode && display_pose())
     {
         PoseBuffer held;
         const bool stepping = display_step();
@@ -1503,6 +1520,7 @@ std::size_t AnimationController::advance(RE::NiAVObject& root)
         },
         [&]()
         {
+            if (mt_idle_mode) return;
             if (state.active->stage.action.kind == ActionKind::e_unequip &&
                 state.clear_historical_ied_placements(state.active->generation))
             {
@@ -1520,7 +1538,7 @@ std::size_t AnimationController::advance(RE::NiAVObject& root)
         });
     if (state.is_current_unequip(state.active.get()) && state.clock.seconds() >= state.handoff_seconds)
         state.unequip_hands.reset();
-    if (state.idle_due && source && !state.pending && !state.waiting_goal)
+    if (!mt_idle_mode && state.idle_due && source && !state.pending && !state.waiting_goal)
     {
         if (state.active->generation == state.generation && state.clock.finished() && !state.base_fallback &&
             needs_idle_preparation(state.target, state.active->stage.action.kind))
@@ -1530,8 +1548,12 @@ std::size_t AnimationController::advance(RE::NiAVObject& root)
     }
     state.base_seconds += delta;
     state.pose.clear();
-    const PoseBuffer base = sample_animation_clip(state.active->standing->playback(), static_cast<float>(state.base_seconds), true);
-    compose_contributor(state.pose, std::span(base), BoneMask::e_full_body);
+    if (!mt_idle_mode || state.active->stage.clip.replaced)
+    {
+        const float base_time = mt_idle_mode ? 0.0f : static_cast<float>(state.base_seconds);
+        const PoseBuffer base = sample_animation_clip(state.active->standing->playback(), base_time, true);
+        compose_contributor(state.pose, std::span(base), BoneMask::e_full_body);
+    }
     const PoseBuffer current = sample_animation_clip(state.active->asset->playback(), static_cast<float>(state.clock.seconds()), state.active->stage.action.loop);
     compose_contributor(state.pose, std::span(current), BoneMask::e_full_body);
     state.active->torch_seconds += delta;

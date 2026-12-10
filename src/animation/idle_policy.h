@@ -11,6 +11,20 @@
 PLUGIN_NAMESPACE_BEGIN
 namespace animation
 {
+    enum class PanelAnimationMode : std::uint8_t { e_equipment, e_mt_idle };
+    [[nodiscard]] inline std::optional<PanelAnimationMode> parse_panel_animation_mode(std::string_view value)
+    {
+        if (value == "equipment") return PanelAnimationMode::e_equipment;
+        if (value == "mt_idle") return PanelAnimationMode::e_mt_idle;
+        return std::nullopt;
+    }
+
+    [[nodiscard]] inline constexpr bool equipment_refresh_keeps_idle(PanelAnimationMode mode,
+        std::uint64_t animation_source_generation, std::uint64_t current_source_generation) noexcept
+    {
+        return mode == PanelAnimationMode::e_mt_idle && animation_source_generation == current_source_generation;
+    }
+
     enum class UnarmedIdle : std::uint8_t { e_non_combat_loop, e_mt_idle };
     inline constexpr UnarmedIdle Default_Unarmed_Idle = UnarmedIdle::e_non_combat_loop;
     [[nodiscard]] inline std::optional<UnarmedIdle> parse_unarmed_idle(std::string_view value)
@@ -24,24 +38,31 @@ namespace animation
         WeaponForm form;
         bool left_primary;
         bool direct;
+        PanelAnimationMode mode = PanelAnimationMode::e_equipment;
         bool operator==(IdleTarget const&) const = default;
         [[nodiscard]] bool empty() const { return form == WeaponForm::kNone; }
-        [[nodiscard]] bool drawn() const { return !direct; }
+        [[nodiscard]] bool uses_standing_base() const { return direct || mode == PanelAnimationMode::e_mt_idle; }
+        [[nodiscard]] bool drawn() const { return !uses_standing_base(); }
         [[nodiscard]] std::vector<std::string_view> bases() const
         {
-            if (direct) return { "Animations\\MT_Idle.hkx" };
+            if (uses_standing_base()) return { "Animations\\MT_Idle.hkx" };
             std::vector<std::string_view> result = panel_idle_bases(form);
             if (left_primary && result.size() > 1) std::swap(result[0], result[1]);
             return result;
         }
     };
-    [[nodiscard]] inline IdleTarget idle_target(WeaponForm form, bool left_primary, UnarmedIdle setting)
-    { return { form, left_primary, form == WeaponForm::kNone && setting == UnarmedIdle::e_mt_idle }; }
+    [[nodiscard]] inline IdleTarget idle_target(WeaponForm form, bool left_primary, UnarmedIdle setting,
+        PanelAnimationMode mode = PanelAnimationMode::e_equipment)
+    {
+        const bool direct = mode == PanelAnimationMode::e_equipment &&
+            form == WeaponForm::kNone && setting == UnarmedIdle::e_mt_idle;
+        return { form, left_primary, direct, mode };
+    }
 
     [[nodiscard]] inline bool needs_idle_preparation(IdleTarget const& target,
         std::optional<ActionKind> completed_transition = std::nullopt)
     {
-        return !target.direct && (!completed_transition || *completed_transition == ActionKind::e_unequip);
+        return !target.uses_standing_base() && (!completed_transition || *completed_transition == ActionKind::e_unequip);
     }
 
     [[nodiscard]] constexpr bool left_torch_only_changed(

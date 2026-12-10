@@ -321,10 +321,21 @@ void SceneGraph::schedule_animation(RE::Actor& source, std::uint64_t revision, s
     MonitorState& monitor = m_monitor;
     observe_source(source);
     monitor.equipment_revision = revision;
-    monitor.observed.request_generation = ++monitor.request_generation;
     monitor.observed.reason = std::move(reason);
     monitor.dirty_reason.clear();
+    if (monitor.session_active && monitor.observed.reason == "equipment" &&
+        animation::equipment_refresh_keeps_idle(animation::panel_animation_mode(),
+            monitor.animation_source_generation, monitor.source_graph_generation) &&
+        m_animation.has_animation_request())
+    {
+        if (animation::detailed_animation_trace())
+            logger::info("SCOPY actor={:08x} request={} equipment-revision={} outcome=model-refresh",
+                source_id(), monitor.request_generation, revision);
+        return;
+    }
+    monitor.observed.request_generation = ++monitor.request_generation;
     monitor.session_active = true;
+    monitor.animation_source_generation = monitor.source_graph_generation;
     m_animation.request(source, monitor.observed, m_dac);
     if (m_graph_object) m_animation.retarget(*m_graph_object);
 }
@@ -361,7 +372,9 @@ void SceneGraph::update_monitor(RE::Actor& source, std::uint64_t revision,
         schedule_animation(source, revision, "equipment");
         m_monitor.refresh.retry();
     }
-    else if (update_source_graph(source))
+    else if (update_source_graph(source) ||
+        (animation::panel_animation_mode() == animation::PanelAnimationMode::e_mt_idle &&
+            m_monitor.animation_source_generation != m_monitor.source_graph_generation))
     {
         observe_source(source);
         schedule_animation(source, revision, "source-graph");
@@ -565,7 +578,8 @@ bool SceneGraph::draw(const RE::UI3DSceneManager* ui3d, const CommonStates& stat
 
     // Reparent the mapped gear before the pose cascade so the weapon parked on its sheath node
     // is carried by that node's world, and the handoff attaches it to the (animated) hand.
-    apply_weapon_mount();
+    if (animation::panel_animation_mode() != animation::PanelAnimationMode::e_mt_idle)
+        apply_weapon_mount();
     pose();
 
     // Calibration standard (user design): the standing MT_Idle base, never whichever action is

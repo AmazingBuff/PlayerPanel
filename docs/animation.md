@@ -40,6 +40,7 @@ Copy [config/CharacterPanel.ini](../config/CharacterPanel.ini) to `Data/SKSE/Plu
 
 ```ini
 [Animation]
+PanelAnimationMode=equipment
 UnarmedIdle=non_combat_loop
 
 [Diagnostics]
@@ -54,14 +55,16 @@ SourceTimeline=false
 PanelClipProjection=false
 ```
 
-The accepted values are lowercase and affect empty hands only:
+`PanelAnimationMode=mt_idle` asks OAR to select a replacement for the single base `MT_Idle.hkx` using a standing, sheathed preview context. The chosen replacement loops on that source graph. The same original base plays if a replacement is unavailable. Equipment changes on the same source graph refresh the copied equipment and preserve the selected clip and its playback time. [Sheathed preview mounts](scene-graph.md#held-equipment-invariant)
+
+In the default `PanelAnimationMode=equipment`, `UnarmedIdle` controls the empty-hand presentation.
 
 | `UnarmedIdle` | Empty-hand presentation | Native preparation / fallback |
 | --- | --- | --- |
 | `non_combat_loop` (default) | Query the OAR `h2h_idle.hkx` family with panel-drawn=true. | Observe the known Smooth goal first; use direct MT_Idle if preparation or a usable replacement fails. |
 | `mt_idle` | Load vanilla `MT_Idle.hkx` directly with panel-drawn=false. | Bypass visible OAR replacements, preparation and annotation dispatch. |
 
-A missing file uses the default; an invalid value logs one warning and uses the default. Settings load once at DataLoaded, so restart the game after edits. There is no new UI or live reload. Equipped spells, staves, shields and torches keep their corresponding families in either mode; carried inventory items do not count as equipped. Both modes retain the separate zero-time vanilla MT_Idle calibration.
+A missing file uses the default. An invalid value logs one warning and uses the default. Settings load once at DataLoaded, so restart the game after edits. In equipment mode, held spells, staves, shields and torches use their corresponding families. Carried inventory items do not count as equipped. Placement calibration uses the same zero-time vanilla MT_Idle in both panel modes.
 
 `DetailedAnimationTrace=false` is the normal diagnostic setting. Accepted panel mappings and event-driven WORLD snapshots remain enabled; set it to `true` and restart only when collecting bounded axe probes, annotation information, Smooth marker reports, candidate rejection detail or capture geometry listings. Dispatch, conditions, source/isolation audits and warnings/errors run in either mode. Ordinary information is buffered with periodic flushing about once per second; warnings/errors flush immediately. The flush timer only flushes sinks and performs no engine work.
 

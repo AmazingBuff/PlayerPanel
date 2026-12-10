@@ -14,6 +14,7 @@ PLUGIN_NAMESPACE_BEGIN
 namespace animation
 {
     void load_settings();
+    [[nodiscard]] PanelAnimationMode panel_animation_mode();
     [[nodiscard]] UnarmedIdle unarmed_idle_setting();
     [[nodiscard]] bool detailed_animation_trace();
     [[nodiscard]] bool behavior_graph_probe();

@@ -40,6 +40,7 @@ private:
         std::uint64_t equipment_revision = 0;
         std::uint64_t request_generation = 0;
         std::uint64_t source_graph_generation = 0;
+        std::uint64_t animation_source_generation = 0;
         RE::NiAVObject* source_root = nullptr;
         void const* source_graph = nullptr;
         std::string dirty_reason;
