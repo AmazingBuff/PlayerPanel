@@ -705,7 +705,13 @@ public:
         }
         if (!selected.found)
         {
-            logger::warn("ANIMATION actor={:08x} request={} idle base/query unavailable diagnostic='{}'", actor_id, generation, selected.diagnostic);
+            logger::warn("ANIMATION actor={:08x} request={} base/query unavailable action={} diagnostic='{}'",
+                actor_id, generation, action_name(action.kind), selected.diagnostic);
+            if (action.projection_base_only)
+            {
+                queue_idle_after_projection_failure(source, reason);
+                return;
+            }
             // A missing family base must not blank the panel: the previous behaviour returned
             // without a proposal, so `ready()` stayed false and the studio draw never composited.
             // Fall back to the standing base (one level only; direct avoids a recursion loop).
@@ -840,6 +846,16 @@ public:
             actor_id, generation, weapon_form_name(target.form), direct, !plain);
         queue(source, std::move(bases), { plain ? ActionKind::e_standing_idle : ActionKind::e_weapon_idle,
             target.form, true }, preview_state(!plain), reason, direct, reason == ChoiceReason::e_request, reusable);
+    }
+
+    void queue_idle_after_projection_failure(RE::Actor& source, ChoiceReason reason)
+    {
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=transition outcome=idle reason=projected-clip-unavailable",
+            actor_id, generation);
+        unequip_hands.reset();
+        if (!base_fallback && needs_idle_preparation(target))
+            session->prepare_idle(dac_request, false);
+        queue_idle(source, reason);
     }
 
     bool clear_historical_ied_placements(std::optional<std::uint64_t> request = std::nullopt)
@@ -983,10 +999,43 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     std::unique_ptr<Proposal> loading = std::move(state.pending);
     state.idle_due = false;
 
+    const bool incoming = (observation.hands[0] && previous_hands[0] != observation.hands[0]) ||
+        (observation.hands[1] && previous_hands[1] != observation.hands[1]);
+    const bool projected_unequip = !incoming;
+    const bool standalone_torch = torch_only_change && !observation.hands[0] &&
+        !(loading && loading->transition_preview) &&
+        !(state.active && state.active->transition_preview && !state.clock.finished());
+    const bool projection_required = panel_clip_projection_enabled();
+    bool project_transition = false;
+    std::string projected_base;
+    if (projection_required && equipment_request && had_observation && previous_hands != observation.hands &&
+        (!preserve_transition || standalone_torch))
+    {
+        RE::UI* const ui = RE::UI::GetSingleton();
+        project_transition = ui && ui->GameIsPaused();
+    }
+    if (project_transition)
+    {
+        projected_base = behavior_graph::panel_clip_projection::standing_transition_base(
+            *state.graph, previous_hands, observation.hands, projected_unequip, state.actor_id, state.generation,
+            panel_clip_projection_equipped(), panel_clip_projection_shell(), panel_clip_projection_mode_gate());
+        if (!projected_base.empty())
+        {
+            const std::array candidates{ std::string_view(projected_base) };
+            const bool available = oar::base_animation(state.graph->characterInstance, candidates).has_value();
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase={} outcome={} "
+                "reason={} base='{}' project={}",
+                state.actor_id, state.generation, projected_unequip ? "unequip" : "equip",
+                available ? "preferred-base" : "unavailable", available ? "original-project" : "base-unavailable",
+                projected_base, static_cast<void const*>(state.graph->characterInstance.projectData.get()));
+            if (!available) projected_base.clear();
+        }
+    }
+
     // An in-inventory equipment change plays the world's draw/sheathe move once, then hands
     // over to the idle (the boundary in advance() queues the idle). Opening the panel keeps the
     // immediate-idle behaviour: there is no world transition to mirror at that edge.
-    if (!preserve_transition && equipment_request)
+    if (equipment_request && (!projected_base.empty() || (!projection_required && !preserve_transition)))
     {
         const auto weapon_changed = [](std::array<RE::FormID, 2> const& hands, std::array<RE::FormID, 2> const& baseline)
         {
@@ -1040,100 +1089,66 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
             form = transition.form;
             unequip = transition.kind == ActionKind::e_unequip;
         }
-        // The right-hand graph branch describes a right-hand weapon change. Left-only
-        // transitions still use the typed and generic policy bases.
-        const RE::FormID weapon_id = unequip ? previous_hands[0] : observation.hands[0];
-        const RE::TESObjectWEAP* const weapon =
-            weapon_id ? RE::TESForm::LookupByID<RE::TESObjectWEAP>(weapon_id) : nullptr;
-        const int weapon_type = weapon ? static_cast<int>(weapon->GetWeaponType()) : -1;
-
-        bool project_equip = false;
-        if (panel_clip_projection_enabled() && !unequip && form == WeaponForm::kOneHanded &&
-            previous_hands[0] != observation.hands[0] && weapon_type >= static_cast<int>(RE::WEAPON_TYPE::kOneHandSword) &&
-            weapon_type <= static_cast<int>(RE::WEAPON_TYPE::kOneHandMace))
+        if (projection_required)
         {
-            RE::UI* const ui = RE::UI::GetSingleton();
-            project_equip = ui && ui->GameIsPaused();
-        }
-
-        std::string preferred_base;
-        if (project_equip)
-        {
-            const RE::TESObjectWEAP* const previous_weapon = previous_hands[0]
-                ? RE::TESForm::LookupByID<RE::TESObjectWEAP>(previous_hands[0]) : nullptr;
-            const int previous_type = previous_weapon ? static_cast<int>(previous_weapon->GetWeaponType())
-                : previous_hands[0] == 0 ? 0 : -1;
-            if (!had_observation || previous_hands[1] != observation.hands[1] || previous_type < 0 ||
-                previous_type > static_cast<int>(RE::WEAPON_TYPE::kOneHandMace))
+            unequip = projected_unequip;
+            form = unequip ? previous_form : target.form;
+            if (torch_only_change)
             {
-                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=equip "
-                    "outcome=fallback reason={}", state.actor_id, state.generation,
-                    had_observation && previous_hands[1] != observation.hands[1]
-                        ? "left-hand-changed" : "unknown-previous-right-hand");
-            }
-            else
-            {
-                preferred_base = behavior_graph::panel_clip_projection::standing_equip_base(
-                    *state.graph, previous_type, weapon_type, state.actor_id, state.generation,
-                    panel_clip_projection_equipped(), panel_clip_projection_shell(),
-                    panel_clip_projection_mode_gate());
-            }
-            if (!preferred_base.empty())
-            {
-                const std::array candidates{ std::string_view(preferred_base) };
-                const bool available = oar::base_animation(state.graph->characterInstance, candidates).has_value();
-                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=equip outcome={} "
-                    "reason={} base='{}' project={}", state.actor_id, state.generation,
-                    available ? "preferred-base" : "fallback", available ? "original-project" : "base-unavailable",
-                    preferred_base, static_cast<void const*>(state.graph->characterInstance.projectData.get()));
-                if (!available) preferred_base.clear();
+                session.request(state.generation);
+                state.dac_request = state.generation;
             }
         }
 
         std::vector<std::string> walked;
-        if (preferred_base.empty() && form == WeaponForm::kOneHanded && weapon_type >= 0 && previous_hands[0] != observation.hands[0])
+        std::optional<oar::clip_activate::Activation> observed;
+        const auto bases = transition_base_candidates(projection_required, projected_base, [&]()
         {
-            if (RE::hkbBehaviorGraph* const behavior = state.graph->characterInstance.behaviorGraph.get())
-                walked = oar::selector_equip_bases(*behavior, weapon_type, unequip);
-        }
-        std::vector<std::string_view> bases;
-        bases.reserve(walked.size() + 8);
-        // The world watch is a legacy source for requests outside the projection experiment.
-        if (!project_equip && clip_activate_watch() && oar::clip_activate::installed())
-        {
-            const RE::hkbBehaviorGraph* const query_graph = state.graph->characterInstance.behaviorGraph.get();
-            const std::string_view predicted = walked.empty() ? std::string_view{} : std::string_view(walked.front());
-            // Phase filter: an unequip query must not read the equip activation still sitting in
-            // the ring, and vice versa.
-            const std::optional<oar::clip_activate::Activation> observed =
-                oar::clip_activate::latest_for(query_graph, "equip", unequip);
-            if (observed)
+            const RE::FormID weapon_id = unequip ? previous_hands[0] : observation.hands[0];
+            const RE::TESObjectWEAP* const weapon =
+                weapon_id ? RE::TESForm::LookupByID<RE::TESObjectWEAP>(weapon_id) : nullptr;
+            const int weapon_type = weapon ? static_cast<int>(weapon->GetWeaponType()) : -1;
+            if (form == WeaponForm::kOneHanded && weapon_type >= 0 && previous_hands[0] != observation.hands[0])
             {
-                const oar::clip_activate::Match match = oar::clip_activate::compare(predicted, observed->name);
-                const bool adopt = oar::walk_policy::adopt_engine_name(match);
-                if (adopt || animation::detailed_animation_trace())
-                    logger::info("CLIP ACTIVATE actor={:08x} phase={} predicted='{}' activated='{}' match={} adopt={}",
-                        state.actor_id, unequip ? "unequip" : "equip", predicted, observed->name,
-                        oar::clip_activate::match_name(match), adopt);
-                if (adopt) preferred_base = observed->name;
+                if (RE::hkbBehaviorGraph* const behavior = state.graph->characterInstance.behaviorGraph.get())
+                    walked = oar::selector_equip_bases(*behavior, weapon_type, unequip);
             }
-            else if (animation::detailed_animation_trace())
-                logger::info("CLIP ACTIVATE actor={:08x} phase={} predicted='{}' observed=none",
-                    state.actor_id, unequip ? "unequip" : "equip", predicted);
-        }
-        if (!preferred_base.empty()) bases.push_back(preferred_base);
-        for (std::string const& name : walked)
-            if (name != preferred_base) bases.push_back(name);
-        if (form == WeaponForm::kOneHanded)
-        {
-            if (const auto typed = one_handed_typed_base(weapon_type, unequip))
-                if (std::ranges::find(bases, *typed) == bases.end())
-                    bases.push_back(*typed);
-        }
-        for (std::string_view base : panel_transition_bases(form, unequip))
-            if (std::ranges::find(bases, base) == bases.end())
-                bases.push_back(base);
-        if (!bases.empty() && oar::base_animation(state.graph->characterInstance, bases))
+
+            std::vector<std::string_view> candidates;
+            candidates.reserve(walked.size() + 8);
+            if (clip_activate_watch() && oar::clip_activate::installed())
+            {
+                const RE::hkbBehaviorGraph* const query_graph = state.graph->characterInstance.behaviorGraph.get();
+                const std::string_view predicted = walked.empty() ? std::string_view{} : std::string_view(walked.front());
+                observed = oar::clip_activate::latest_for(query_graph, "equip", unequip);
+                if (observed)
+                {
+                    const oar::clip_activate::Match match = oar::clip_activate::compare(predicted, observed->name);
+                    const bool adopt = oar::walk_policy::adopt_engine_name(match);
+                    if (adopt || animation::detailed_animation_trace())
+                        logger::info("CLIP ACTIVATE actor={:08x} phase={} predicted='{}' activated='{}' match={} adopt={}",
+                            state.actor_id, unequip ? "unequip" : "equip", predicted, observed->name,
+                            oar::clip_activate::match_name(match), adopt);
+                    if (adopt && !observed->name.empty()) candidates.push_back(observed->name);
+                }
+                else if (animation::detailed_animation_trace())
+                    logger::info("CLIP ACTIVATE actor={:08x} phase={} predicted='{}' observed=none",
+                        state.actor_id, unequip ? "unequip" : "equip", predicted);
+            }
+            for (std::string const& name : walked)
+                if (std::ranges::find(candidates, name) == candidates.end()) candidates.push_back(name);
+            if (form == WeaponForm::kOneHanded)
+            {
+                if (const auto typed = one_handed_typed_base(weapon_type, unequip))
+                    if (std::ranges::find(candidates, *typed) == candidates.end())
+                        candidates.push_back(*typed);
+            }
+            for (std::string_view base : panel_transition_bases(form, unequip))
+                if (std::ranges::find(candidates, base) == candidates.end())
+                    candidates.push_back(base);
+            return candidates;
+        });
+        if (!bases.empty() && (projection_required || oar::base_animation(state.graph->characterInstance, bases).has_value()))
         {
             oar::PreviewState preview = preview_state(!unequip);
             preview.hand_override = transition_hands(unequip ? ActionKind::e_unequip : ActionKind::e_equip, previous_hands);
@@ -1147,13 +1162,18 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
             logger::info("ANIMATION actor={:08x} request={} transition={} form={} query-hands={} previous=({:08x},{:08x}) current=({:08x},{:08x})",
                 state.actor_id, state.generation, unequip ? "unequip" : "equip", weapon_form_name(form),
                 preview.hand_override ? "previous" : "current", previous_hands[0], previous_hands[1], observation.hands[0], observation.hands[1]);
-            state.queue(source, bases, { unequip ? ActionKind::e_unequip : ActionKind::e_equip, form, false },
+            const ActionKind kind = unequip ? ActionKind::e_unequip : ActionKind::e_equip;
+            const auto handoff_hands = transition_handoff_hands(kind, previous_hands, observation.hands);
+            state.queue(source, bases, { kind, form, false, handoff_hands, projection_required },
                 std::move(preview), ChoiceReason::e_request, false, false, loading.get());
             return;
         }
         logger::warn("ANIMATION actor={:08x} request={} transition base unavailable form={}; idle only", state.actor_id,
             state.generation, weapon_form_name(form));
     }
+    if (projection_required && equipment_request && (!preserve_transition || standalone_torch) && projected_base.empty())
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=transition outcome=idle reason=projection-unavailable",
+            state.actor_id, state.generation);
     Proposal* const retained_transition = loading && loading->generation == previous_generation && loading->transition_preview ? loading.get() :
         state.active && state.active->generation == state.generation && state.active->transition_preview && !state.clock.finished()
             ? state.active.get() : nullptr;
@@ -1162,24 +1182,28 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
         const ActionPrototype action = retained_transition->stage.action;
         const ChoiceReason reason = retained_transition == loading.get() ? retained_transition->reason : ChoiceReason::e_refresh;
         const bool unequip = action.kind == ActionKind::e_unequip;
-        std::vector<std::string_view> bases = panel_transition_bases(action.form, unequip);
-        if (action.form == WeaponForm::kOneHanded)
-        {
-            const RE::FormID weapon_id = unequip ? previous_hands[0] : observation.hands[0];
-            const RE::TESObjectWEAP* const weapon =
-                weapon_id ? RE::TESForm::LookupByID<RE::TESObjectWEAP>(weapon_id) : nullptr;
-            const int weapon_type = weapon ? static_cast<int>(weapon->GetWeaponType()) : -1;
-            if (const auto typed = one_handed_typed_base(weapon_type, unequip))
-                if (std::ranges::find(bases, *typed) == bases.end())
-                    bases.insert(bases.begin(), *typed);
-        }
         const std::string_view resolved_base = retained_transition->stage.clip.base_name;
-        if (!resolved_base.empty())
+        auto bases = transition_base_candidates(action.projection_base_only, resolved_base, [&]()
         {
-            std::erase(bases, resolved_base);
-            bases.insert(bases.begin(), resolved_base);
-        }
-        state.queue(source, bases, action,
+            auto candidates = panel_transition_bases(action.form, unequip);
+            if (action.form == WeaponForm::kOneHanded)
+            {
+                const RE::FormID weapon_id = unequip ? previous_hands[0] : observation.hands[0];
+                const RE::TESObjectWEAP* const weapon =
+                    weapon_id ? RE::TESForm::LookupByID<RE::TESObjectWEAP>(weapon_id) : nullptr;
+                const int weapon_type = weapon ? static_cast<int>(weapon->GetWeaponType()) : -1;
+                if (const auto typed = one_handed_typed_base(weapon_type, unequip))
+                    if (std::ranges::find(candidates, *typed) == candidates.end())
+                        candidates.insert(candidates.begin(), *typed);
+            }
+            if (!resolved_base.empty())
+            {
+                std::erase(candidates, resolved_base);
+                candidates.insert(candidates.begin(), resolved_base);
+            }
+            return candidates;
+        });
+        state.queue(source, std::move(bases), action,
             *retained_transition->transition_preview, reason, retained_transition->direct, false, loading.get());
     }
     else
@@ -1264,13 +1288,16 @@ void AnimationController::poll()
         state.trace_decision("refresh-pending", old->transition_preview ? "effect-revision-retain-transition-intent" : "effect-revision-requery-idle", old.get());
         if (old->transition_preview)
         {
-            // Re-query with the exact base the original resolution picked (the typed vanilla
-            // variant for axes/maces/daggers) so an effect refresh cannot drift to another pack.
-            std::vector<std::string_view> bases = panel_transition_bases(old->stage.action.form, old->stage.action.kind == ActionKind::e_unequip);
+            const ActionPrototype action = old->stage.action;
             const std::string_view resolved_base = old->stage.clip.base_name;
-            if (!resolved_base.empty() && std::find(bases.begin(), bases.end(), resolved_base) == bases.end())
-                bases.insert(bases.begin(), resolved_base);
-            state.queue(*source, bases, old->stage.action, *old->transition_preview, old->reason, old->direct, false, old.get());
+            auto bases = transition_base_candidates(action.projection_base_only, resolved_base, [&]()
+            {
+                auto candidates = panel_transition_bases(action.form, action.kind == ActionKind::e_unequip);
+                if (!resolved_base.empty() && std::ranges::find(candidates, resolved_base) == candidates.end())
+                    candidates.insert(candidates.begin(), resolved_base);
+                return candidates;
+            });
+            state.queue(*source, std::move(bases), action, *old->transition_preview, old->reason, old->direct, false, old.get());
         }
         else state.queue_idle(*source, old->reason, old.get());
         return;
@@ -1297,7 +1324,12 @@ void AnimationController::poll()
         state.trace_decision("cancel-pending", "target-or-standing-load-failed", state.pending.get());
         logger::warn("ANIMATION actor={:08x} request={} load failed path='{}'; visible playback retained", state.actor_id,
             state.generation, proposal.stage.clip.name);
+        const bool try_idle = proposal.stage.action.projection_base_only && !proposal.standing->failed();
+        const ChoiceReason reason = proposal.reason;
         state.pending.reset();
+        if (try_idle)
+            if (const auto source = state.source_handle.get())
+                state.queue_idle_after_projection_failure(*source, reason);
         return;
     }
     if (proposal.calibration && proposal.calibration->failed())
@@ -1381,13 +1413,14 @@ bool AnimationController::ready() const
 std::uint64_t AnimationController::diagnostic_accepted_request() const { return m_state->active ? m_state->active->generation : 0; }
 std::string AnimationController::name() const { return ready() ? m_state->active->stage.clip.name : "animation-loading"; }
 
-bool AnimationController::weapon_sheathed() const
+bool AnimationController::weapon_sheathed(std::size_t hand) const
 {
     State const& state = *m_state;
     if (!state.active) return false;
-    const ActionKind kind = state.active->stage.action.kind;
-    if (kind == ActionKind::e_equip) return state.clock.seconds() < state.handoff_seconds;
-    if (kind == ActionKind::e_unequip) return state.clock.seconds() >= state.handoff_seconds;
+    const ActionPrototype& action = state.active->stage.action;
+    if (!action.handoff_hands[hand]) return false;
+    if (action.kind == ActionKind::e_equip) return state.clock.seconds() < state.handoff_seconds;
+    if (action.kind == ActionKind::e_unequip) return state.clock.seconds() >= state.handoff_seconds;
     return false;
 }
 

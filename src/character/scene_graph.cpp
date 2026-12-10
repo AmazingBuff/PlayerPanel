@@ -478,11 +478,12 @@ bool SceneGraph::update_held_weapons()
     return keep_copy;
 }
 
-void SceneGraph::apply_weapon_mount(bool sheathed)
+void SceneGraph::apply_weapon_mount()
 {
     for (HeldCopyMount& mount : m_held_mounts)
     {
         if (!mount.model || !mount.hand || mount.state == HeldWeaponState::e_hidden) continue;
+        const bool sheathed = m_animation.weapon_sheathed(mount.slot);
         RE::NiNode* const wanted = sheathed && mount.sheath_parent ? mount.sheath_parent : mount.hand;
         if (mount.model->parent == wanted) continue;
         if (animation::detailed_animation_trace())
@@ -564,7 +565,7 @@ bool SceneGraph::draw(const RE::UI3DSceneManager* ui3d, const CommonStates& stat
 
     // Reparent the mapped gear before the pose cascade so the weapon parked on its sheath node
     // is carried by that node's world, and the handoff attaches it to the (animated) hand.
-    apply_weapon_mount(m_animation.weapon_sheathed());
+    apply_weapon_mount();
     pose();
 
     // Calibration standard (user design): the standing MT_Idle base, never whichever action is

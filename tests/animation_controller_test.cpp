@@ -127,10 +127,30 @@ void idle_preparation_follows_the_completed_transition()
     assert(!needs_idle_preparation(direct));
     assert(!needs_idle_preparation(direct, ActionKind::e_unequip));
 }
+void projected_transitions_never_query_legacy_candidates()
+{
+    using animation::transition_base_candidates;
+    constexpr std::string_view graph_base = "Animations\\DLC01\\CrossBow_Equip.hkx";
+    constexpr std::string_view legacy_base = "Animations\\DLC01\\CrossBow_Unequip.hkx";
+    unsigned legacy_queries = 0;
+    const auto legacy = [&]()
+    {
+        ++legacy_queries;
+        return std::vector<std::string_view>{ legacy_base };
+    };
+
+    assert(transition_base_candidates(true, {}, legacy).empty());
+    assert(transition_base_candidates(true, graph_base, legacy) == std::vector<std::string_view>{ graph_base });
+    assert(legacy_queries == 0);
+    assert(transition_base_candidates(false, {}, legacy) == std::vector<std::string_view>{ legacy_base });
+    assert(legacy_queries == 1);
+}
+
 int main()
 {
     default_equipment_idle_waits_for_native_goal_and_keeps_entry_snapshot();
     direct_empty_idle_rejects_old_preparation_after_request_and_close();
     idle_preparation_follows_the_completed_transition();
-    std::cout << "3 panel idle policy/native preparation cases passed\n";
+    projected_transitions_never_query_legacy_candidates();
+    std::cout << "4 panel idle policy/native preparation cases passed\n";
 }

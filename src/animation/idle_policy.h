@@ -115,6 +115,22 @@ namespace animation
     {
         return kind == ActionKind::e_unequip ? std::optional(previous) : std::nullopt;
     }
+
+    [[nodiscard]] constexpr std::array<bool, 2> transition_handoff_hands(ActionKind kind,
+        std::array<std::uint32_t, 2> const& previous, std::array<std::uint32_t, 2> const& current) noexcept
+    {
+        const auto& relevant = kind == ActionKind::e_unequip ? previous : current;
+        return { relevant[0] && previous[0] != current[0], relevant[1] && previous[1] != current[1] };
+    }
+
+    template <class Legacy>
+    [[nodiscard]] std::vector<std::string_view> transition_base_candidates(bool projection_base_only,
+        std::string_view projected_base, Legacy&& legacy)
+    {
+        if (!projection_base_only) return std::forward<Legacy>(legacy)();
+        if (projected_base.empty()) return {};
+        return { projected_base };
+    }
     [[nodiscard]] inline std::optional<ShieldTransition> left_shield_transition(
         std::array<std::uint32_t, 2> const& previous, std::array<std::uint32_t, 2> const& current,
         bool previous_left_shield, bool current_left_shield)

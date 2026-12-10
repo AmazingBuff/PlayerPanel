@@ -5,6 +5,7 @@
 
 #include "animation/behavior_graph/panel_clip_projection_ab_policy.h"
 
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -26,8 +27,9 @@ namespace animation::behavior_graph::panel_clip_projection
     // a_mode_gate selects which PlaybackMode values the capture gate accepts; `looping` also
     // takes looping clips, which is what the authored standing selectors mark their equip
     // clips as (docs/diagnostics/panel-equip-ab-20261208/clip-mode-origin.md).
-    [[nodiscard]] std::string standing_equip_base(RE::BShkbAnimationGraph const& source,
-        int previous_weapon_type, int weapon_type, std::uint32_t actor_id, std::uint64_t request,
+    [[nodiscard]] std::string standing_transition_base(RE::BShkbAnimationGraph const& source,
+        std::array<std::uint32_t, 2> const& previous_hands, std::array<std::uint32_t, 2> const& current_hands,
+        bool unequip, std::uint32_t actor_id, std::uint64_t request,
         EquippedWriteMode a_equipped_write = EquippedWriteMode::e_weapon_type,
         PipelineShellMode a_pipeline_shell = PipelineShellMode::e_separate,
         CaptureModeGate a_mode_gate = CaptureModeGate::e_looping);

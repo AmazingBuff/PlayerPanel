@@ -24,6 +24,8 @@
 #include "RE/H/hkbStateMachine.h"
 #include "RE/H/hkbSymbolIdMap.h"
 #include "RE/T/TESNPC.h"
+#include "RE/T/TESObjectARMO.h"
+#include "RE/T/TESObjectWEAP.h"
 #include "RE/T/TESRace.h"
 
 #include <Windows.h>
@@ -71,6 +73,7 @@ namespace animation::behavior_graph::panel_clip_projection
         constexpr std::size_t Sync_Slot = 0x19;
         constexpr std::uintptr_t Graph_Update_Rva = 0xAB1890;
         constexpr std::uint8_t Update_Steps = 3;
+        constexpr unsigned Readied_Prime_Steps = 60;
         constexpr float Time_Step = 1.0f / 60.0f;
         constexpr std::array<std::uint8_t, 10> Native_Update_Entry{
             0x48, 0x89, 0x5C, 0x24, 0x10, 0x4C, 0x89, 0x44, 0x24, 0x18
@@ -591,9 +594,37 @@ namespace animation::behavior_graph::panel_clip_projection
             return -1;
         }
 
-        std::int32_t equip_event(RE::hkbBehaviorGraph const& graph) noexcept
+        EquipmentHands read_equipment_hands(std::array<std::uint32_t, 2> const& forms)
         {
-            const std::int32_t local = name_index(graph.data->stringData->eventNames, "WeapEquip");
+            EquipmentHands hands{};
+            for (std::size_t hand = 0; hand < forms.size(); ++hand)
+            {
+                const std::uint32_t id = forms[hand];
+                if (!id) continue;
+                using Type = GraphHandType;
+                Type type = Type::e_unavailable;
+                const RE::TESForm* const form = RE::TESForm::LookupByID(id);
+                if (form)
+                {
+                    if (const RE::TESObjectWEAP* const weapon = form->As<RE::TESObjectWEAP>())
+                    {
+                        const RE::WEAPON_TYPE weapon_type = weapon->GetWeaponType();
+                        if (weapon_type == RE::WEAPON_TYPE::kCrossbow) type = Type::e_crossbow;
+                        else if (weapon_type <= RE::WEAPON_TYPE::kStaff) type = static_cast<Type>(weapon_type);
+                    }
+                    else if (form->Is(RE::FormType::Spell) || form->Is(RE::FormType::Scroll)) type = Type::e_magic;
+                    else if (form->Is(RE::FormType::Light)) type = Type::e_torch;
+                    else if (const RE::TESObjectARMO* const armor = form->As<RE::TESObjectARMO>(); armor && armor->IsShield())
+                        type = Type::e_shield;
+                }
+                hands[hand] = { id, type };
+            }
+            return graph_hands(hands);
+        }
+
+        std::int32_t equip_event(RE::hkbBehaviorGraph const& graph, std::string_view name) noexcept
+        {
+            const std::int32_t local = name_index(graph.data->stringData->eventNames, name);
             if (local < 0 || local >= graph.data->eventInfos.size()) return -1;
             RE::hkReferencedObject const* const map = graph.eventIDMap.get();
             if (!map) return local;
@@ -701,22 +732,12 @@ namespace animation::behavior_graph::panel_clip_projection
             // stopped at, so the name is the one datum that separates "the wrong clip" from
             // "the right clip with the wrong mode". Bounded to four entries with a ';'
             // separator; the summary line prints the whole field.
-            if (char const* const pre = clip.animationName.c_str(); pre && *pre)
+            if (char const* const pre = clip.animationName.c_str(); pre && *pre &&
+                window.prefilter_count < window.prefilter_modes.size())
             {
-                if (!window.prefilter_names[0])
-                {
-                    append_prefilter_name(window, pre);
-                    window.prefilter_count = 1;
-                }
-                else if (window.prefilter_count < 4)
-                {
-                    append_prefilter_name(window, ";");
-                    append_prefilter_name(window, pre);
-                    ++window.prefilter_count;
-                }
-                // Same index order as the name list; the mode is what the gate compares.
-                if (window.prefilter_count >= 1 && window.prefilter_count <= window.prefilter_modes.size())
-                    window.prefilter_modes[window.prefilter_count - 1] = clip.mode.get();
+                if (window.prefilter_count) append_prefilter_name(window, ";");
+                append_prefilter_name(window, pre);
+                window.prefilter_modes[window.prefilter_count++] = clip.mode.get();
             }
             // v204: accept the authored equip modes. The standing selectors mark dagger/axe/
             // mace/2HC/bow clips MODE_LOOPING and only the crossbow MODE_SINGLE_PLAY, so the old
@@ -751,22 +772,29 @@ namespace animation::behavior_graph::panel_clip_projection
             return character.setup ? character.setup->animationBindingSet.get() : nullptr;
         }
 
-        bool selected_start(RE::hkbNodeInfo const& parent, RE::hkbNodeInfo const& child,
-            RE::hkbBehaviorGraph const* owner, std::string_view driver) noexcept
+        RE::hkbStateMachine const* selected_state(RE::hkbNodeInfo const& parent, RE::hkbNodeInfo const& child,
+            std::int32_t state_id) noexcept
         {
             static const std::uintptr_t vtable = RE::VTABLE_hkbStateMachine[0].address();
-            if (!owner || !owner->data || !owner->data->stringData || parent.behavior != owner || !parent.nodeClone ||
-                *reinterpret_cast<std::uintptr_t const*>(parent.nodeClone) != vtable)
-                return false;
+            if (!parent.nodeClone || *reinterpret_cast<std::uintptr_t const*>(parent.nodeClone) != vtable)
+                return nullptr;
             const auto& machine = static_cast<RE::hkbStateMachine const&>(*parent.nodeClone);
             const std::int32_t state_index = machine.currentStateIndexAndEntered >> 1;
-            if (!machine.isActive || machine.currentStateID != 0 || machine.startStateID != 0 ||
-                state_index >= machine.states.size() || !machine.variableBindingSet)
-                return false;
+            if (!machine.isActive || machine.currentStateID != state_id || state_index >= machine.states.size())
+                return nullptr;
             RE::hkbStateMachine::StateInfo const* const state = machine.states[state_index];
-            if (!state || (state->unk58 != child.nodeTemplate && state->unk58 != child.nodeClone)) return false;
+            return state && state->unk58 && (state->unk58 == child.nodeTemplate || state->unk58 == child.nodeClone)
+                ? &machine : nullptr;
+        }
+
+        bool selected_start(RE::hkbNodeInfo const& parent, RE::hkbNodeInfo const& child,
+            RE::hkbBehaviorGraph const* owner, std::string_view driver, std::int32_t state_id = 0) noexcept
+        {
+            if (!owner || !owner->data || !owner->data->stringData || parent.behavior != owner) return false;
+            RE::hkbStateMachine const* const machine = selected_state(parent, child, state_id);
+            if (!machine || !machine->variableBindingSet) return false;
             const auto& names = owner->data->stringData->variableNames;
-            for (auto const& binding : machine.variableBindingSet->bindings)
+            for (auto const& binding : machine->variableBindingSet->bindings)
                 if (binding.memberOffset == Start_State_Binding_Offset && binding.variableIndex >= 0 &&
                     binding.variableIndex < names.size() && binding.bindingMode == RE::hkbVariableBindingSet::BindingMode::kGet &&
                     name_of(names[binding.variableIndex]) == driver)
@@ -774,19 +802,99 @@ namespace animation::behavior_graph::panel_clip_projection
             return false;
         }
 
-        RE::hkbNode const* standing_branch(std::span<RE::hkbNodeInfo const> nodes, ParentChainTopology const& path,
-            RE::hkbBehaviorGraph const* owner) noexcept
+        // The topology is checked and bounded by trace_parent_chain before this walk.
+        template <class Predicate>
+        bool has_parent_edge(ParentChainTopology const& path, std::size_t start, Predicate const& predicate)
         {
             const std::span edges{ path.edges.data(), path.edge_count };
-            for (ParentChainEdge const& edge : edges)
+            std::array<bool, Parent_Chain_Active_Node_Limit> visited{};
+            std::array<std::size_t, Parent_Chain_Node_Limit> pending{ start };
+            visited[start] = true;
+            std::size_t size = 1;
+            for (std::size_t index = 0; index < size; ++index)
             {
-                RE::hkbNodeInfo const& posture = nodes[edge.parent];
-                if (!selected_start(posture, nodes[static_cast<std::size_t>(edge.child)], owner, Input_Names[Sneak])) continue;
-                for (ParentChainEdge const& incoming : edges)
-                    if (incoming.child == edge.parent && selected_start(nodes[incoming.parent], posture, owner, Input_Names[Locomotion]))
-                        return posture.nodeClone;
+                for (ParentChainEdge const& edge : edges)
+                {
+                    if (static_cast<std::size_t>(edge.child) != pending[index]) continue;
+                    if (predicate(edge)) return true;
+                    if (visited[edge.parent]) continue;
+                    visited[edge.parent] = true;
+                    pending[size++] = edge.parent;
+                }
             }
-            return nullptr;
+            return false;
+        }
+
+        RE::hkbNode const* standing_branch(std::span<RE::hkbNodeInfo const> nodes, ParentChainTopology const& path,
+            std::span<ParentChainChildRange const> ranges, std::span<std::int32_t const> children,
+            std::size_t clip, RE::hkbBehaviorGraph const* owner, EquipmentRoute const& route)
+        {
+            const auto outer_state = [&](std::size_t start)
+            {
+                return has_parent_edge(path, start, [&](ParentChainEdge const& edge)
+                {
+                    RE::hkbNodeInfo const& parent = nodes[edge.parent];
+                    return parent.nodeClone && name_of(parent.nodeClone->name) == Default_Behavior_Name &&
+                        selected_state(parent, nodes[static_cast<std::size_t>(edge.child)], route.outer_state);
+                });
+            };
+            RE::hkbNode const* posture = nullptr;
+            if (route.left_state)
+            {
+                has_parent_edge(path, clip, [&](ParentChainEdge const& movement)
+                {
+                    RE::hkbNodeInfo const& parent = nodes[movement.parent];
+                    if (!selected_start(parent, nodes[static_cast<std::size_t>(movement.child)], owner, Input_Names[Locomotion]))
+                        return false;
+                    const bool correct_hand = has_parent_edge(path, movement.parent, [&](ParentChainEdge const& hand)
+                    {
+                        return selected_start(nodes[hand.parent], nodes[static_cast<std::size_t>(hand.child)], owner,
+                            Input_Names[Left_Type], static_cast<std::int32_t>(*route.left_state)) && outer_state(hand.parent);
+                    });
+                    if (correct_hand) posture = parent.nodeClone;
+                    return correct_hand;
+                });
+                return posture;
+            }
+            // Weapon and left-magic unequip blend a posture branch with a separate locomotion
+            // branch. The latter must be standing even when it is a sibling of the clip branch.
+            const auto stationary_sibling = [&](std::size_t sneak)
+            {
+                return has_parent_edge(path, sneak, [&](ParentChainEdge const& edge)
+                {
+                    if (static_cast<std::size_t>(edge.child) != sneak || !outer_state(edge.parent)) return false;
+                    const ParentChainChildRange family = ranges[edge.parent];
+                    for (const std::int32_t sibling : children.subspan(
+                        static_cast<std::size_t>(family.first), static_cast<std::size_t>(family.count)))
+                    {
+                        if (sibling < 0 || sibling == edge.child) continue;
+                        const ParentChainChildRange branch = ranges[static_cast<std::size_t>(sibling)];
+                        if (branch.count == 0) continue;
+                        for (const std::int32_t child : children.subspan(
+                            static_cast<std::size_t>(branch.first), static_cast<std::size_t>(branch.count)))
+                        {
+                            if (child >= 0 && selected_start(nodes[static_cast<std::size_t>(sibling)],
+                                    nodes[static_cast<std::size_t>(child)], owner, Input_Names[Locomotion]))
+                                return true;
+                        }
+                    }
+                    return false;
+                });
+            };
+            has_parent_edge(path, clip, [&](ParentChainEdge const& sneak)
+            {
+                RE::hkbNodeInfo const& parent = nodes[sneak.parent];
+                if (!selected_start(parent, nodes[static_cast<std::size_t>(sneak.child)], owner, Input_Names[Sneak]))
+                    return false;
+                const bool stationary = has_parent_edge(path, sneak.parent, [&](ParentChainEdge const& movement)
+                {
+                    return selected_start(nodes[movement.parent], nodes[static_cast<std::size_t>(movement.child)], owner,
+                        Input_Names[Locomotion]) && (route.keep_observed_off_hand || outer_state(movement.parent));
+                }) || (route.readied && stationary_sibling(sneak.parent));
+                if (stationary) posture = parent.nodeClone;
+                return stationary;
+            });
+            return posture;
         }
 
         std::span<RE::hkbNodeInfo const> active_nodes(RE::hkbBehaviorGraph const& graph) noexcept
@@ -795,6 +903,29 @@ namespace animation::behavior_graph::panel_clip_projection
             if (!nodes || !nodes->data() || nodes->size() <= 0 || std::cmp_greater(nodes->size(), Parent_Chain_Active_Node_Limit))
                 return {};
             return { nodes->data(), static_cast<std::size_t>(nodes->size()) };
+        }
+
+        struct DefaultMachine
+        {
+            RE::hkbStateMachine const* machine;
+            RE::hkbNode const* authored;
+            std::int32_t matches;
+        };
+
+        DefaultMachine default_machine(RE::hkbBehaviorGraph const& graph) noexcept
+        {
+            static const std::uintptr_t vtable = RE::VTABLE_hkbStateMachine[0].address();
+            DefaultMachine result{};
+            for (RE::hkbNodeInfo const& node : active_nodes(graph))
+            {
+                if (!node.nodeClone || name_of(node.nodeClone->name) != Default_Behavior_Name ||
+                    *reinterpret_cast<std::uintptr_t const*>(node.nodeClone) != vtable)
+                    continue;
+                result.machine = static_cast<RE::hkbStateMachine const*>(node.nodeClone);
+                result.authored = node.nodeTemplate;
+                ++result.matches;
+            }
+            return result;
         }
 
         constexpr std::uint64_t Snapshot_Hash_Start = 14695981039346656037ull;
@@ -970,7 +1101,8 @@ namespace animation::behavior_graph::panel_clip_projection
         };
 
         bool collect_standing_clips(RE::hkbBehaviorGraph const& graph, std::span<CapturedClip const> clips,
-            std::span<ActiveIdentity const> before, UniqueBase& base, std::uint32_t actor_id, std::uint64_t request,
+            std::span<ActiveIdentity const> before, EquipmentRoute const& route, UniqueBase& base,
+            std::uint32_t actor_id, std::uint64_t request,
             std::string_view phase, unsigned step)
         {
             if (clips.empty()) return true;
@@ -996,10 +1128,20 @@ namespace animation::behavior_graph::panel_clip_projection
                 if (found == nodes.end() || !found->nodeTemplate ||
                     std::ranges::contains(before, ActiveIdentity{ found->nodeTemplate, found->behavior }))
                     continue;
-                const ParentChainTopology path = trace_parent_chain({ ranges.data(), nodes.size() }, child_indices,
-                    static_cast<std::size_t>(found - nodes.begin()));
+                // Accessory hold loops have no authored end trigger. A looping equip can have one.
+                if (route.left_state && clip.clip->mode.get() != RE::hkbClipGenerator::kModeSinglePlay)
+                {
+                    const auto* const triggers = clip.clip->triggers.get();
+                    if (!triggers || !std::ranges::any_of(triggers->triggers,
+                            [](RE::hkClipTrigger const& trigger) { return trigger.relativeToEndOfClip; }))
+                        continue;
+                }
+                const std::size_t clip_index = static_cast<std::size_t>(found - nodes.begin());
+                const std::span active_ranges{ ranges.data(), nodes.size() };
+                const ParentChainTopology path = trace_parent_chain(active_ranges, child_indices, clip_index);
                 if (path.status != ParentChainStatus::e_ok) return false;
-                RE::hkbNode const* const posture = standing_branch(nodes, path, clip.owner);
+                RE::hkbNode const* const posture = standing_branch(nodes, path, active_ranges, child_indices,
+                    clip_index, clip.owner, route);
                 if (!posture) continue;
                 base.consider(clip.name.data());
                 logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase={} step={} base='{}' "
@@ -1096,16 +1238,27 @@ namespace animation::behavior_graph::panel_clip_projection
         logger::info("PANEL CLIP PROJECTION hooks=installed activate-route={}", oar::clip_activate::projection_route());
     }
 
-    std::string standing_equip_base(RE::BShkbAnimationGraph const& source, int previous_weapon_type, int weapon_type,
-        std::uint32_t actor_id, std::uint64_t request, EquippedWriteMode a_equipped_write,
+    std::string standing_transition_base(RE::BShkbAnimationGraph const& source,
+        std::array<std::uint32_t, 2> const& previous_forms, std::array<std::uint32_t, 2> const& current_forms,
+        bool unequip, std::uint32_t actor_id, std::uint64_t request, EquippedWriteMode a_equipped_write,
         PipelineShellMode a_pipeline_shell, CaptureModeGate a_mode_gate)
     {
+        const std::string_view action = unequip ? "unequip" : "equip";
         const auto fallback = [&](std::string_view reason, std::string_view detail = {}) -> std::string
         {
-            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=equip "
-                "outcome=fallback reason={} detail='{}'", actor_id, request, reason, detail);
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase={} "
+                "outcome=unavailable reason={} detail='{}'", actor_id, request, action, reason, detail);
             return {};
         };
+        const EquipmentHands previous_hands = read_equipment_hands(previous_forms);
+        const EquipmentHands current_hands = read_equipment_hands(current_forms);
+        const std::optional<EquipmentRoute> equipment = equipment_route(previous_hands, current_hands, unequip);
+        if (!equipment) return fallback(unequip ? "unequip-route-unavailable" : "equipment-route-unavailable");
+        const std::string_view equipped_group = equipment->keep_observed_off_hand ?
+            equipped_write_mode_name(a_equipped_write) : "observed";
+        const EquipmentHands& selected_hands = unequip ? previous_hands : current_hands;
+        const std::int32_t right_type = static_cast<std::int32_t>(selected_hands[Right_Hand].type);
+        const std::int32_t left_type = static_cast<std::int32_t>(selected_hands[Left_Hand].type);
         const std::string_view route = oar::clip_activate::projection_route();
         if (!s_installed || route.empty() || !shared_callbacks_intact() || !hook_intact(s_rebuild) ||
             !hook_intact(s_bindings) || !hook_intact(s_default_update) ||
@@ -1155,7 +1308,8 @@ namespace animation::behavior_graph::panel_clip_projection
             }
             const RE::hkbVariableInfo::VariableType type = data.variableInfos[index].m_type.get();
             if (type < RE::hkbVariableInfo::VARIABLE_TYPE_BOOL || type > RE::hkbVariableInfo::VARIABLE_TYPE_INT32 ||
-                ((i == Right_Type || i == Right_Equipped) && type == RE::hkbVariableInfo::VARIABLE_TYPE_BOOL))
+                ((i == Right_Type || i == Right_Equipped || i == Left_Type) &&
+                    type == RE::hkbVariableInfo::VARIABLE_TYPE_BOOL))
                 return fallback("input-type", Input_Names[i]);
             const std::int32_t word = window.source_words[static_cast<std::size_t>(index)].i;
             const std::int32_t observed = type == RE::hkbVariableInfo::VARIABLE_TYPE_BOOL ? (word & 0xFF) != 0 : word;
@@ -1165,6 +1319,12 @@ namespace animation::behavior_graph::panel_clip_projection
             // hand-class and equipped-flag words, not WEAPON_TYPEs.
             window.inputs[i] = { index, i <= Locomotion ? 0 : observed };
         }
+        if (!equipment->keep_observed_off_hand)
+        {
+            window.inputs[Right_Type].value = static_cast<std::int32_t>(previous_hands[Right_Hand].type);
+            window.inputs[Left_Type].value = static_cast<std::int32_t>(previous_hands[Left_Hand].type);
+        }
+        if (unequip && equipment->left_state) window.inputs[In_Move_Template].value = 1;
 
         RebuildScope rebuild_scope(window);
         oar::clip_activate::ProjectionScope clip_scope(window.capture);
@@ -1249,8 +1409,8 @@ namespace animation::behavior_graph::panel_clip_projection
             graph->nodeTemplateToCloneMap == source_graph->nodeTemplateToCloneMap ||
             graph->nodeCloneToTemplateMap == source_graph->nodeCloneToTemplateMap)
             return fallback("loaded-runtime-not-private");
-        const std::int32_t event_id = equip_event(*graph);
-        if (event_id < 0) return fallback("weapequip-unavailable");
+        const std::int32_t event_id = equip_event(*graph, equipment->event);
+        if (event_id < 0) return fallback("transition-event-unavailable", equipment->event);
         if (const auto rejection = preflight_authored(window, *graph->rootGenerator))
         {
             const std::uintptr_t module_base = REL::Module::get().base();
@@ -1265,12 +1425,14 @@ namespace animation::behavior_graph::panel_clip_projection
         window.capture.root = graph;
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=setup source-sneak={} "
             "source-graph={} private-graph={} shared-authored-root={} private-character={} private-event-queue={} "
-            "project={} bindings={} authored-nodes={} initial-right={} target-right={} activate-route={}",
+            "project={} bindings={} authored-nodes={} initial-right={} target-right={} initial-left={} target-left={} "
+            "activate-route={}",
             actor_id, request, source_sneak, static_cast<void const*>(source_graph), static_cast<void const*>(graph),
             graph->rootGenerator.get() == source_graph->rootGenerator.get(), static_cast<void const*>(&character),
             static_cast<void const*>(character.eventQueue.get()), static_cast<void const*>(project), static_cast<void const*>(bindings),
             window.authored.size(),
-            previous_weapon_type, weapon_type, route);
+            static_cast<std::int32_t>(previous_hands[Right_Hand].type), static_cast<std::int32_t>(current_hands[Right_Hand].type),
+            static_cast<std::int32_t>(previous_hands[Left_Hand].type), static_cast<std::int32_t>(current_hands[Left_Hand].type), route);
 
         static const REL::Relocation<ActivateCharacter> activate{ REL::ID(58453) };
         activate(&character);
@@ -1279,11 +1441,6 @@ namespace animation::behavior_graph::panel_clip_projection
         if (!graph->isActive || initial_nodes.empty() || !character.poseLocal || character.poseLocal == original.poseLocal ||
             window.active_rebuilds == 0)
             return fallback("private-activation-incomplete");
-        std::array<ActiveIdentity, Parent_Chain_Active_Node_Limit> initial_active;
-        const std::span<ActiveIdentity const> before{ initial_active.data(), initial_nodes.size() };
-        std::ranges::transform(initial_nodes, initial_active.begin(), [](RE::hkbNodeInfo const& node)
-        { return ActiveIdentity{ node.nodeTemplate, node.behavior }; });
-
         const auto readback = [&window](InputSlot input)
         {
             const std::int32_t index = window.inputs[input].index;
@@ -1291,8 +1448,8 @@ namespace animation::behavior_graph::panel_clip_projection
         };
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=setup-ready "
             "active={} sneak={} locomotion={} right-type={} right-equipped={} group={}",
-            actor_id, request, before.size(), readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped),
-            equipped_write_mode_name(a_equipped_write));
+            actor_id, request, initial_nodes.size(), readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped),
+            equipped_group);
         // v162 diagnostics: G6 records a real equip as currentDefaultState 0 -> 10 -> 1 with
         // iState 0 -> 9 and IsEquipping/bEquipUnequip transitions, while this projection only
         // writes nine input words. Dump the whole domain-sync set from the private graph
@@ -1344,24 +1501,15 @@ namespace animation::behavior_graph::panel_clip_projection
         std::int32_t selector_last_effective[2]{ -1, -1 };
         const auto sample_state_machine = [&](std::string_view tag)
         {
-            RE::hkbStateMachine const* machine = nullptr;
-            std::int32_t match_count = 0;
-            for (RE::hkbNodeInfo const& node : active_nodes(*graph))
-            {
-                if (!node.nodeClone) continue;
-                char const* const name = node.nodeClone->name.c_str();
-                if (!name || std::string_view{ name } != Default_Behavior_Name) continue;
-                if (*reinterpret_cast<std::uintptr_t const*>(node.nodeClone) != RE::VTABLE_hkbStateMachine[0].address())
-                    continue;
-                machine = static_cast<RE::hkbStateMachine const*>(node.nodeClone);
-                ++match_count;
-            }
+            const DefaultMachine active = default_machine(*graph);
+            RE::hkbStateMachine const* const machine = active.machine;
             const StateMachineSample sample = read_state_machine_sample(machine != nullptr,
                 machine ? machine->currentStateID : 0, machine ? machine->startStateID : 0,
                 machine ? machine->previousStateID : 0, machine ? machine->currentStateIndexAndEntered : 0,
                 machine ? machine->syncVariableIndex : -1, machine ? machine->isActive : false,
                 machine ? static_cast<std::int32_t>(machine->states.size()) : 0);
-            if (state_machine_in_equip_state(sample))
+            const bool in_equip_state = sample.found && sample.current_state_id == equipment->outer_state;
+            if (in_equip_state)
             {
                 ++equip_state_seen;
                 equip_state_last = sample.current_state_id;
@@ -1388,10 +1536,10 @@ namespace animation::behavior_graph::panel_clip_projection
             logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=sm tag={} found={} matches={} "
                 "state={} state-index={} entered={} start={} previous={} sync-index={} sync-word={} active={} states={} "
                 "equip-state={} can-reach-equip={}",
-                actor_id, request, tag, sample.found ? 1 : 0, match_count, sample.current_state_id,
+                actor_id, request, tag, sample.found ? 1 : 0, active.matches, sample.current_state_id,
                 sample.state_index, sample.entered ? 1 : 0, sample.start_state_id, sample.previous_state_id,
                 sample.sync_variable_index, sync_word, sample.is_active ? 1 : 0, sample.state_count,
-                state_machine_in_equip_state(sample) ? 1 : 0, state_machine_can_reach_equip(sample) ? 1 : 0);
+                in_equip_state ? 1 : 0, state_machine_can_reach_equip(sample) ? 1 : 0);
             return sample;
         };
         // Selector effective-index sampling. The retest table asks for the requested index at
@@ -1437,20 +1585,8 @@ namespace animation::behavior_graph::panel_clip_projection
         bool last_queue_valid = false;
         const auto sample_machine_identity = [&](std::string_view tag)
         {
-            RE::hkbStateMachine const* machine = nullptr;
-            std::uintptr_t authored = 0;
-            std::int32_t matches = 0;
-            for (RE::hkbNodeInfo const& node : active_nodes(*graph))
-            {
-                if (!node.nodeClone) continue;
-                char const* const name = node.nodeClone->name.c_str();
-                if (!name || std::string_view{ name } != Default_Behavior_Name) continue;
-                if (*reinterpret_cast<std::uintptr_t const*>(node.nodeClone) != RE::VTABLE_hkbStateMachine[0].address())
-                    continue;
-                machine = static_cast<RE::hkbStateMachine const*>(node.nodeClone);
-                authored = reinterpret_cast<std::uintptr_t>(node.nodeTemplate);
-                ++matches;
-            }
+            const auto [machine, node_template, matches] = default_machine(*graph);
+            const std::uintptr_t authored = reinterpret_cast<std::uintptr_t>(node_template);
             std::uint64_t queue_hash = 0;
             bool queue_hashed = false;
             EventQueueSnapshot queue_snapshot{};
@@ -1511,56 +1647,35 @@ namespace animation::behavior_graph::panel_clip_projection
             logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=substep tag={} idx={} found={} matches={} "
                 "instance={:#x} authored={:#x} state={} state-index={} entered={} active={} nodes={} "
                 "queue={:016x} queue-changed={} queue-count={} queue-cursor={} queue-capacity={} "
-                "queue-ids='{}' queue-truncated={} queue-implausible={} holds-weap-equip={}",
+                "queue-ids='{}' queue-truncated={} queue-implausible={} holds-request-event={}",
                 actor_id, request, tag, substep_count, sample.found ? 1 : 0, matches, sample.instance, sample.authored,
                 sample.state_id, sample.state_index, sample.entered ? 1 : 0, sample.is_active ? 1 : 0,
                 sample.active_nodes, sample.queue_hash, sample.queue_changed ? 1 : 0,
                 queue_snapshot.count, queue_snapshot.cursor, queue_snapshot.capacity,
                 format_event_ids(queue_snapshot, event_ids).data(), queue_snapshot.truncated ? 1 : 0,
-                queue_snapshot.implausible ? 1 : 0, snapshot_holds_event(queue_snapshot, Weap_Equip_Event_Id) ? 1 : 0);
+                queue_snapshot.implausible ? 1 : 0, snapshot_holds_event(queue_snapshot, event_id) ? 1 : 0);
             return sample;
         };
         log_domain("setup-ready");
         sample_state_machine("setup-ready");
         sample_selector("Weap_Equip_MSG", 0, "setup-ready");
         sample_selector("MacEquipMSG", 1, "setup-ready");
-        // v165: the SourceTimeline transient capture (2026-12-03, docs/diagnostics/
-        // world-equip-truth-20261203) settles both words against a real mace equip:
-        //   iRightHandType      0 -> 4   (index 35, 0.015 s after the equipment revision)
-        //   iRightHandEquipped  0 -> 4   (index 179, ~4.4 s later)
-        // Both carry the WEAPON_TYPE, not a boolean equipped flag. D3's five-word set used
-        // iRightHandEquipped=1 because that run observed a one-handed sword (type 1); v159
-        // copied it as a universal constant, so every weapon looked like a sword and the
-        // panel resolved Gunslicer's sword replacement instead of Smooth Mace.
-        // iRightHandType is also the hkbManualSelectorGenerator index (n=13), so 4 selects
-        // the mace branch there as well - the two readings are not in conflict.
-        //
-        // 2026-12-08 A/B: the retest contract asks for two isolated runs that differ only in
-        // iRightHandEquipped. The world reaches the standing equip subtree with 4/0 (v196:
-        // iRightHandType=4 in place, iRightHandEquipped still 0 when Mac_Equip activates), so
-        // `observed` reproduces the pre-draw world values while `weapon-type` keeps the shipped
-        // 4/4 pre-write. iRightHandType is always the target type: it is the selector input and
-        // the world already has it in place 714 ms before the transition.
-        window.inputs[Right_Type].value = weapon_type;
-        window.inputs[Right_Equipped].value
-            = equipped_write_value(a_equipped_write, window.inputs[Right_Equipped].value, weapon_type);
-        // v163: G6's v41 world sequence clears bIsInMT 1->0 as the equip begins (46.823,
-        // ~0.2 s after currentDefaultState enters 10). v162 showed the private graph sitting
-        // at bIsInMT=1 with currentDefaultState=0 for the whole drive, and WeapEquip moved
-        // no domain word at all. Writing this one word is the cheapest way to tell a gated
-        // event from an event the engine normally follows with its own domain writes.
-        window.inputs[In_Move_Template].value = 0;
+        window.inputs[Right_Type].value = right_type;
+        // Keep the v204 A/B scoped to the path with measured equipped-word semantics.
+        if (equipment->keep_observed_off_hand)
+            window.inputs[Right_Equipped].value =
+                equipped_write_value(a_equipped_write, window.inputs[Right_Equipped].value, right_type);
+        else
+            window.inputs[Left_Type].value = left_type;
+        window.inputs[In_Move_Template].value = equipment->left_state ? 1 : 0;
         write_inputs(window);
-        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=dispatch event=WeapEquip id={} "
-            "sneak={} locomotion={} right-type={} right-equipped={} left-type={} left-equipped={} magic={} left-ready={} right-ready={} in-mt={} "
-            "pipeline-shell={}",
-            actor_id, request, event_id, readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped),
-            readback(Left_Type), readback(Left_Equipped), readback(Magic), readback(Left_Magic), readback(Right_Magic),
-            readback(In_Move_Template), pipeline_shell_mode_name(a_pipeline_shell));
-
-        RE::hkbEvent event{};
-        event.id = static_cast<RE::hkbEventBase::SystemEventIDs>(event_id);
         static const REL::Relocation<DispatchEvent> dispatch{ REL::ID(58377) };
+        const auto dispatch_event = [&](std::int32_t id)
+        {
+            RE::hkbEvent event{};
+            event.id = static_cast<RE::hkbEventBase::SystemEventIDs>(id);
+            dispatch(graph, scratch->context(), &event);
+        };
         static const REL::Relocation<FramePipeline> pipeline{ REL::ID(63602) };
         static const REL::Relocation<EngineUpdateWrapper> engine_update{ REL::ID(63587) };
         static const REL::Relocation<SamplingBranch> sample{ REL::ID(63581) };
@@ -1613,13 +1728,82 @@ namespace animation::behavior_graph::panel_clip_projection
             sample(&scratch->shell(), static_cast<std::uint16_t>(scratch->shell().numAnimBones));
             if (a_trace_substeps) sample_machine_identity("after-sample");
         };
+
+        if (equipment->readied)
+        {
+            // Only the unequip request is armed. Priming uses the old hand types and advances
+            // the same private graph to a readied state through native events.
+            const ReadiedRoute& prime = *equipment->readied;
+            const auto current_state = [&]()
+            {
+                const DefaultMachine active = default_machine(*graph);
+                return active.matches == 1 && active.machine->isActive ? active.machine->currentStateID : -1;
+            };
+            const std::int32_t start_state = current_state();
+            std::int32_t state = start_state;
+            unsigned steps = 0;
+            const auto pump_while = [&](std::int32_t from)
+            {
+                while (state == from && steps < Readied_Prime_Steps && window.capture.failure.empty())
+                {
+                    drive_step(Time_Step, false);
+                    ++steps;
+                    state = current_state();
+                }
+            };
+            if (state == MT_Behavior_State_Id)
+            {
+                const std::int32_t enter = equip_event(*graph, prime.enter);
+                if (enter < 0) return fallback("unequip-prime-event-unavailable", prime.enter);
+                dispatch_event(enter);
+                state = current_state();
+                pump_while(MT_Behavior_State_Id);
+            }
+            if (state == prime.equip_state && window.capture.failure.empty())
+            {
+                const std::int32_t finish = equip_event(*graph, prime.finish);
+                if (finish < 0) return fallback("unequip-prime-event-unavailable", prime.finish);
+                dispatch_event(finish);
+                state = current_state();
+                pump_while(prime.equip_state);
+            }
+            if (state == prime.ready_state && window.capture.failure.empty())
+            {
+                drive_step(Time_Step, false);
+                ++steps;
+                state = current_state();
+            }
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=unequip-prime enter={} finish={} "
+                "start-state={} expected={} state={} steps={} armed={}", actor_id, request, prime.enter, prime.finish,
+                start_state, prime.ready_state, state, steps, window.armed);
+            if (!window.capture.failure.empty()) return fallback(window.capture.failure, "unequip-prime");
+            if (state != prime.ready_state) return fallback("unequip-readied-state-unavailable", std::to_string(state));
+            source_control.checkpoint("after-unequip-prime");
+            sample_state_machine("before-unequip");
+        }
+
+        const std::span baseline_nodes = active_nodes(*graph);
+        if (baseline_nodes.empty()) return fallback("active-topology-unavailable", "before-dispatch");
+        std::array<ActiveIdentity, Parent_Chain_Active_Node_Limit> baseline;
+        const std::span<ActiveIdentity const> before{ baseline.data(), baseline_nodes.size() };
+        std::ranges::transform(baseline_nodes, baseline.begin(), [](RE::hkbNodeInfo const& node)
+        { return ActiveIdentity{ node.nodeTemplate, node.behavior }; });
+
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase=dispatch event={} id={} "
+            "sneak={} locomotion={} right-type={} right-equipped={} left-type={} left-equipped={} magic={} left-ready={} right-ready={} in-mt={} "
+            "pipeline-shell={} target-state={} target-left-state={} action={}",
+            actor_id, request, equipment->event, event_id, readback(Sneak), readback(Locomotion), readback(Right_Type), readback(Right_Equipped),
+            readback(Left_Type), readback(Left_Equipped), readback(Magic), readback(Left_Magic), readback(Right_Magic),
+            readback(In_Move_Template), pipeline_shell_mode_name(a_pipeline_shell), equipment->outer_state,
+            equipment->left_state ? static_cast<std::int32_t>(*equipment->left_state) : -1, action);
+
         UniqueBase base;
         std::size_t checked = 0;
         const auto collect = [&](std::string_view phase, unsigned step)
         {
             const std::span clips{ window.clips.data() + checked, window.clip_count - checked };
             checked = window.clip_count;
-            return collect_standing_clips(*graph, clips, before, base, actor_id, request, phase, step);
+            return collect_standing_clips(*graph, clips, before, *equipment, base, actor_id, request, phase, step);
         };
         // v172: path-one check. The children that decide the equip branch are shareable and read
         // the source graph's value array, while the projection writes its own private one. Sample
@@ -1632,7 +1816,7 @@ namespace animation::behavior_graph::panel_clip_projection
         // just above for the dispatch log, so this only reads.
         sample_input_tables(*graph, *source_graph, "before-dispatch");
         window.armed = true;
-        dispatch(graph, scratch->context(), &event);
+        dispatch_event(event_id);
         sample_input_tables(*graph, *source_graph, "after-dispatch");
         // v179: the clone-gate census. Every clone/instance/sync consumer tests cloneState for
         // kClone first, so one distribution line says whether the equip reference is special or
@@ -1712,7 +1896,7 @@ namespace animation::behavior_graph::panel_clip_projection
                 // `same-instance-wrote` and `instance-replaced` need different fixes, so this one
                 // line is the round's answer rather than something to diff out of five rows.
                 const std::span samples{ substep_samples.data(), std::min(substep_count, substep_samples.size()) };
-                const RollbackVerdict verdict = classify_substep_rollback(samples);
+                const RollbackVerdict verdict = classify_substep_rollback(samples, equipment->outer_state);
                 // Two 48-byte traces cover eight boundaries with room for three-digit ids.
                 std::array<char, 48> states{};
                 std::array<char, 48> instances{};
@@ -1732,11 +1916,6 @@ namespace animation::behavior_graph::panel_clip_projection
             capture_mode_gate_name(a_mode_gate));
         log_domain("drive-done");
         sample_state_machine("drive-done");
-        // One line for the whole run: did the machine ever sit in Weap_Equip_State, and where did
-        // it end up? `held` means the transition survived every sample after entry; `rolled-back`
-        // means it entered and then left; `never-entered` means the event did not move the outer
-        // machine at all. The 2026-12-08 run showed why the exit has to be tracked separately:
-        // the machine reached 10 at after-dispatch and was back at 0 by after-update-1.
         std::array<char, 96> trail{};
         for (std::size_t i = 0; i < state_trail_used; ++i)
         {
@@ -1753,15 +1932,15 @@ namespace animation::behavior_graph::panel_clip_projection
         }
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=sm-summary group={} entered={} last={} "
             "exited={} trail='{}' outcome={} captured={} capture-calls={} single-play={} mode-gate={} "
-            "captured-names='{}' prefilter-modes='{}'",
-            actor_id, request, equipped_write_mode_name(a_equipped_write), equip_state_seen, equip_state_last,
+            "captured-names='{}' prefilter-modes='{}' action={}",
+            actor_id, request, equipped_group, equip_state_seen, equip_state_last,
             equip_state_exited ? 1 : 0, trail.data(),
             state_machine_outcome_name(classify_state_machine_outcome(equip_state_last >= 0, equip_state_seen > 0,
-                equip_state_exited)),
+                equip_state_exited, equip_state_last, unequip)),
             window.clip_count, window.capture_calls, window.single_play_calls,
-            capture_mode_gate_name(a_mode_gate), window.prefilter_names.data(), modes.data());
+            capture_mode_gate_name(a_mode_gate), window.prefilter_names.data(), modes.data(), action);
         if (base.ambiguous()) return fallback("ambiguous-base");
-        if (base.name().empty()) return fallback("no-standing-equip-activation");
+        if (base.name().empty()) return fallback(unequip ? "no-standing-unequip-activation" : "no-standing-equip-activation");
         // v160: the confirm step that re-collected clips after all three updates required the
         // captured clip to still be listable at the end of the drive. v159 showed why that
         // cannot hold: the equip clip activates during dispatch (new-active=true,

@@ -3,6 +3,8 @@
 //
 #pragma once
 
+#include "animation/behavior_graph/panel_clip_projection_policy.h"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -119,20 +121,13 @@ namespace animation::behavior_graph::panel_clip_projection
     // The equip branch lives at state 10 of the nine-state machine. Distinguishing "the private
     // graph never entered it" from "it entered and rolled back on the first update" is the whole
     // point of sampling this word at every checkpoint.
-    inline constexpr std::int32_t Weap_Equip_State_Id = 10;
-
     [[nodiscard]] inline bool state_machine_in_equip_state(StateMachineSample const& a_sample) noexcept
     {
         return a_sample.found && a_sample.current_state_id == Weap_Equip_State_Id;
     }
 
-    // The equip subtree is only reachable from Weap_Readied_State(1) with IsNPC==0, or from
-    // Weap_Unequip_State(12) with no condition. The MT_Behavior_State(0) edge carries the same
-    // WeapEquip(2) event but targets that machine's *inner* state 10 (MT_Shield_State), not the
-    // outer Weap_Equip_State. A private graph parked in state 0 therefore cannot reach the equip
-    // state whatever the event does, which is why sampling the starting state matters.
-    inline constexpr std::array<std::int32_t, 2> Reachable_Equip_Source_States{ 1, 12 };
     inline constexpr std::int32_t MT_Behavior_State_Id = 0;
+    inline constexpr std::array<std::int32_t, 3> Reachable_Equip_Source_States{ MT_Behavior_State_Id, 1, 12 };
 
     [[nodiscard]] inline std::span<std::int32_t const> reachable_equip_source_states() noexcept
     {
@@ -162,11 +157,13 @@ namespace animation::behavior_graph::panel_clip_projection
     // exit separately is required: the 2026-12-08 run reached state 10 at after-dispatch and was
     // back at 0 at after-update-1, and an entry-only rule reported `held` for it.
     [[nodiscard]] inline StateMachineOutcome classify_state_machine_outcome(bool a_found, bool a_entered_equip,
-        bool a_left_equip) noexcept
+        bool a_left_equip, std::int32_t a_last_state, bool unequip = false) noexcept
     {
         if (!a_found) return StateMachineOutcome::e_absent;
         if (!a_entered_equip) return StateMachineOutcome::e_never_entered;
-        return a_left_equip ? StateMachineOutcome::e_rolled_back : StateMachineOutcome::e_held;
+        if (!a_left_equip) return StateMachineOutcome::e_held;
+        return a_last_state == MT_Behavior_State_Id && !unequip ? StateMachineOutcome::e_rolled_back :
+            StateMachineOutcome::e_settled_after_entry;
     }
 
     [[nodiscard]] inline char const* state_machine_outcome_name(StateMachineOutcome a_outcome) noexcept
@@ -302,13 +299,13 @@ namespace animation::behavior_graph::panel_clip_projection
     };
 
     [[nodiscard]] inline RollbackVerdict classify_substep_rollback(
-        std::span<MachineIdentitySample const> a_samples) noexcept
+        std::span<MachineIdentitySample const> a_samples, std::int32_t a_equip_state = Weap_Equip_State_Id) noexcept
     {
         RollbackVerdict verdict{};
         if (a_samples.empty()) return verdict;
         std::size_t entered = a_samples.size();
         for (std::size_t i = 0; i < a_samples.size(); ++i)
-            if (a_samples[i].found && a_samples[i].state_id == Weap_Equip_State_Id)
+            if (a_samples[i].found && a_samples[i].state_id == a_equip_state)
             {
                 entered = i;
                 break;
@@ -329,7 +326,7 @@ namespace animation::behavior_graph::panel_clip_projection
 
         for (std::size_t i = entered + 1; i < a_samples.size(); ++i)
         {
-            if (a_samples[i].found && a_samples[i].state_id == Weap_Equip_State_Id) continue;
+            if (a_samples[i].found && a_samples[i].state_id == a_equip_state) continue;
             verdict.exited_index = i;
             verdict.queue_changed = any_queue_change(entered, i);
             // A missing instance is its own outcome: the machine left the active set entirely,

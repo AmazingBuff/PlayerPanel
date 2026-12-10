@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -100,6 +101,8 @@ namespace animation
         ActionKind kind;
         WeaponForm form;
         bool loop;
+        std::array<bool, 2> handoff_hands{ true, true };
+        bool projection_base_only = false;
     };
 }
 [[nodiscard]] inline std::vector<std::string_view> panel_idle_bases(animation::WeaponForm form)

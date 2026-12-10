@@ -4,6 +4,39 @@
 >
 > 证据文档：[排查总结](projection-line-summary.md)（已闭环的两个缺陷）、[扩域规格](expansion-spec.md)（逐域参数）、[槽表](weap-equip-msg-slots.md)（`Weap_Equip_MSG` 13 槽）、[clip 模式取证](clip-mode-origin.md)。
 
+## 双手装备投影实现与上机判据
+
+面板把换装前后的左右手 FormID 交给私有行为图。同一件双手武器在面板快照中占两个槽，图输入按一个右手武器处理。同 FormID 的两把单手武器保留为双持。图使用自己的事件表和手部类型，OAR 查询使用实际装备的物品与关键词。[投影入口](../../../src/animation/controller.cpp) · [事件规则](../../../src/animation/behavior_graph/panel_clip_projection_policy.h)
+
+在 AE 1.6.1170 的测试配置中开启 `PanelClipProjection=true`，使用默认的 `PanelClipProjectionShell=separate` 和 `PanelClipProjectionModeGate=looping`。默认 INI 继续关闭实验。以下为扩域上机用例，v204 的既有实测见下文。
+
+开启投影后，装备和卸装的过渡片段只使用私有图返回的原始 base。保留过渡与效果重查时继续用同一个 base。OAR 替换缺失或加载失败时可播放该 base。投影无候选、候选歧义或原始片段不可用时进入当前装备的待机。可开启 `DetailedAnimationTrace=true`，核对过渡请求的 `ANIMATION QUERY … bases=` 只有一个值，失败请求记录 `phase=transition outcome=idle`。
+
+| 用例 | 预期 |
+| --- | --- |
+| 右手原地装备剑、匕首、斧或钉锤，左手保持现状 | 保持 v204 的基础片段与 OAR 替换 |
+| 右手持武器，左手空手换匕首或盾牌 | 使用左手装备路径，右手武器保持原挂点 |
+| 两手分别从空手装备法术，再试右手法术与武器互换 | 空手走 `Magic_Equip`，直接替换使用相应的单手事件 |
+| 双手剑、双手斧、弓、弩、左右手法杖 | 核对图词、实际 clip 和对应装备动作，弩图输入为 `12` |
+| 单独拿起火把、右手武器加左手火把 | 独立装备片段须能在图中确认，原版火把使用既有待机或左臂层 |
+| 太刀、刺剑、矛或戟，搭配对应 OAR 包 | 核对实际 FormID 和条件所选的替换；自定义事件与变量需要对应行为图证据 |
+
+每轮保留 `phase=dispatch`、`phase=sm-summary`、`phase=equip`、`ANIMATION PANEL … accepted` 和 `phase=source-control`。成功用 *preferred-base* 与最终播放记录共同判定，源图快照应为 *stable*。单纯离开装备态进入就绪态会记为 *settled-after-entry*。
+
+### 卸装投影
+
+纯移除装备时使用卸装前的左右手类型。武器和法术分别通过原生图事件进入就绪态 `1` 和 `2`，再派发 `Unequip` 到 `12` 或 `13`。采集从就绪后的活动节点开始，OAR 用卸装前的 FormID 查询替换。[世界侧事件](../g6-con-v2-contract-20261122/README.md) · [HKX 状态表](../g5-transition-probe-v5-20261119/hkx/0_master_default_state_subtree.txt)
+
+| 用例 | 预期 |
+| --- | --- |
+| 移除右手剑、匕首、斧或钉锤，左手空手或保留法术 | `unequip-prime state=1 armed=false`，派发时保留卸装前的右手类型，进入 `12` |
+| 移除左手单持武器、双手武器、弓或弩 | 进入 `12`，检查实际原始片段。弩的归档卸装分支引用了 `CrossBow_Equip.hkx` |
+| 移除单独的左手或右手法术，或同时移除两手法术 | `unequip-prime state=2 armed=false`，进入 `13`，检查对应手的原始片段 |
+| 移除单独持有的火把或盾牌 | 派发部件退出事件，图有可确认的独立过渡时使用该片段 |
+| 双持中只移除一件，或武器与法术混持时只移除左手 | 当前缺少可靠的单手卸装事件证据，记录 `unequip-route-unavailable` 并进入当前装备的待机 |
+
+以 `phase=unequip outcome=preferred-base`、`query-hands=previous` 和最终 `accepted action=3` 判定链路是否跑通。记录原图 `outcome=stable`。一轮同时出现新装备时仍按换装路线求值。
+
 ## 一、已闭环：右手单手装备（type 1–4）
 
 五轮实机（剑/匕首/斧/斧/匕首）全部 `preferred-base` + 产品侧 `status=replacement`，零 fallback。

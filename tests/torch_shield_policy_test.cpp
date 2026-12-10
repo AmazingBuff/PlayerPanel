@@ -108,6 +108,18 @@ void typed_equip_names_are_seeded_into_the_base_animation_table()
         assert(std::ranges::find(names, typed) != names.end());
 }
 
+void handoff_only_reparents_the_changed_equipment_slots()
+{
+    using test_plugin::animation::ActionKind;
+    using test_plugin::animation::transition_handoff_hands;
+    assert(transition_handoff_hands(ActionKind::e_equip, { 1, 0 }, { 1, 2 }) ==
+        (std::array<bool, 2>{ false, true }));
+    assert(transition_handoff_hands(ActionKind::e_unequip, { 1, 2 }, { 0, 2 }) ==
+        (std::array<bool, 2>{ true, false }));
+    assert(transition_handoff_hands(ActionKind::e_equip, { 1, 2 }, { 3, 3 }) ==
+        (std::array<bool, 2>{ true, true }));
+}
+
 int main()
 {
     weather_flag_keeps_native_source_answer();
@@ -117,5 +129,6 @@ int main()
     arm_pose_change_gets_a_floored_handover_blend();
     one_handed_typed_base_follows_the_weapon_type();
     typed_equip_names_are_seeded_into_the_base_animation_table();
-    std::cout << "7 torch/shield policy cases passed (engine-free boundary)\n";
+    handoff_only_reparents_the_changed_equipment_slots();
+    std::cout << "8 torch/shield policy cases passed (engine-free boundary)\n";
 }

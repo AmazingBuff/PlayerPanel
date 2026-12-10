@@ -4,6 +4,7 @@
 #pragma once
 #include "animation/action.h"
 #include <array>
+#include <cstddef>
 #include <memory>
 namespace RE { class Actor; class NiAVObject; }
 PLUGIN_NAMESPACE_BEGIN
@@ -41,10 +42,8 @@ namespace animation
         bool apply_standing_pose(RE::NiAVObject& root);
         [[nodiscard]] bool ready() const;
         [[nodiscard]] std::uint64_t diagnostic_accepted_request() const;
-        // True while an equip transition has not reached its weaponDraw handoff (or an unequip
-        // transition has passed its sheathe handoff). The copy's mapped weapon is parked at its
-        // sheath node during that window.
-        [[nodiscard]] bool weapon_sheathed() const;
+        // Only the changing hand parks its mapped weapon at the sheath during a handoff.
+        [[nodiscard]] bool weapon_sheathed(std::size_t hand) const;
         [[nodiscard]] std::array<std::uint32_t, 2> unequip_model_hands() const;
         [[nodiscard]] std::string name() const;
     private:

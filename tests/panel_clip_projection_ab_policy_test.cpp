@@ -130,14 +130,10 @@ namespace
         assert(Default_Behavior_Name == "Default_Behavior");
     }
 
-    void only_readied_and_unequip_can_reach_the_equip_state()
+    void mt_readied_and_unequip_can_reach_the_equip_state()
     {
-        // 0_Master's MT_Behavior_State carries the same WeapEquip(2) event but its target state
-        // 10 is MT_Shield_State, an inner state - not this machine's Weap_Equip_State. Landing
-        // in state 0 therefore cannot reach the equip subtree, which is the whole reason the
-        // starting state has to be logged.
         auto mt = read_state_machine_sample(true, MT_Behavior_State_Id, 0, 0, 0, 179, true, 9);
-        assert(!state_machine_can_reach_equip(mt));
+        assert(state_machine_can_reach_equip(mt));
 
         auto readied = read_state_machine_sample(true, 1, 0, 0, 0, 179, true, 9);
         assert(state_machine_can_reach_equip(readied));
@@ -148,21 +144,18 @@ namespace
         auto absent = read_state_machine_sample(false, 1, 0, 0, 0, 179, true, 9);
         assert(!state_machine_can_reach_equip(absent));
 
-        assert(reachable_equip_source_states().size() == 2);
+        assert(reachable_equip_source_states().size() == 3);
     }
 
-    void outcome_separates_the_three_failure_shapes()
+    void outcome_distinguishes_completion_from_a_reset()
     {
-        assert(classify_state_machine_outcome(false, false, false) == StateMachineOutcome::e_absent);
-        assert(classify_state_machine_outcome(true, false, false) == StateMachineOutcome::e_never_entered);
-        assert(classify_state_machine_outcome(true, true, false) == StateMachineOutcome::e_held);
-        assert(classify_state_machine_outcome(true, true, true) == StateMachineOutcome::e_rolled_back);
-
-        // The 2026-12-08 run: state 10 at after-dispatch, back at 0 by after-update-1. An
-        // entry-only rule reported `held` for exactly this shape, so the exit must win.
-        assert(classify_state_machine_outcome(true, true, true) == StateMachineOutcome::e_rolled_back);
-        // Entering and staying is the only `held` case.
-        assert(classify_state_machine_outcome(true, true, false) == StateMachineOutcome::e_held);
+        assert(classify_state_machine_outcome(false, false, false, -1) == StateMachineOutcome::e_absent);
+        assert(classify_state_machine_outcome(true, false, false, 0) == StateMachineOutcome::e_never_entered);
+        assert(classify_state_machine_outcome(true, true, false, 10) == StateMachineOutcome::e_held);
+        assert(classify_state_machine_outcome(true, true, true, 0) == StateMachineOutcome::e_rolled_back);
+        assert(classify_state_machine_outcome(true, true, true, 0, true) == StateMachineOutcome::e_settled_after_entry);
+        assert(classify_state_machine_outcome(true, true, true, 1) == StateMachineOutcome::e_settled_after_entry);
+        assert(classify_state_machine_outcome(true, true, true, 2) == StateMachineOutcome::e_settled_after_entry);
 
         assert(std::string_view{ state_machine_outcome_name(StateMachineOutcome::e_absent) } == "absent");
         assert(std::string_view{ state_machine_outcome_name(StateMachineOutcome::e_never_entered) } == "never-entered");
@@ -432,8 +425,8 @@ int main()
     absent_sample_reports_nothing_else();
     equip_state_is_the_documented_id();
     the_hkx_node_name_is_the_literal_the_contract_uses();
-    only_readied_and_unequip_can_reach_the_equip_state();
-    outcome_separates_the_three_failure_shapes();
+    mt_readied_and_unequip_can_reach_the_equip_state();
+    outcome_distinguishes_completion_from_a_reset();
     selector_effective_index_tracks_a_change();
     absent_selector_reports_nothing();
     same_instance_holding_zero_is_a_commit();
