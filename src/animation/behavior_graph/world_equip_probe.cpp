@@ -197,6 +197,9 @@ namespace animation::behavior_graph
             bool was_panel_open{ false };
             std::uint32_t panel_closes{ 0 };
             std::uint32_t close_windows{ 0 };
+            // An open that arrived while a window was still running. The v208 run lost six of
+            // fourteen transitions to this, so it is counted rather than silently ignored.
+            std::uint32_t overlapped_opens{ 0 };
             Window window;
         };
 
@@ -866,6 +869,22 @@ namespace animation::behavior_graph
             WorldEquipItemKind a_current_kind = WorldEquipItemKind::kWeapon)
         {
             State& s = state();
+            // A window that is still running owns the event ring and the word baseline. The
+            // v208 run opened 14 windows and closed 8: each new open cleared the ring and the
+            // state trail of the window before it, so six transitions were recorded as `state`
+            // changes with no events at all. Refuse the overlap and let the running window finish
+            // instead; the dropped open is counted so the reader knows a transition was seen.
+            if (s.window.active)
+            {
+                ++s.overlapped_opens;
+                if (s.overlapped_opens <= 4)
+                    logger::info("WORLD EQUIP actor={:08x} status=window-open-skipped reason=window-active "
+                        "hand={} previous-kind={} current-kind={} elapsed={}ms skipped={}",
+                        s.actor, world_equip_hand_name(a_hand), world_equip_item_kind_name(a_previous_kind),
+                        world_equip_item_kind_name(a_current_kind),
+                        static_cast<long long>(s.window.elapsed_ms), s.overlapped_opens);
+                return;
+            }
             s.window = Window{};
             s.window.active = true;
             s.window.opened = std::chrono::steady_clock::now();
