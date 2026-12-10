@@ -107,8 +107,12 @@ namespace animation::behavior_graph
             WorldEquipItemKind kind{ WorldEquipItemKind::kEmpty };
             std::int32_t weapon_type{ World_Equip_No_Weapon };
             RE::FormID form{ 0 };
-            // Only filled for kOther: the raw FormType that failed every classification.
+            // The raw FormType the object reported, always filled. A torch reading as Spell is
+            // the disagreement this field exists to expose.
             std::int32_t form_type{ -1 };
+            // The form's display name. Without it a wrong FormID is just a number; with it the
+            // reader can see whether the object is the torch the player actually equipped.
+            std::array<char, 48> name{};
         };
 
         struct Window
@@ -389,10 +393,15 @@ namespace animation::behavior_graph
             const RE::FormID held_id = held->GetFormID();
             const RE::TESForm* const form = RE::TESForm::LookupByID(held_id);
             observation.form = held_id;
+            // Always record what the object claims to be, and its name. A torch reported as Spell
+            // means the pointer is not the left-hand item at all; the name makes that visible
+            // instead of leaving a FormID to guess at.
+            observation.form_type = static_cast<std::int32_t>(held->GetFormType());
+            if (char const* const text = held->GetName(); text && text[0])
+                std::snprintf(observation.name.data(), observation.name.size(), "%s", text);
             if (!form)
             {
                 observation.kind = WorldEquipItemKind::kOther;
-                observation.form_type = -1;
                 return observation;
             }
             if (auto const* const weapon = form->As<RE::TESObjectWEAP>())
@@ -870,13 +879,14 @@ namespace animation::behavior_graph
             window.last_right_form = right.form;
             window.last_left_form = left.form;
             ++window.hand_rows;
-            char row[320]{};
+            char row[420]{};
             std::snprintf(row, sizeof(row),
-                "channel=hands t=%lld ms right-kind=%s right-type=%d right-form=%08x right-ftype=%d "
-                "left-kind=%s left-type=%d left-form=%08x left-ftype=%d first=%d",
+                "channel=hands t=%lld ms right-kind=%s right-type=%d right-form=%08x right-ftype=%d right-name='%s' "
+                "left-kind=%s left-type=%d left-form=%08x left-ftype=%d left-name='%s' first=%d",
                 static_cast<long long>(window.elapsed_ms),
-                world_equip_item_kind_name(right.kind), right.weapon_type, right.form, right.form_type,
-                world_equip_item_kind_name(left.kind), left.weapon_type, left.form, left.form_type, first ? 1 : 0);
+                world_equip_item_kind_name(right.kind), right.weapon_type, right.form, right.form_type, right.name.data(),
+                world_equip_item_kind_name(left.kind), left.weapon_type, left.form, left.form_type, left.name.data(),
+                first ? 1 : 0);
             log_row(row);
         }
 
