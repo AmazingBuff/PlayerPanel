@@ -28,6 +28,7 @@ struct FigurePassRequest
 {
     RE::NiAVObject* root = nullptr;
     std::span<RE::NiAVObject* const> hidden_equipment;
+    std::span<RE::NiAVObject* const> hidden_scabbards;
     // The accumulator the passes are generated into (the UI3D one, ui3d->unk10). Its render mode and
     // its own camera decide how the figure projects.
     RE::BSShaderAccumulator* accumulator = nullptr;

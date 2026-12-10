@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include "RE/N/NiSmartPointer.h"
 #include "RE/N/NiTransform.h"
 namespace RE { class Actor; class NiAVObject; class NiNode; }
 PLUGIN_NAMESPACE_BEGIN
@@ -19,10 +20,8 @@ enum class HeldWeaponState : std::uint8_t { e_equipped, e_retained, e_hidden };
     return weapon == unequipping ? HeldWeaponState::e_retained : HeldWeaponState::e_hidden;
 }
 
-// A mapped equipment model with both parents it may live under. The model is mounted on the
-// hand at capture; the transition mount parks it on its captured sheath parent until the equip
-// clip reaches its weaponDraw event. A removed weapon stays attached to its own copy until
-// its Unequip handoff or supersession, then the studio stops submitting its geometry.
+// The model can move between the copied hand and sheath. Its separate scabbard stays on the
+// sheath and follows the same visibility lifetime when the equipment changes.
 struct HeldCopyMount
 {
     RE::NiAVObject* model = nullptr;
@@ -32,6 +31,7 @@ struct HeldCopyMount
     std::uint32_t weapon = 0;
     std::size_t slot = 0;
     HeldWeaponState state = HeldWeaponState::e_equipped;
+    RE::NiPointer<RE::NiAVObject> scabbard;
 };
 struct HeldDiagnosticIds
 {

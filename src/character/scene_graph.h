@@ -88,6 +88,7 @@ private:
     RE::NiTransform m_snapshot_root_world;
     RE::NiPoint3 m_snapshot_center;
     std::vector<SnapshotNode> m_snapshot_nodes;
+    std::vector<RE::NiAVObject*> m_hidden_scabbards;
     std::vector<HeldCopyMount> m_held_mounts;
     bool m_recentre_pending = false;
     RE::NiTransform m_calibrated_root;

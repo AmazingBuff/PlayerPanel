@@ -202,6 +202,16 @@ void weapon_removal_uses_a_short_blend_into_unarmed_idle()
     assert(!weapon_to_unarmed_handover(WeaponForm::kOneHanded, ActionKind::e_standing_idle, mt_idle));
 }
 
+void scabbard_mounting_uses_the_matching_variant()
+{
+    assert(is_weapon_scabbard_node("Scb"));
+    assert(is_weapon_scabbard_node("ScbLeft"));
+    assert(!is_weapon_scabbard_node("WeaponSword"));
+    assert(weapon_scabbard_name(false, true) == "Scb");
+    assert(weapon_scabbard_name(true, true) == "ScbLeft");
+    assert(weapon_scabbard_name(true, false) == "Scb");
+}
+
 int main()
 {
     default_equipment_idle_waits_for_native_goal_and_keeps_entry_snapshot();
@@ -211,5 +221,6 @@ int main()
     mt_idle_mode_keeps_the_same_standing_loop_for_equipment_changes();
     sheathed_weapon_nodes_follow_the_weapon_type_and_its_hand();
     weapon_removal_uses_a_short_blend_into_unarmed_idle();
-    std::cout << "7 panel idle policy/native preparation cases passed\n";
+    scabbard_mounting_uses_the_matching_variant();
+    std::cout << "8 panel idle policy/native preparation cases passed\n";
 }

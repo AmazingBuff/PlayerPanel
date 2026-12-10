@@ -5,6 +5,7 @@
 #include "character/equipment_state.h"
 #include "character/figure_audit.h"
 #include "character/snapshot_transform.h"
+#include "character/weapon_mount_policy.h"
 #include "animation/clip.h"
 #include "animation/settings.h"
 #include "render/studio/figure_passes.h"
@@ -98,7 +99,7 @@ namespace
         }
         if (const char* name = object->name.c_str(); name && name[0] && is_collision_helper(name))
             return true;
-        constexpr std::string_view tokens[] = { "Blood", "Flash", "Wisps", "SuperSpray", "pSmallFlare", "Scb", "Diamond", "ParticleSystem" };
+        constexpr std::string_view tokens[] = { "Blood", "Flash", "Wisps", "SuperSpray", "pSmallFlare", "Diamond", "ParticleSystem" };
         const std::string_view view{ object->name.c_str() ? object->name.c_str() : "" };
         for (const std::string_view token : tokens)
             if (view.find(token) != std::string_view::npos)
@@ -257,6 +258,7 @@ void SceneGraph::replace_graph(RE::NiPointer<RE::NiAVObject> graph)
             source_id(), m_monitor.request_generation, m_animation.diagnostic_accepted_request(), m_capture_id, m_trace_capture_reason,
             static_cast<void*>(previous.get()), static_cast<void*>(m_graph_object.get()), trace_transform(m_graph_object->local), trace_transform(m_graph_object->world));
     m_snapshot_nodes.clear();
+    m_hidden_scabbards.clear();
     m_recentre_pending = true;
     restore_fade(m_graph_object.get());
     const size_t pruned = prune_effect_objects(m_graph_object.get());
@@ -268,6 +270,8 @@ void SceneGraph::replace_graph(RE::NiPointer<RE::NiAVObject> graph)
     RE::BSVisit::TraverseScenegraphObjects(m_graph_object.get(), [&](RE::NiAVObject* object)
     {
         m_snapshot_nodes.push_back({ object, object->world, object->worldBound });
+        if (object->GetAppCulled() && is_weapon_scabbard_node(trace_object_name(object)))
+            m_hidden_scabbards.push_back(object);
         return RE::BSVisit::BSVisitControl::kContinue;
     });
     m_animation.retarget(*m_graph_object);
@@ -596,11 +600,14 @@ bool SceneGraph::draw(const RE::UI3DSceneManager* ui3d, const CommonStates& stat
     // reach the display.
     (void)m_animation.advance(*p_root);
     (void)update_held_weapons();
-    std::array<RE::NiAVObject*, 2> hidden_weapons{};
+    std::array<RE::NiAVObject*, 4> hidden_weapons{};
     std::size_t hidden_count = 0;
     for (HeldCopyMount const& mount : m_held_mounts)
         if (mount.state == HeldWeaponState::e_hidden)
+        {
             hidden_weapons[hidden_count++] = mount.model;
+            if (mount.scabbard) hidden_weapons[hidden_count++] = mount.scabbard.get();
+        }
 
     // Pull the detached light rig to the anchor and cascade it: the shader
     // reads NiLight::world.translate (v6.37) and this window is the only
@@ -610,6 +617,7 @@ bool SceneGraph::draw(const RE::UI3DSceneManager* ui3d, const CommonStates& stat
     const FigurePassRequest request{
         .root = p_root,
         .hidden_equipment = { hidden_weapons.data(), hidden_count },
+        .hidden_scabbards = m_hidden_scabbards,
         .accumulator = ui3d->unk10.get(),
         .camera = ui3d->camera.get(),
         .context = runtime.context,

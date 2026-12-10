@@ -8,7 +8,9 @@
 #include "RE/B/BSVisit.h"
 #include "RE/T/TESObjectWEAP.h"
 #include "RE/N/NiQuaternion.h"
+#include <algorithm>
 #include <array>
+#include <utility>
 PLUGIN_NAMESPACE_BEGIN
 namespace
 {
@@ -87,39 +89,80 @@ namespace
         return nullptr;
     }
 
-    void mount_sheathed_weapon(RE::NiAVObject& model, RE::NiNode& sheath, bool left)
+    void mount_model(RE::NiAVObject& model, RE::NiNode& mount, RE::NiTransform const& local)
     {
-        if (model.parent != &sheath)
+        if (model.parent != &mount)
         {
-            // A drawn weapon can leave a visible, separate scabbard at the sheath node.
-            const bool separate_scabbard = RE::BSVisit::TraverseScenegraphObjects(&sheath, [](RE::NiAVObject* node)
-            {
-                const std::string_view name = trace_object_name(node);
-                return (name == "Scb" || name == "ScbLeft") && !node->GetAppCulled() ?
-                    RE::BSVisit::BSVisitControl::kStop : RE::BSVisit::BSVisitControl::kContinue;
-            }) == RE::BSVisit::BSVisitControl::kStop;
-            const bool has_left_scabbard = left && RE::BSVisit::TraverseScenegraphObjects(&model, [](RE::NiAVObject* node)
-            {
-                return std::string_view(trace_object_name(node)) == "ScbLeft" ?
-                    RE::BSVisit::BSVisitControl::kStop : RE::BSVisit::BSVisitControl::kContinue;
-            }) == RE::BSVisit::BSVisitControl::kStop;
-            const std::string_view scabbard = has_left_scabbard ? "ScbLeft" : "Scb";
-
             RE::NiPointer<RE::NiAVObject> retained(&model);
-            const RE::NiTransform local = model.local;
             if (model.parent) model.parent->DetachChild(&model);
-            sheath.AttachChild(&model, true);
+            mount.AttachChild(&model, true);
             model.local = local;
+        }
+        mount.SetAppCulled(false);
+        model.SetAppCulled(false);
+    }
+
+    struct ScabbardNodes
+    {
+        RE::NiAVObject* regular = nullptr;
+        RE::NiAVObject* mirrored = nullptr;
+
+        void add(RE::NiAVObject* object)
+        {
+            const std::string_view name = trace_object_name(object);
+            if (name == Scabbard_Node && !regular) regular = object;
+            if (name == Left_Scabbard_Node && !mirrored) mirrored = object;
+        }
+
+        [[nodiscard]] RE::NiAVObject* select(bool left) const
+        {
+            return weapon_scabbard_name(left, mirrored != nullptr) == Left_Scabbard_Node ? mirrored : regular;
+        }
+    };
+
+    RE::NiPointer<RE::NiAVObject> retain_scabbard(RE::NiAVObject& model, RE::NiNode* sheath,
+        bool left, std::span<HeldCopyMount const> mounts)
+    {
+        RE::NiPointer<RE::NiAVObject> scabbard;
+        if (sheath)
+        {
+            ScabbardNodes embedded;
             RE::BSVisit::TraverseScenegraphObjects(&model, [&](RE::NiAVObject* object)
             {
-                const std::string_view name = trace_object_name(object);
-                if (name == "Scb" || name == "ScbLeft")
-                    object->SetAppCulled(separate_scabbard || name != scabbard);
+                if (object != &model) embedded.add(object);
                 return RE::BSVisit::BSVisitControl::kContinue;
             });
+            RE::NiAVObject* const attached = embedded.select(left);
+            if (model.parent != sheath || !attached)
+            {
+                ScabbardNodes already_stowed;
+                for (const auto& child : sheath->children)
+                {
+                    if (child && !child->GetAppCulled() && std::ranges::none_of(mounts, [&](HeldCopyMount const& mount)
+                        { return mount.scabbard.get() == child.get(); }))
+                        already_stowed.add(child.get());
+                }
+                scabbard.reset(already_stowed.select(left));
+            }
+            if (!scabbard && attached)
+            {
+                scabbard.reset(attached);
+                // The sheath receives the transform of the original model plus any nested offsets.
+                RE::NiTransform local = scabbard->local;
+                for (const RE::NiAVObject* parent = scabbard->parent; parent; parent = parent->parent)
+                {
+                    local = parent->local * local;
+                    if (parent == &model) break;
+                }
+                mount_model(*scabbard, *sheath, local);
+            }
         }
-        sheath.SetAppCulled(false);
-        model.SetAppCulled(false);
+        RE::BSVisit::TraverseScenegraphObjects(&model, [](RE::NiAVObject* object)
+        {
+            if (object && is_weapon_scabbard_node(trace_object_name(object))) object->SetAppCulled(true);
+            return RE::BSVisit::BSVisitControl::kContinue;
+        });
+        return scabbard;
     }
 }
 void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> originals,
@@ -129,7 +172,7 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
     const auto& biped = source.GetBiped(false);
     std::array<RE::TESForm*, 2> hands{ source.GetEquippedObject(false), source.GetEquippedObject(true) };
     const bool sheathed_preview = animation::panel_animation_mode() == animation::PanelAnimationMode::e_mt_idle;
-    const bool source_drawn = sheathed_preview && source.IsWeaponDrawn();
+    const bool source_drawn = source.IsWeaponDrawn();
     std::unordered_set<RE::NiAVObject*> held;
     std::unordered_set<RE::NiAVObject*> unplaced_weapons;
     std::size_t attached = 0, missing = 0;
@@ -152,7 +195,7 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
         if (sheathed_preview && !weapon) continue;
         if (!weapon && !form->IsArmor() && !form->As<RE::TESObjectLIGH>()) continue;
         const bool two_handed = weapon && both_hands(*weapon);
-        const bool same_form_dual = sheathed_preview && weapon && !two_handed && hands[1 - hand] == form;
+        const bool same_form_dual = weapon && !two_handed && hands[1 - hand] == form;
         const bool bow = weapon && (weapon->GetWeaponType() == RE::WEAPON_TYPE::kBow || weapon->GetWeaponType() == RE::WEAPON_TYPE::kCrossbow);
         const std::string_view target_name = bow || hand == 1 || form->IsArmor() ? "SHIELD" : "WEAPON";
         RE::NiNode* target = mount(target_name);
@@ -192,19 +235,24 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
                 if (original->name.c_str() && std::string_view(original->name.c_str()) == node_name.data())
                     consider_copy(copy_of(original), original);
         }
+        const bool left = hand == 1 && !two_handed;
+        RE::NiNode* const weapon_sheath = weapon && model && !ambiguous ? resolve_sheath_parent(
+            *model, copies, weapon_sheath_nodes(weapon->GetWeaponType(), left), source_drawn) : nullptr;
+        const std::span<HeldCopyMount const> already_mounted = mounts ?
+            std::span<HeldCopyMount const>(*mounts) : std::span<HeldCopyMount const>{};
         if (sheathed_preview && model && !ambiguous)
         {
-            const bool left = hand == 1 && !two_handed;
-            RE::NiNode* const sheath = resolve_sheath_parent(*model, copies,
-                weapon_sheath_nodes(weapon->GetWeaponType(), left), source_drawn);
-            if (sheath)
+            const RE::NiTransform local = model->local;
+            RE::NiPointer<RE::NiAVObject> scabbard;
+            if (weapon_sheath)
             {
-                mount_sheathed_weapon(*model, *sheath, left);
+                scabbard = retain_scabbard(*model, weapon_sheath, left, already_mounted);
+                mount_model(*model, *weapon_sheath, local);
                 ++attached;
                 if (animation::detailed_animation_trace())
-                    logger::info("SCOPY SHEATH actor={:08x} request={} capture={} form={:08x} side={} node='{}'",
+                    logger::info("SCOPY SHEATH actor={:08x} request={} capture={} form={:08x} side={} node='{}' scabbard='{}'",
                         source.GetFormID(), ids.request, ids.capture, form->GetFormID(), hand == 0 ? "right" : "left",
-                        trace_object_name(sheath));
+                        trace_object_name(weapon_sheath), trace_object_name(scabbard.get()));
             }
             else
             {
@@ -214,8 +262,8 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
                     source.GetFormID(), ids.request, ids.capture, form->GetFormID(), hand == 0 ? "right" : "left");
             }
             if (mounts)
-                mounts->push_back({ model, target, sheath, model->local, form->GetFormID(), hand,
-                    sheath ? HeldWeaponState::e_equipped : HeldWeaponState::e_hidden });
+                mounts->push_back({ model, target, weapon_sheath, local, form->GetFormID(), hand,
+                    weapon_sheath ? HeldWeaponState::e_equipped : HeldWeaponState::e_hidden, std::move(scabbard) });
             held.insert(model);
             if (two_handed) break;
             continue;
@@ -230,36 +278,31 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
         }
         else
         {
-            RE::NiPointer<RE::NiAVObject> retained(model);
             const RE::NiTransform local = model->local;
-            RE::NiNode* const sheath_parent = model->parent;
+            RE::NiNode* const sheath_parent = weapon ? weapon_sheath : model->parent;
             if (animation::detailed_animation_trace())
             {
                 const RE::NiQuaternion rotation(local.rotate);
                 logger::info("SCOPY MOUNT-MAP actor={:08x} request={} accepted-request={} capture={} graph={} form={:08x} side={} source-model={} source-name='{}' copy-model={} copy-name='{}' previous-parent={} previous-name='{}' target-parent={} target-name='{}' retained-local-t=({:.4f},{:.4f},{:.4f}) qxyzw=({:.4f},{:.4f},{:.4f},{:.4f}) s={:.6f}",
                     source.GetFormID(), ids.request, ids.accepted_request, ids.capture, static_cast<void*>(copies.front()), form->GetFormID(),
                     hand == 0 ? "right" : "left", static_cast<void*>(source_model), trace_object_name(source_model),
-                    static_cast<void*>(model), trace_object_name(model), static_cast<void*>(sheath_parent), trace_object_name(sheath_parent),
+                    static_cast<void*>(model), trace_object_name(model), static_cast<void*>(model->parent), trace_object_name(model->parent),
                     static_cast<void*>(target), trace_object_name(target), local.translate.x, local.translate.y, local.translate.z,
                     rotation.x, rotation.y, rotation.z, rotation.w, local.scale);
             }
-            if (model->parent != target)
+            RE::NiPointer<RE::NiAVObject> scabbard;
+            if (weapon)
             {
-                if (model->parent) model->parent->DetachChild(model);
-                target->AttachChild(model, true);
-                model->local = local;
+                scabbard = retain_scabbard(*model, sheath_parent, left, already_mounted);
+                if (scabbard && animation::detailed_animation_trace())
+                    logger::info("SCOPY SCABBARD actor={:08x} request={} capture={} form={:08x} side={} node='{}' parent='{}'",
+                        source.GetFormID(), ids.request, ids.capture, form->GetFormID(), hand == 0 ? "right" : "left",
+                        trace_object_name(scabbard.get()), trace_object_name(scabbard->parent));
             }
+            mount_model(*model, *target, local);
             if (mounts && (weapon || (sheath_parent && sheath_parent != target)))
-                mounts->push_back({ model, target, sheath_parent, local, weapon ? form->GetFormID() : 0, hand });
-            target->SetAppCulled(false);
-            model->SetAppCulled(false);
-            RE::BSVisit::TraverseScenegraphObjects(model, [](RE::NiAVObject* object)
-            {
-                const std::string_view name = object->name.c_str() ? object->name.c_str() : "";
-                const bool sheath = name == "Scb" || name == "ScbLeft";
-                if (sheath) object->SetAppCulled(true);
-                return RE::BSVisit::BSVisitControl::kContinue;
-            });
+                mounts->push_back({ model, target, sheath_parent, local, weapon ? form->GetFormID() : 0, hand,
+                    HeldWeaponState::e_equipped, std::move(scabbard) });
             held.insert(model);
             ++attached;
         }

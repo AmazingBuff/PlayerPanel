@@ -8,6 +8,19 @@
 #include <string_view>
 
 PLUGIN_NAMESPACE_BEGIN
+inline constexpr std::string_view Scabbard_Node = "Scb";
+inline constexpr std::string_view Left_Scabbard_Node = "ScbLeft";
+
+[[nodiscard]] inline constexpr bool is_weapon_scabbard_node(std::string_view name) noexcept
+{
+    return name == Scabbard_Node || name == Left_Scabbard_Node;
+}
+
+[[nodiscard]] inline constexpr std::string_view weapon_scabbard_name(bool left, bool has_left_scabbard) noexcept
+{
+    return left && has_left_scabbard ? Left_Scabbard_Node : Scabbard_Node;
+}
+
 struct WeaponSheathNodes
 {
     std::string_view primary;
