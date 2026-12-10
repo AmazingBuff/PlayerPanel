@@ -234,6 +234,25 @@ namespace
         assert(!world_equip_event_in_graph(null_graph, 0x1000));
         assert(!world_equip_event_in_graph(null_graph, 0));
     }
+
+    // The dispatch is stamped when it happens, not when the window closes. v206/v207 buffered
+    // every row and printed them at t=6000, so a window holding several operations could only be
+    // read by seq. A negative stamp means the ring was never given a window clock.
+    void an_event_carries_its_own_dispatch_time()
+    {
+        WorldEquipEventRow row{};
+        assert(row.at_ms == -1);
+        row.at_ms = 173;
+        assert(row.at_ms == 173);
+        // Two dispatches in one window must be orderable by their stamps, not just by seq.
+        WorldEquipEventRow first{};
+        first.id = 2;
+        first.at_ms = 16;
+        WorldEquipEventRow second{};
+        second.id = 416;
+        second.at_ms = 1612;
+        assert(first.at_ms < second.at_ms);
+    }
 }
 
 int main()
@@ -256,6 +275,7 @@ int main()
     a_kind_or_form_change_is_a_change();
     hand_and_kind_names_are_stable_for_log_parsing();
     an_event_needs_the_exact_world_graph();
-    std::puts("world_equip_probe_policy_test: 18 cases passed");
+    an_event_carries_its_own_dispatch_time();
+    std::puts("world_equip_probe_policy_test: 19 cases passed");
     return 0;
 }

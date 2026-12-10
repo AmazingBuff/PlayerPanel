@@ -416,6 +416,8 @@ namespace animation::behavior_graph
             bool armed{ false };
             std::uintptr_t watch_graph{ 0 };
             bool installed{ false };
+            // The window clock the dispatch stamps are measured against.
+            std::chrono::steady_clock::time_point opened{};
         };
 
         EventRing& event_ring()
@@ -438,6 +440,12 @@ namespace animation::behavior_graph
             row.id = static_cast<std::uint32_t>(a_event->id);
             row.graph = graph;
             row.in_world_graph = ring.watch_graph != 0 && graph == ring.watch_graph;
+            // Stamp the dispatch against the window clock. The ring is filled while the window
+            // runs but printed at close, so without this every row would carry the close time.
+            row.at_ms = ring.opened.time_since_epoch().count() == 0
+                ? -1
+                : std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - ring.opened).count();
             if (ring.count < ring.rows.size())
             {
                 ring.rows[ring.count++] = row;
@@ -880,6 +888,7 @@ namespace animation::behavior_graph
                 ring.watch_graph = 0;
                 ring.count = 0;
                 ring.dropped = 0;
+                ring.opened = s.window.opened;
             }
             // Establish the ring watermark. The activations already in the ring happened before
             // the equip was observed, so none of them may be attributed to this window. drain()
@@ -936,10 +945,10 @@ namespace animation::behavior_graph
                 if (mine) ++in_world;
                 else ++foreign;
                 ++window.event_rows;
-                char text[192]{};
+                char text[208]{};
                 std::snprintf(text, sizeof(text),
                     "channel=events t=%lld ms seq=%zu id=%u(%s) graph=%p in-world-graph=%d",
-                    static_cast<long long>(window.elapsed_ms), i + 1, row.id,
+                    static_cast<long long>(row.at_ms), i + 1, row.id,
                     world_equip_event_name(row.id), reinterpret_cast<void*>(row.graph), mine ? 1 : 0);
                 log_row(text);
             }

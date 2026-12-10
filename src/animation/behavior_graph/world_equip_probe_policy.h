@@ -252,6 +252,11 @@ namespace animation::behavior_graph
         std::uint32_t id{ 0 };
         std::uintptr_t graph{ 0 };
         bool in_world_graph{ false };
+        // Milliseconds since the window opened, stamped when the dispatch happened. The v206/v207
+        // runs buffered every event and printed them at close, so all rows carried the same
+        // t=6000 and the ordering against currentDefaultState had to be inferred from seq. That
+        // is enough to name an id but not to say which event moved which transition.
+        std::int64_t at_ms{ -1 };
     };
 
     // Only an event that reached the actor's own graph can explain the actor's transition. A
