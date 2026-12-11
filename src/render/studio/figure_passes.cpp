@@ -117,10 +117,10 @@ FigurePassStats draw_figure_passes(FigurePassRequest const& a_request)
     RE::NiCamera const* const camera = a_request.camera;
     RE::BSVisit::TraverseScenegraphGeometries(a_request.root, [&](RE::BSGeometry* a_geometry)
     {
-        if (!a_request.hidden_equipment.empty() || !a_request.hidden_scabbards.empty())
+        if (!a_request.hidden_equipment.empty() || !a_request.hidden_snapshot_objects.empty())
             for (RE::NiAVObject const* node = a_geometry; node; node = node->parent)
                 if (std::ranges::find(a_request.hidden_equipment, node) != a_request.hidden_equipment.end() ||
-                    std::ranges::find(a_request.hidden_scabbards, node) != a_request.hidden_scabbards.end())
+                    std::ranges::find(a_request.hidden_snapshot_objects, node) != a_request.hidden_snapshot_objects.end())
                     return RE::BSVisit::BSVisitControl::kContinue;
         const RE::BSGeometry::GEOMETRY_RUNTIME_DATA& geom_rt = a_geometry->GetGeometryRuntimeData();
         if (!geom_rt.shaderProperty)

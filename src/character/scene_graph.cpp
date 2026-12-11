@@ -18,6 +18,7 @@ namespace
 {
     constexpr float Studio_Figure_Scale = 0.35f;
     constexpr float Studio_Depth = 485.0f;
+    constexpr std::chrono::milliseconds Ied_Sample_Interval{ 150 };
 
     const char* trace_object_name(RE::NiAVObject const* object)
     {
@@ -67,7 +68,7 @@ namespace
             const char* const name = node->name.c_str();
             if (!name || !name[0])
                 continue;
-            if (std::strstr(name, "Weapon") != nullptr || std::strstr(name, "Quiver") != nullptr ||
+            if (is_ied_display_root(*node) || std::strstr(name, "Weapon") != nullptr || std::strstr(name, "Quiver") != nullptr ||
                 std::strstr(name, "Ammo") != nullptr)
                 return true;
         }
@@ -79,7 +80,7 @@ namespace
     // and were never drawn by the world renderer, so their device buffers stay null and
     // they cannot be drawn in the studio either. Keep the body, its gear and equipped
     // weapons, and drop the rest (the user asked for exactly this scope).
-    bool is_effect_object(RE::NiAVObject* object)
+    bool is_effect_object(RE::NiAVObject* object, bool ied_display)
     {
         if (object->AsParticlesGeom())
             return true;
@@ -99,24 +100,36 @@ namespace
         }
         if (const char* name = object->name.c_str(); name && name[0] && is_collision_helper(name))
             return true;
-        constexpr std::string_view tokens[] = { "Blood", "Flash", "Wisps", "SuperSpray", "pSmallFlare", "Diamond", "ParticleSystem" };
-        const std::string_view view{ object->name.c_str() ? object->name.c_str() : "" };
-        for (const std::string_view token : tokens)
-            if (view.find(token) != std::string_view::npos)
-                return true;
+        if (!ied_display)
+        {
+            constexpr std::string_view tokens[] = { "Blood", "Flash", "Wisps", "SuperSpray", "pSmallFlare", "Diamond", "ParticleSystem" };
+            const std::string_view view{ object->name.c_str() ? object->name.c_str() : "" };
+            for (const std::string_view token : tokens)
+                if (view.find(token) != std::string_view::npos)
+                    return true;
+        }
         // A duplicated spell light would keep lighting the world from the copy. NiAVObject
         // exposes no AsLight(), so the runtime type name is the available discriminator.
         const char* const rtti = object->GetRTTI() ? object->GetRTTI()->GetName() : nullptr;
         return rtti && std::strstr(rtti, "Light") != nullptr;
     }
 
-    size_t prune_effect_objects(RE::NiAVObject* root)
+    struct PrunedFigureObjects
     {
-        std::vector<RE::NiNode*> stack{ root->AsNode() };
+        std::size_t effects;
+        std::size_t ied_kept;
+        std::size_t ied_hidden;
+    };
+
+    PrunedFigureObjects prune_figure_objects(RE::NiAVObject* root, bool show_ied_displays,
+        std::vector<RE::NiAVObject*>& hidden)
+    {
+        PrunedFigureObjects result{};
+        std::vector<std::pair<RE::NiNode*, bool>> stack{ { root->AsNode(), false } };
         std::vector<RE::NiAVObject*> dropped;
         while (!stack.empty())
         {
-            RE::NiNode* node = stack.back();
+            const auto [node, parent_is_ied] = stack.back();
             stack.pop_back();
             if (!node)
                 continue;
@@ -124,13 +137,23 @@ namespace
             {
                 if (!child)
                     continue;
-                if (is_effect_object(child.get()))
+                const bool display_root = !parent_is_ied && is_ied_display_root(*child);
+                const bool ied_display = parent_is_ied || display_root;
+                if (ied_display && (!show_ied_displays || child->GetAppCulled()))
                 {
-                    dropped.push_back(child.get());
+                    hidden.push_back(child.get());
+                    if (display_root) ++result.ied_hidden;
                     continue;
                 }
+                if (is_effect_object(child.get(), ied_display))
+                {
+                    dropped.push_back(child.get());
+                    ++result.effects;
+                    continue;
+                }
+                if (display_root) ++result.ied_kept;
                 if (RE::NiNode* child_node = child->AsNode())
-                    stack.push_back(child_node);
+                    stack.emplace_back(child_node, ied_display);
             }
         }
         for (RE::NiAVObject* object : dropped)
@@ -138,7 +161,7 @@ namespace
             if (RE::NiNode* parent = object->parent)
                 parent->DetachChild(object);
         }
-        return dropped.size();
+        return result;
     }
 
     void union_sphere(SkinnedBound& out, const RE::NiPoint3& center, float radius)
@@ -258,20 +281,24 @@ void SceneGraph::replace_graph(RE::NiPointer<RE::NiAVObject> graph)
             source_id(), m_monitor.request_generation, m_animation.diagnostic_accepted_request(), m_capture_id, m_trace_capture_reason,
             static_cast<void*>(previous.get()), static_cast<void*>(m_graph_object.get()), trace_transform(m_graph_object->local), trace_transform(m_graph_object->world));
     m_snapshot_nodes.clear();
-    m_hidden_scabbards.clear();
+    m_hidden_snapshot_objects.clear();
     m_recentre_pending = true;
     restore_fade(m_graph_object.get());
-    const size_t pruned = prune_effect_objects(m_graph_object.get());
+    const bool show_ied = animation::show_ied_displays();
+    const PrunedFigureObjects pruned = prune_figure_objects(m_graph_object.get(), show_ied, m_hidden_snapshot_objects);
+    if (show_ied || pruned.ied_hidden)
+        logger::info("SCOPY IED actor={:08x} request={} capture={} enabled={} kept={} hidden={}", source_id(),
+            m_monitor.request_generation, m_capture_id, show_ied, pruned.ied_kept, pruned.ied_hidden);
     m_snapshot_root_world = m_graph_object->world;
     const SkinnedBound bound = measure_skinned_bound(m_graph_object.get());
     m_snapshot_center = bound.valid ? bound.center : m_graph_object->worldBound.center;
     logger::info("SCOPY FRAME actor={:08x} skinned-bound valid={} radius={:.1f} center=({:.1f},{:.1f},{:.1f}) graph-bound radius={:.1f} scale={:.2f} pruned-nodes={}",
-        source_id(), bound.valid, bound.radius, m_snapshot_center.x, m_snapshot_center.y, m_snapshot_center.z, m_graph_object->worldBound.radius, Studio_Figure_Scale, pruned);
+        source_id(), bound.valid, bound.radius, m_snapshot_center.x, m_snapshot_center.y, m_snapshot_center.z, m_graph_object->worldBound.radius, Studio_Figure_Scale, pruned.effects);
     RE::BSVisit::TraverseScenegraphObjects(m_graph_object.get(), [&](RE::NiAVObject* object)
     {
         m_snapshot_nodes.push_back({ object, object->world, object->worldBound });
-        if (object->GetAppCulled() && is_weapon_scabbard_node(trace_object_name(object)))
-            m_hidden_scabbards.push_back(object);
+        if (object->GetAppCulled() && is_weapon_scabbard_node(trace_object_name(object)) && !is_in_ied_display(*object))
+            m_hidden_snapshot_objects.push_back(object);
         return RE::BSVisit::BSVisitControl::kContinue;
     });
     m_animation.retarget(*m_graph_object);
@@ -349,6 +376,8 @@ void SceneGraph::close_session()
     if (m_monitor.session_active) m_animation.reset("panel-close");
     m_monitor.session_active = false;
     m_monitor.capture_pending = true;
+    m_monitor.ied_displays = {};
+    m_monitor.next_ied_sample = {};
     m_monitor.dirty_reason.clear();
 }
 
@@ -387,16 +416,29 @@ void SceneGraph::update_monitor(RE::Actor& source, std::uint64_t revision,
 
 bool SceneGraph::capture_due(RE::Actor& source, std::uint64_t revision, bool manual)
 {
+    RE::NiAVObject* const root = source.Get3D(false);
+    if (!root) return false;
     const bool sample = m_monitor.refresh.needs_sample(revision);
-    const bool settled = sample && m_monitor.refresh.sample(revision, figure_measure_assembly(*source.Get3D(false)).signature());
-    if (animation::detailed_animation_trace() && (m_monitor.capture_pending || settled || manual))
+    const bool settled = sample && m_monitor.refresh.sample(revision, figure_measure_assembly(*root).signature());
+    bool ied_changed = false;
+    if (!sample && !manual && !m_monitor.capture_pending && animation::show_ied_displays() && ied_display_provider_loaded())
     {
-        m_trace_capture_reason = manual ? "manual" : m_monitor.capture_pending ? "capture-pending" : "equipment-settled";
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= m_monitor.next_ied_sample)
+        {
+            m_monitor.next_ied_sample = now + Ied_Sample_Interval;
+            ied_changed = m_monitor.ied_displays.observe(ied_display_signature(*root));
+        }
+    }
+    if (animation::detailed_animation_trace() && (m_monitor.capture_pending || settled || manual || ied_changed))
+    {
+        m_trace_capture_reason = manual ? "manual" : m_monitor.capture_pending ? "capture-pending" :
+            ied_changed ? "ied-display" : "equipment-settled";
         logger::info("SCOPY CAPTURE-DUE actor={:08x} request={} accepted-request={} next-capture={} request-reason='{}' reason={} pending={} sampled={} settled={} manual={} revision={} graph={}",
             source_id(), m_monitor.request_generation, m_animation.diagnostic_accepted_request(), m_capture_id + 1, m_monitor.observed.reason,
             m_trace_capture_reason, m_monitor.capture_pending, sample, settled, manual, revision, static_cast<void*>(m_graph_object.get()));
     }
-    return m_monitor.capture_pending || settled || manual;
+    return m_monitor.capture_pending || settled || manual || ied_changed;
 }
 
 void SceneGraph::capture_result(bool accepted, bool opening)
@@ -617,7 +659,7 @@ bool SceneGraph::draw(const RE::UI3DSceneManager* ui3d, const CommonStates& stat
     const FigurePassRequest request{
         .root = p_root,
         .hidden_equipment = { hidden_weapons.data(), hidden_count },
-        .hidden_scabbards = m_hidden_scabbards,
+        .hidden_snapshot_objects = m_hidden_snapshot_objects,
         .accumulator = ui3d->unk10.get(),
         .camera = ui3d->camera.get(),
         .context = runtime.context,

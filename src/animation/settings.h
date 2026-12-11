@@ -16,6 +16,7 @@ namespace animation
     void load_settings();
     [[nodiscard]] PanelAnimationMode panel_animation_mode();
     [[nodiscard]] UnarmedIdle unarmed_idle_setting();
+    [[nodiscard]] bool show_ied_displays();
     [[nodiscard]] bool detailed_animation_trace();
     [[nodiscard]] bool behavior_graph_probe();
     [[nodiscard]] behavior_graph::IndependentGraphMode independent_graph_setting();

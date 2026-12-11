@@ -24,6 +24,7 @@
 #include "animation/dac/session.h"
 #include "RE/H/hkaAnimation.h"
 #include "animation/variant_state.h"
+#include "character/ied_displays.h"
 #include "character/snapshot_transform.h"
 
 #include "RE/A/AnimationFileManagerSingleton.h"
@@ -1233,7 +1234,8 @@ void AnimationController::retarget(RE::NiAVObject& root)
     state.display.retarget();
     RE::BSVisit::TraverseScenegraphObjects(&root, [&](RE::NiAVObject* node)
     {
-        if (node != &root && node->name.c_str()) state.nodes.try_emplace(node->name.c_str(), node);
+        if (node != &root && node->name.c_str() && !is_in_ied_display(*node))
+            state.nodes.try_emplace(node->name.c_str(), node);
         return RE::BSVisit::BSVisitControl::kContinue;
     });
     for (Proposal* proposal : { state.active.get(), state.pending.get(), state.outgoing.get() })

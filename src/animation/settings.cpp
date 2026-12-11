@@ -10,6 +10,7 @@ namespace
 {
     PanelAnimationMode g_panel_animation_mode = PanelAnimationMode::e_equipment;
     UnarmedIdle g_unarmed_idle = Default_Unarmed_Idle;
+    bool g_show_ied_displays = false;
     bool g_detailed_animation_trace = false;
     bool g_behavior_graph_probe = false;
     behavior_graph::IndependentGraphMode g_independent_graph = behavior_graph::IndependentGraphMode::off;
@@ -77,6 +78,7 @@ void load_settings()
     char const* value = ini.GetValue("Animation", "UnarmedIdle", "non_combat_loop");
     std::optional<UnarmedIdle> parsed = parse_unarmed_idle(value);
     g_unarmed_idle = parsed.value_or(Default_Unarmed_Idle);
+    g_show_ied_displays = ini.GetBoolValue("Compatibility", "ShowIEDDisplays", false);
     g_detailed_animation_trace = ini.GetBoolValue("Diagnostics", "DetailedAnimationTrace", false);
     g_behavior_graph_probe = ini.GetBoolValue("Diagnostics", "BehaviorGraphProbe", false);
     char const* experiment = ini.GetValue("Experiment", "IndependentGraph", "off");
@@ -166,6 +168,7 @@ void load_settings()
     logger::info("ANIMATION setting PanelAnimationMode={}",
         g_panel_animation_mode == PanelAnimationMode::e_mt_idle ? "mt_idle" : "equipment");
     logger::info("ANIMATION setting UnarmedIdle={}", g_unarmed_idle == UnarmedIdle::e_mt_idle ? "mt_idle" : "non_combat_loop");
+    logger::info("COMPATIBILITY setting ShowIEDDisplays={}", g_show_ied_displays);
     logger::info("DIAGNOSTICS setting DetailedAnimationTrace={}", g_detailed_animation_trace);
     logger::info("DIAGNOSTICS setting BehaviorGraphProbe={}", g_behavior_graph_probe);
     logger::info("EXPERIMENT setting IndependentGraph={}", behavior_graph::independent_graph_name(g_independent_graph));
@@ -220,6 +223,7 @@ void load_settings()
 }
 PanelAnimationMode panel_animation_mode() { return g_panel_animation_mode; }
 UnarmedIdle unarmed_idle_setting() { return g_unarmed_idle; }
+bool show_ied_displays() { return g_show_ied_displays; }
 bool g6_ledger_enabled() { return g_g6_ledger; }
 bool domain_sync_enabled() { return g_domain_sync; }
 bool domain_dispatch_enabled() { return g_domain_dispatch; }

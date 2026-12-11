@@ -2,6 +2,7 @@
 // Created by AmazingBuff on 2026/10/20.
 //
 #include "character/held_equipment.h"
+#include "character/ied_displays.h"
 #include "character/weapon_mount_policy.h"
 #include "animation/settings.h"
 #include "RE/B/BipedAnim.h"
@@ -58,7 +59,7 @@ namespace
     {
         const auto valid = [&](RE::NiNode const* node)
         {
-            if (!node || node == copies.front() || mounted_hand(node) >= 0) return false;
+            if (!node || node == copies.front() || mounted_hand(node) >= 0 || is_in_ied_display(*node)) return false;
             if (std::string_view(trace_object_name(node)) == "NPC Root [Root]") return false;
             for (const RE::NiAVObject* parent = node; parent; parent = parent->parent)
                 if (parent == &model) return false;
@@ -184,7 +185,7 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
     const auto mount = [&](std::string_view name) -> RE::NiNode*
     {
         for (RE::NiAVObject* object : copies)
-            if (object->name.c_str() && name == object->name.c_str()) return object->AsNode();
+            if (object->name.c_str() && name == object->name.c_str() && !is_in_ied_display(*object)) return object->AsNode();
         return nullptr;
     };
     for (std::size_t hand = 0; hand < hands.size(); ++hand)
@@ -204,7 +205,7 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
         bool ambiguous = false;
         const auto consider_copy = [&](RE::NiAVObject* candidate, RE::NiAVObject* original)
         {
-            if (!candidate || held.contains(candidate) ||
+            if (!candidate || held.contains(candidate) || is_in_ied_display(*candidate) ||
                 (same_form_dual && !belongs_to_weapon_side(*candidate, weapon->GetWeaponType(), hand)))
                 return;
             if (model && model != candidate) ambiguous = true;

@@ -47,6 +47,7 @@ set(PLUGIN_SOURCES
 	src/character/equipment_state.cpp
 	src/character/figure_audit.cpp
 	src/character/held_equipment.cpp
+	src/character/ied_displays.cpp
 	src/character/scene_graph.cpp
 	src/character/scene_graph_capture.cpp
 	src/input/input.cpp

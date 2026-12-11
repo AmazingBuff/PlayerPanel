@@ -309,6 +309,9 @@ RE::NiPointer<RE::NiAVObject> SceneGraph::capture_graph(RE::Actor& actor)
         logger::error("SCOPY FAILED capture={} reason=source-cycle-or-object-limit", m_capture_id);
         return {};
     }
+    const bool show_ied = animation::show_ied_displays();
+    const std::optional<std::size_t> ied_signature = show_ied && ied_display_provider_loaded() ?
+        std::optional{ ied_display_signature(*source) } : std::nullopt;
     std::vector<RE::NiTransform> source_worlds;
     std::vector<RE::NiTransform> source_locals;
     std::vector<RE::NiBound> source_bounds;
@@ -401,9 +404,12 @@ RE::NiPointer<RE::NiAVObject> SceneGraph::capture_graph(RE::Actor& actor)
     for (size_t i = 0; i < copy_inventory.objects.size(); ++i)
     {
         RE::NiAVObject* object = copy_inventory.objects[i];
+        const RE::NiAVObject& original = *source_inventory.objects[i];
         object->world = source_worlds[i];
         object->previousWorld = object->world;
         object->worldBound = source_bounds[i];
+        if (show_ied && is_in_ied_display(original))
+            object->SetAppCulled(!ied_display_visible(original, *source));
         removed_controllers += object->controllers ? 1 : 0;
         removed_collisions += object->collisionObject ? 1 : 0;
         object->controllers = nullptr;
@@ -423,6 +429,7 @@ RE::NiPointer<RE::NiAVObject> SceneGraph::capture_graph(RE::Actor& actor)
         for (RE::NiAVObject* object : copy_inventory.objects)
             if (object->AsGeometry())
                 logger::info("SCOPY GEOMETRY capture={} name='{}' type='{}'", m_capture_id, object->name.c_str() ? object->name.c_str() : "", object->GetRTTI()->GetName());
+    if (ied_signature) m_monitor.ied_displays.captured(*ied_signature);
     return RE::NiPointer<RE::NiAVObject>(root);
 }
 

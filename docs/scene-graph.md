@@ -95,6 +95,12 @@ In `mt_idle` mode, check that the accepted idle has `MT_Idle.hkx` as its origina
 
 No source node, equipment/draw flag or Actor graph is mutated. The helper receives capture-local ownership correspondence; native graph retirement and source/isolation audits remain intact. This source-backed parenting design is not an in-game visibility result: identical-form dual roots, custom skeletons, bow/crossbow/scabbard visibility and paused presentation still require game verification.
 
+## Immersive Equipment Displays
+
+In `Data/SKSE/Plugins/CharacterPanel.ini`, set `ShowIEDDisplays=true` under `[Compatibility]` and restart the game. The default is `false`. The option applies to both animation modes. The preview keeps the visible models that IED attaches to the source actor, including favorited weapons and shields, with their captured mount and offset. IED still decides which items are visible. The copy uses the existing effect, light and collision filters. [IED display mounts](https://github.com/SlavicPotato/ied-dev/blob/d8e9d33002141244bcb1d377b0563f89511c8d94/ImmersiveEquipmentDisplays/IED/Controller/INode.cpp#L128-L187) · [IED display model attachment](https://github.com/SlavicPotato/ied-dev/blob/d8e9d33002141244bcb1d377b0563f89511c8d94/ImmersiveEquipmentDisplays/IED/Controller/IObjectManager.cpp#L640-L703)
+
+To verify in Skyrim, choose a favorited weapon and shield that IED visibly displays while both are unequipped. Compare the same actor and equipment with the option off and on. With the option on, favorite and unfavorite an item while the panel is open and check the display after IED updates the world model. Then equip a displayed weapon and confirm its grip and sheath follow the normal weapon handoff. `SCOPY IED` gives the copied display counts, and `DetailedAnimationTrace=true` records the `ied-display` refresh reason when only the IED display changes.
+
 ## Opt-in capture, placement and mount evidence
 
 `DetailedAnimationTrace=true` adds observations around existing decisions, with actor/latest requested request/accepted request/capture ID and graph pointers. `SCOPY CAPTURE-DUE` records the already-computed pending/settled/manual flags, current revision and request reason; it does not remeasure assembly. `SCOPY CAPTURE` records actual acceptance/rejection and old/new graph, and `SCOPY GRAPH` identifies the accepted graph's calibration request. These are capture events, not per-poll waiting messages. A newer requested generation can coexist with an older visible accepted clip.

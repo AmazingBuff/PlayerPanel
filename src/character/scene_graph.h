@@ -6,8 +6,10 @@
 #include "animation/dac/session.h"
 #include "animation/pose.h"
 #include "character/held_equipment.h"
+#include "character/ied_displays.h"
 #include "render/dx11/d3d11_util.h"
 #include "render/dx11/common_states.h"
+#include <chrono>
 PLUGIN_NAMESPACE_BEGIN
 struct PreviewFrame
 {
@@ -45,6 +47,8 @@ private:
         void const* source_graph = nullptr;
         std::string dirty_reason;
         EquipmentRefreshGate refresh;
+        IedDisplayRefresh ied_displays;
+        std::chrono::steady_clock::time_point next_ied_sample{};
         bool capture_pending = true;
         bool session_active = false;
         bool draw_enabled = true;
@@ -88,7 +92,7 @@ private:
     RE::NiTransform m_snapshot_root_world;
     RE::NiPoint3 m_snapshot_center;
     std::vector<SnapshotNode> m_snapshot_nodes;
-    std::vector<RE::NiAVObject*> m_hidden_scabbards;
+    std::vector<RE::NiAVObject*> m_hidden_snapshot_objects;
     std::vector<HeldCopyMount> m_held_mounts;
     bool m_recentre_pending = false;
     RE::NiTransform m_calibrated_root;
