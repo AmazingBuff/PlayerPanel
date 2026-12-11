@@ -55,15 +55,13 @@ namespace
         assert(from_magic && from_magic->event == "WeapOutRightReplaceForceEquip");
     }
 
-    void spells_and_left_hand_accessories_use_their_authored_events()
+    void spells_use_their_authored_events()
     {
         constexpr EquippedHand empty{};
         constexpr EquippedHand sword{ 1, Type::e_sword };
         constexpr EquippedHand spell{ 2, Type::e_magic };
         constexpr EquippedHand other_spell{ 3, Type::e_magic };
-        constexpr EquippedHand torch{ 4, Type::e_torch };
-        constexpr EquippedHand shield{ 5, Type::e_shield };
-        constexpr EquippedHand unknown{ 6, Type::e_unavailable };
+        constexpr EquippedHand unknown{ 4, Type::e_unavailable };
 
         const auto initial_spell = projection::equipment_route({}, { empty, spell });
         assert(initial_spell && initial_spell->event == "Magic_Equip" && initial_spell->outer_state == 11);
@@ -73,13 +71,43 @@ namespace
         assert(right_spell && right_spell->event == "MagicForceEquipRight");
         const auto replace_spell = projection::equipment_route({ spell, empty }, { sword, empty });
         assert(replace_spell && replace_spell->event == "WeapOutRightReplaceForceEquip");
-        const auto torch_equip = projection::equipment_route({}, { empty, torch });
-        assert(torch_equip && torch_equip->event == "torchEquip" && torch_equip->left_state == Type::e_torch);
-        const auto shield_equip = projection::equipment_route({}, { empty, shield });
-        assert(shield_equip && shield_equip->event == "ShdEquip" && shield_equip->left_state == Type::e_shield);
-        assert(!projection::equipment_route({ sword, empty }, { sword, torch }));
         assert(!projection::equipment_route({ sword, empty }, {}));
         assert(!projection::equipment_route({}, { unknown, empty }));
+    }
+
+    void sheathed_accessories_only_project_standalone_torch_equip()
+    {
+        constexpr EquippedHand empty{};
+        constexpr EquippedHand torch{ 1, Type::e_torch };
+        constexpr EquippedHand shield{ 2, Type::e_shield };
+
+        const auto torch_equip = projection::equipment_route({}, { empty, torch });
+        assert(torch_equip && torch_equip->event == "torchEquip" && torch_equip->outer_state == 0);
+        assert(torch_equip->left_state == Type::e_torch && !torch_equip->readied);
+        assert(!projection::equipment_route({}, { empty, shield }));
+        assert(!projection::equipment_route({ empty, shield }, {}, true));
+        assert(!projection::equipment_route({ empty, torch }, {}, true));
+    }
+
+    void mixed_accessory_changes_only_project_an_actual_weapon_change()
+    {
+        constexpr EquippedHand empty{};
+        constexpr EquippedHand sword{ 1, Type::e_sword };
+        constexpr EquippedHand torch{ 2, Type::e_torch };
+        constexpr EquippedHand shield{ 3, Type::e_shield };
+
+        for (const EquippedHand accessory : { torch, shield })
+        {
+            assert(!projection::equipment_route({ sword, empty }, { sword, accessory }));
+            assert(!projection::equipment_route({ sword, accessory }, { sword, empty }, true));
+
+            const auto equip_weapon = projection::equipment_route({}, { sword, accessory });
+            assert(equip_weapon && equip_weapon->event == "WeapEquip");
+            const auto remove_weapon = projection::equipment_route({ sword, accessory }, { empty, accessory }, true);
+            assert(remove_weapon && remove_weapon->event == "Unequip" && remove_weapon->outer_state == 12);
+        }
+        assert(!projection::equipment_route({ sword, torch }, { sword, shield }));
+        assert(!projection::equipment_route({ sword, shield }, { sword, torch }));
     }
 
     void unequip_routes_use_the_outgoing_hands_and_the_matching_readied_state()
@@ -90,8 +118,6 @@ namespace
         constexpr EquippedHand other_spell{ 3, Type::e_magic };
         constexpr EquippedHand dagger{ 4, Type::e_dagger };
         constexpr EquippedHand crossbow{ 5, Type::e_crossbow };
-        constexpr EquippedHand torch{ 6, Type::e_torch };
-        constexpr EquippedHand shield{ 7, Type::e_shield };
 
         const auto weapon = projection::equipment_route({ sword, spell }, { empty, spell }, true);
         assert(weapon && weapon->event == "Unequip" && weapon->outer_state == 12 && weapon->readied);
@@ -110,11 +136,6 @@ namespace
         assert(right_magic && right_magic->outer_state == 13);
         const auto both_spells = projection::equipment_route({ spell, other_spell }, {}, true);
         assert(both_spells && both_spells->outer_state == 13);
-
-        const auto torch_removed = projection::equipment_route({ empty, torch }, {}, true);
-        assert(torch_removed && torch_removed->event == "torchUnequip" && torch_removed->left_state == Type::e_empty);
-        const auto shield_removed = projection::equipment_route({ empty, shield }, {}, true);
-        assert(shield_removed && shield_removed->event == "WeapSoloEquip" && !shield_removed->readied);
 
         assert(!projection::equipment_route({ sword, dagger }, { sword, empty }, true));
         assert(!projection::equipment_route({ sword, dagger }, { empty, dagger }, true));
@@ -139,7 +160,9 @@ int main()
     assert(multiple.name().empty() && multiple.ambiguous());
 
     weapon_routes_follow_the_changed_hand_and_actual_occupancy();
-    spells_and_left_hand_accessories_use_their_authored_events();
+    spells_use_their_authored_events();
+    sheathed_accessories_only_project_standalone_torch_equip();
+    mixed_accessory_changes_only_project_an_actual_weapon_change();
     unequip_routes_use_the_outgoing_hands_and_the_matching_readied_state();
-    std::puts("5 panel clip projection cases passed (engine-free)");
+    std::puts("7 panel clip projection cases passed (engine-free)");
 }

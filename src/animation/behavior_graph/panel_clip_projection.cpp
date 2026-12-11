@@ -1324,7 +1324,6 @@ namespace animation::behavior_graph::panel_clip_projection
             window.inputs[Right_Type].value = static_cast<std::int32_t>(previous_hands[Right_Hand].type);
             window.inputs[Left_Type].value = static_cast<std::int32_t>(previous_hands[Left_Hand].type);
         }
-        if (unequip && equipment->left_state) window.inputs[In_Move_Template].value = 1;
 
         RebuildScope rebuild_scope(window);
         oar::clip_activate::ProjectionScope clip_scope(window.capture);

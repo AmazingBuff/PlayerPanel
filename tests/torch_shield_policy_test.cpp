@@ -58,13 +58,23 @@ void bow_to_axe_and_torch_selects_the_axe_equip()
 
 void only_a_left_torch_change_can_refresh_the_same_weapon_transition()
 {
-    using test_plugin::animation::left_torch_only_changed;
-    assert(left_torch_only_changed({ 2, 0 }, { 2, 3 }, false, true));
-    assert(left_torch_only_changed({ 2, 3 }, { 2, 0 }, true, false));
-    assert(left_torch_only_changed({ 0, 0 }, { 0, 3 }, false, true));
-    assert(!left_torch_only_changed({ 1, 1 }, { 2, 3 }, false, true));
-    assert(!left_torch_only_changed({ 0, 3 }, { 2, 3 }, true, true));
-    assert(!left_torch_only_changed({ 2, 3 }, { 2, 4 }, true, false));
+    using test_plugin::animation::can_refresh_left_torch_layer;
+    for (const bool project_transitions : { false, true })
+    {
+        assert(can_refresh_left_torch_layer({ 2, 0 }, { 2, 3 }, false, true, project_transitions));
+        assert(can_refresh_left_torch_layer({ 2, 3 }, { 2, 0 }, true, false, project_transitions));
+        assert(!can_refresh_left_torch_layer({ 1, 1 }, { 2, 3 }, false, true, project_transitions));
+        assert(!can_refresh_left_torch_layer({ 0, 3 }, { 2, 3 }, true, true, project_transitions));
+        assert(!can_refresh_left_torch_layer({ 2, 3 }, { 2, 4 }, true, false, project_transitions));
+    }
+}
+
+void projected_standalone_torch_removal_replaces_the_transition()
+{
+    using test_plugin::animation::can_refresh_left_torch_layer;
+    assert(can_refresh_left_torch_layer({ 0, 0 }, { 0, 3 }, false, true, true));
+    assert(!can_refresh_left_torch_layer({ 0, 3 }, { 0, 0 }, true, false, true));
+    assert(can_refresh_left_torch_layer({ 0, 3 }, { 0, 0 }, true, false, false));
 }
 
 void arm_pose_change_gets_a_floored_handover_blend()
@@ -126,9 +136,10 @@ int main()
     left_shield_removal_keeps_weapon_and_previous_query_hands();
     bow_to_axe_and_torch_selects_the_axe_equip();
     only_a_left_torch_change_can_refresh_the_same_weapon_transition();
+    projected_standalone_torch_removal_replaces_the_transition();
     arm_pose_change_gets_a_floored_handover_blend();
     one_handed_typed_base_follows_the_weapon_type();
     typed_equip_names_are_seeded_into_the_base_animation_table();
     handoff_only_reparents_the_changed_equipment_slots();
-    std::cout << "8 torch/shield policy cases passed (engine-free boundary)\n";
+    std::cout << "9 torch/shield policy cases passed (engine-free boundary)\n";
 }

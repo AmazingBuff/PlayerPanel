@@ -908,13 +908,14 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     RE::BSTSmartPointer<RE::BShkbAnimationGraph> graph = source_graph(source);
     const PanelAnimationMode mode = panel_animation_mode();
     const bool mt_idle_mode = mode == PanelAnimationMode::e_mt_idle;
+    const bool projection_required = !mt_idle_mode && panel_clip_projection_enabled();
     State& old = *m_state;
     const bool new_lifetime = old.actor_id != source.GetFormID() || old.graph.get() != graph.get() ||
         old.source_generation != observation.source_graph_generation;
-    const bool torch_only_change = !new_lifetime && old.has_observation && left_torch_only_changed(
-        old.observed.hands, observation.hands, old.observed.left_torch, observation.left_torch);
+    const bool refresh_torch_layer = !new_lifetime && old.has_observation && can_refresh_left_torch_layer(
+        old.observed.hands, observation.hands, old.observed.left_torch, observation.left_torch, projection_required);
     // Keep queued annotations valid across a refresh of only the left-arm torch layer.
-    if (!mt_idle_mode && !torch_only_change) session.request(observation.request_generation);
+    if (!mt_idle_mode && !refresh_torch_layer) session.request(observation.request_generation);
     if (new_lifetime)
     {
         RE::NiAVObject* root = old.root;
@@ -927,8 +928,8 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     const bool had_observation = state.has_observation;
     const IdleTarget target = idle_target(observation.form, observation.left_primary, unarmed_idle_setting(), mode);
     const bool equipment_changed = !state.has_observation || state.observed.hands != observation.hands || state.target != target;
-    const bool preserve_transition = !equipment_changed || torch_only_change;
-    const bool refresh_idle = !equipment_changed || (torch_only_change && state.target == target);
+    const bool preserve_transition = !equipment_changed || refresh_torch_layer;
+    const bool refresh_idle = !equipment_changed || (refresh_torch_layer && state.target == target);
     const std::uint64_t previous_generation = state.generation;
     const WeaponForm previous_form = state.has_observation ? state.observed.form : WeaponForm::kNone;
     const std::array<RE::FormID, 2> previous_hands = state.has_observation ? state.observed.hands : std::array<RE::FormID, 2>{};
@@ -936,7 +937,7 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     state.actor_id = source.GetFormID();
     state.source_handle = source.GetHandle();
     state.generation = observation.request_generation;
-    if (!torch_only_change) state.dac_request = state.generation;
+    if (!refresh_torch_layer) state.dac_request = state.generation;
     state.pose_budget.request(state.generation);
     state.trace_torch_request = observation.left_torch || state.observed.left_torch ||
         target.form == WeaponForm::kTorch || previous_form == WeaponForm::kTorch;
@@ -1000,7 +1001,7 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
         }
     }
     const bool equipment_request = observation.reason == "equipment";
-    if (torch_only_change && detailed_animation_trace())
+    if (refresh_torch_layer && detailed_animation_trace())
         logger::info("ANIMATION TORCH actor={:08x} request={} outcome=layer-refresh dac-request={}",
             state.actor_id, state.generation, state.dac_request);
     if (preserve_transition && state.active && state.active->generation == previous_generation)
@@ -1011,14 +1012,13 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     const bool incoming = (observation.hands[0] && previous_hands[0] != observation.hands[0]) ||
         (observation.hands[1] && previous_hands[1] != observation.hands[1]);
     const bool projected_unequip = !incoming;
-    const bool standalone_torch = torch_only_change && !observation.hands[0] &&
+    const bool standalone_torch_equip = refresh_torch_layer && observation.left_torch && !observation.hands[0] &&
         !(loading && loading->transition_preview) &&
         !(state.active && state.active->transition_preview && !state.clock.finished());
-    const bool projection_required = panel_clip_projection_enabled();
     bool project_transition = false;
     std::string projected_base;
     if (projection_required && equipment_request && had_observation && previous_hands != observation.hands &&
-        (!preserve_transition || standalone_torch))
+        (!preserve_transition || standalone_torch_equip))
     {
         RE::UI* const ui = RE::UI::GetSingleton();
         project_transition = ui && ui->GameIsPaused();
@@ -1102,7 +1102,7 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
         {
             unequip = projected_unequip;
             form = unequip ? previous_form : target.form;
-            if (torch_only_change)
+            if (refresh_torch_layer)
             {
                 session.request(state.generation);
                 state.dac_request = state.generation;
@@ -1180,7 +1180,7 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
         logger::warn("ANIMATION actor={:08x} request={} transition base unavailable form={}; idle only", state.actor_id,
             state.generation, weapon_form_name(form));
     }
-    if (projection_required && equipment_request && (!preserve_transition || standalone_torch) && projected_base.empty())
+    if (projection_required && equipment_request && (!preserve_transition || standalone_torch_equip) && projected_base.empty())
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=transition outcome=idle reason=projection-unavailable",
             state.actor_id, state.generation);
     Proposal* const retained_transition = loading && loading->generation == previous_generation && loading->transition_preview ? loading.get() :

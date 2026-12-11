@@ -21,52 +21,38 @@
 
 `ShdEquip`(21) 全程未出现。
 
-## 二、世界侧规律
+## 二、世界侧事件观测
 
 | 语境 | 装火把 | 装盾 | 卸装 |
 | --- | --- | --- | --- |
-| **收鞘态**（`currentDefaultState=0`，`bIsInMT=1`） | `torchEquip`(203) | **无事件** | **无事件** |
+| **收鞘态**（`currentDefaultState=0`，`bIsInMT=1`） | `torchEquip`(203) | **未捕获** | **未捕获** |
 | **拔刀态**（`=1`，`bIsInMT=0`） | `WeapOutLeftReplaceForceEquip`(416) | `WeapOutLeftReplaceForceEquip`(416) | `WeapSoloEquip`(20) |
 
-收鞘态下只有**装火把**派发事件；盾的装与卸、火把的卸，都不派发任何事件
-（窗口内 `total=45 in-world-graph=0`，全部是 NPC 图的噪声）。
+这些收鞘用例中只捕获到装火把的 `torchEquip`。装盾、卸盾和卸火把的窗口均未捕获到玩家第三人称图的事件。探针在检测到装备变化后开窗，因此该结论只覆盖开窗后的派发。
 
-## 三、关键约束：投影图的语境恒为收鞘态
+## 三、面板投影的起始状态
 
-`equipment_route` 的 `outer_state` 是**投影图要进入的目标状态**（10/11/12/13），
-不是世界侧起始态。私有图每次请求都从 `currentDefaultState=0` 开始，
-所以投影侧对应的世界语境**恒等于收鞘态**。
+`equipment_route` 的 `outer_state` 指定采集片段时匹配的外层状态。火把在 `0` 内切换子状态，武器和法术的过渡使用 `10/11/12/13`。私有图从 `currentDefaultState=0` 启动，盾和火把的装卸请求使用这个收鞘语境。武器和法术的卸装可先通过原生事件进入就绪态。
 
-因此世界侧「拔刀态走 `416` / `WeapSoloEquip`」的结论**不能搬到投影**：
+## 四、面板路由
 
-| 世界侧语境 | 事件 | 投影可用性 |
-| --- | --- | --- |
-| 收鞘态装火把 | `torchEquip`(203) | **可用**：投影设 `bIsInMT=1`（`left_state=e_torch`），与 wildcard 条件 `bIsInMT==1` 吻合 |
-| 收鞘态装盾 | 无事件 | **不可用** |
-| 收鞘态卸装 | 无事件 | **不可用** |
-| 拔刀态装/卸 | `416` / `20` | **不可用**：投影图从 0 开始，不是拔刀态 |
-
-## 四、由此得到的改法
-
-原计划（卸盾/卸火把改 `WeapSoloEquip`）是错的——那是拔刀态行为，投影表达不了。
-
-正确的做法是让投影在无对应事件时**诚实回退**，而不是派发引擎在该语境下不用的假事件：
-
-| 场景 | 应做 |
+| 收鞘场景 | 面板行为 |
 | --- | --- |
-| 收鞘态装火把 | 保持 `torchEquip` |
-| 装盾 | 返回 `nullopt` → 走「当前装备待机」回退 |
-| 卸盾 | 返回 `nullopt` → 同上 |
-| 卸火把 | 返回 `nullopt` → 同上 |
+| 右手空，单独装火把 | 以 `bIsInMT=1` 派发 `torchEquip`，采集到可信过渡片段时交给 OAR，否则进入火把待机 |
+| 只在左手装盾，或单独卸盾、卸火把 | 刷新装备模型，直接进入当前装备待机。单独装完火把立即卸掉，也会发起新的待机请求 |
+| 同一右手武器保留，仅装卸左手火把 | 刷新模型和火把姿势，右手单手武器使用独立火把左臂层 |
 
-## 五、为什么这比派假事件好
+装盾或单独卸配件可用同一请求的 `equipment-route-unavailable` 或 `unequip-route-unavailable`、`phase=transition outcome=idle`、`SCOPY CAPTURE … outcome=accepted` 和 `ANIMATION PANEL … accepted` 的待机动作（`action=0` 或 `1`）核对。
 
-v205 上机已经证明：派发引擎不用的假事件会导致 `Weap_Equip_MSG found=0`，
-投影抓不到任何 clip，最终仍然落到 `no-standing-*-activation` 回退——只是多花了一次
-私有图构建和驱动。
+## 五、单独验收右手保留武器的混装
 
-直接返回 `nullopt` 走待机回退，效果相同但省掉一整轮无效驱动，日志也更诚实
-（`phase=transition outcome=idle`，而不是假装试过）。
+开启 `PanelAnimationMode=equipment`、`PanelClipProjection=true` 和 `DetailedAnimationTrace=true`。固定右手为同一把单手剑，分别只操作左手。
+
+- 空手 ↔ 盾牌。核对盾牌模型显示和移除、右手武器挂点，以及当前装备待机。
+- 空手 ↔ 火把。核对火把模型、`ANIMATION TORCH … outcome=layer-refresh` 和左臂姿势。中途操作时核对正在播放的右手武器动作。
+- 盾牌 ↔ 火把。核对配件模型和左臂姿势切换，以及右手武器挂点。
+
+上述组合已覆盖离线路由测试。模型、挂点和播放效果待游戏内验收。
 
 ## 六、若要让左手域真正可投影
 

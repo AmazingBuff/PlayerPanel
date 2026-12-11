@@ -117,10 +117,6 @@ namespace animation::behavior_graph::panel_clip_projection
             (remove_left && weapon_hand(left.type)))
             return EquipmentRoute{ "Unequip", Weap_Unequip_State_Id, {}, false,
                 ReadiedRoute{ "WeapEquip", "WeapEquip_Out", Weap_Equip_State_Id, 1 } };
-        if (!right.form && remove_left && left.type == Type::e_torch)
-            return EquipmentRoute{ "torchUnequip", 0, Type::e_empty, false };
-        if (!right.form && remove_left && left.type == Type::e_shield)
-            return EquipmentRoute{ "WeapSoloEquip", 0, Type::e_empty, false };
         return std::nullopt;
     }
 
@@ -168,10 +164,8 @@ namespace animation::behavior_graph::panel_clip_projection
                 Magic_Equip_State_Id, {}, false };
         }
 
-        if (incoming_left && (weapon_hand(left) || (left == Type::e_shield && current[Right_Hand].form)))
+        if (incoming_left && weapon_hand(left))
             return EquipmentRoute{ "WeapOutLeftReplaceForceEquip", Weap_Equip_State_Id, {}, false };
-        if (incoming_left && !current[Right_Hand].form && left == Type::e_shield)
-            return EquipmentRoute{ "ShdEquip", 0, Type::e_shield, false };
         if (incoming_left && !current[Right_Hand].form && left == Type::e_torch)
             return EquipmentRoute{ "torchEquip", 0, Type::e_torch, false };
         return std::nullopt;

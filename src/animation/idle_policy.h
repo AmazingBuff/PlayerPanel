@@ -65,12 +65,13 @@ namespace animation
         return !target.uses_standing_base() && (!completed_transition || *completed_transition == ActionKind::e_unequip);
     }
 
-    [[nodiscard]] constexpr bool left_torch_only_changed(
+    [[nodiscard]] constexpr bool can_refresh_left_torch_layer(
         std::array<std::uint32_t, 2> const& previous, std::array<std::uint32_t, 2> const& current,
-        bool previous_left_torch, bool current_left_torch)
+        bool previous_left_torch, bool current_left_torch, bool project_transitions)
     {
         return previous[0] == current[0] && previous[1] != current[1] &&
-            (previous_left_torch || previous[1] == 0) && (current_left_torch || current[1] == 0);
+            (previous_left_torch || previous[1] == 0) && (current_left_torch || current[1] == 0) &&
+            (!project_transitions || current[0] != 0 || current_left_torch);
     }
 
     template <class FormOf>

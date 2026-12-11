@@ -15,7 +15,8 @@
 | 用例 | 预期 |
 | --- | --- |
 | 右手原地装备剑、匕首、斧或钉锤，左手保持现状 | 保持 v204 的基础片段与 OAR 替换 |
-| 右手持武器，左手空手换匕首或盾牌 | 使用左手装备路径，右手武器保持原挂点 |
+| 右手持武器，左手空手换匕首 | 使用左手装备路径，右手武器保持原挂点 |
+| 只在左手装盾 | 刷新盾牌模型并进入当前装备待机。[有右手武器的情形单独验收](../left-hand-projection-20261211/README.md#五单独验收右手保留武器的混装) |
 | 两手分别从空手装备法术，再试右手法术与武器互换 | 空手走 `Magic_Equip`，直接替换使用相应的单手事件 |
 | 双手剑、双手斧、弓、弩、左右手法杖 | 核对图词、实际 clip 和对应装备动作，弩图输入为 `12` |
 | 单独拿起火把、右手武器加左手火把 | 独立装备片段须能在图中确认，原版火把使用既有待机或左臂层 |
@@ -32,7 +33,7 @@
 | 移除右手剑、匕首、斧或钉锤，左手空手或保留法术 | `unequip-prime state=1 armed=false`，派发时保留卸装前的右手类型，进入 `12` |
 | 移除左手单持武器、双手武器、弓或弩 | 进入 `12`，检查实际原始片段。弩的归档卸装分支引用了 `CrossBow_Equip.hkx` |
 | 移除单独的左手或右手法术，或同时移除两手法术 | `unequip-prime state=2 armed=false`，进入 `13`，检查对应手的原始片段 |
-| 移除单独持有的火把或盾牌 | 派发部件退出事件，图有可确认的独立过渡时使用该片段 |
+| 移除单独持有的火把或盾牌 | 刷新模型，直接进入当前装备待机 |
 | 双持中只移除一件，或武器与法术混持时只移除左手 | 当前缺少可靠的单手卸装事件证据，记录 `unequip-route-unavailable` 并进入当前装备的待机 |
 
 以 `phase=unequip outcome=preferred-base`、`query-hands=previous` 和最终 `accepted action=3` 判定链路是否跑通。记录原图 `outcome=stable`。一轮同时出现新装备时仍按换装路线求值。
@@ -110,7 +111,7 @@ mode 是**每个 `hkbClipGenerator` 节点各自声明**的。clip 收集必须*
 | 右手单手（type 1–4） | v204 已闭环 | **已验收**：五轮全 `preferred-base`，零 fallback |
 | 弓（7）/法杖（8）/弩（9） | `equipment_route` 走 `WeapEquip`，`graph_hands` 把弩归为占双手 | 待上机 |
 | 双手（5/6） | `occupies_both_hands` 让双手武器只占一个图槽；同 FormID 双持仍保留两槽；换装事件已修正为 `WeapEquip`（v205） | 待上机 |
-| 左手段 | 世界侧事件已全部实测（v213）：收鞘态装火把 `torchEquip`(203)、装盾与所有卸装**无事件**；拔刀态装 `416`、卸 `WeapSoloEquip`(20) | **取证完成，代码未改**；结论见 [左手域投影结论](../../left-hand-projection-20261211/README.md) |
+| 左手盾和火把 | 收鞘态保留单独装火把的 `torchEquip`，只装盾或单独卸配件时刷新模型并切到当前待机 | **路由已调整，待上机**；判据见 [左手域投影结论](../left-hand-projection-20261211/README.md) |
 | 法术 | `Magic_Equip` / `MagicForceEquip{Right,Left}`；空手→法术 `0→11→2` 已实测 | **事件已证实**，投影侧待上机 |
 | 卸装 | `Unequip` 经 `WeapEquip` / `Magic_Equip` 预置到 `12` / `13` | 待上机 |
 | 单件卸装 / 混持只卸左手 | 无可靠事件，记 `unequip-route-unavailable` 并进待机 | 待上机（预期路径，非缺陷） |
@@ -120,11 +121,10 @@ mode 是**每个 `hkbClipGenerator` 节点各自声明**的。clip 收集必须*
 > v206 操作全经面板（`trigger=panel-close`），测到的是投影。② v209–v212 读到「左手 = Spell /
 > `FormType=22`」时判成分类缺陷，也是错的——那是 `panel-close` 抓到的 `Candlelight` 法术快照，
 > 真因是世界侧开窗只看右手（v213 修）。**世界侧事件现已全部实测**，详见
-> [左手域投影结论](../../left-hand-projection-20261211/README.md)。
+> [左手域投影结论](../left-hand-projection-20261211/README.md)。
 >
-> **左手域的实际障碍不是事件名，是语境**：`equipment_route` 的 `outer_state` 是投影图的目标状态，
-> 而私有图每次从 `currentDefaultState=0` 开始，投影语境恒等于收鞘态。世界侧拔刀态的 `416`/`20`
-> 搬不过来。因此装盾与卸装应返回 `nullopt` 走待机回退，仅装火把保留 `torchEquip`。
+> 盾和火把使用私有图的收鞘起始态 `0`。`equipment_route` 的 `outer_state` 用于匹配采集时的外层状态。
+> 只装盾或单独卸配件时路由返回 `nullopt`，单独装火把时仍使用 `torchEquip`。
 
 仍未闭合的**离线事实**（不影响已实现路径，只在需要新证据时才要）：
 
@@ -156,7 +156,7 @@ v205 起按目标状态判：`is_completion_successor` 采用 v5 HKX dump 的 De
 | --- | --- | --- |
 | 1 | 右手单手回归（剑/匕首/斧/钉锤） | 保持 v204 的 `preferred-base` + `status=replacement`；`substep-summary` 出现 `path=same-instance-completed exited-state=1` |
 | 2 | 双手（5/6）、弓、弩、双手法杖 | 图词与 `graph_hands` 归一化一致；弩图输入为 `12` |
-| 3 | 左手段、法术、盾、火把 | 走对应事件；右手武器保持原挂点 |
+| 3 | 左手武器与法术，盾和火把 | 核对左手武器与法术的事件。盾和火把按[混装验收](../left-hand-projection-20261211/README.md#五单独验收右手保留武器的混装)核对模型、待机和右手挂点 |
 | 4 | 卸装 | `phase=unequip outcome=preferred-base`、`query-hands=previous`、`accepted action=3`；`path=same-instance-completed exited-state=0` |
 | 5 | 单件卸装 / 混持只卸左手 | 记 `unequip-route-unavailable` 并进当前装备待机（**预期行为**，不是失败） |
 | 6 | `PanelAnimationMode=mt_idle` | accepted idle 的 original base 是 `MT_Idle.hkx`；换武器出现 `outcome=model-refresh`；`SCOPY SHEATH` 报挂点 |
