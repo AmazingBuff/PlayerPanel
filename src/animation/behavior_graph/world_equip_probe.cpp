@@ -126,7 +126,9 @@ namespace animation::behavior_graph
             std::uint32_t word_rows{ 0 };
             std::uint32_t activation_rows{ 0 };
             std::uint32_t foreign_activations{ 0 };
-            std::uint32_t pre_window_ring{ 0 };
+            // v217: watermark in Activation::sequence space, not ring indices (see the ring's
+            // erase-from-front comment in clip_activate.cpp).
+            std::uint64_t pre_window_sequence{ 0 };
             std::int32_t previous_type{ World_Equip_No_Weapon };
             std::int32_t current_type{ World_Equip_No_Weapon };
             RE::FormID previous_weapon{ 0 };
@@ -134,13 +136,8 @@ namespace animation::behavior_graph
             bool spell_or_torch{ false };
             std::array<std::int32_t, Watch_Names.size()> words{};
             std::array<bool, Watch_Names.size()> word_known{};
-            // Last activation already reported, so a drain never repeats a row. The ring is
-            // oldest-first and bounded; scanning backwards from the newest row stops at it.
-            void const* last_clip{ nullptr };
-            bool last_clip_valid{ false };
             bool clips_unavailable_logged{ false };
             bool first_sample_done{ false };
-            std::uint32_t ring_seen{ 0 };
             std::size_t watched_dropped_seen{ 0 };
             // The world's draw state. The Equip action belongs to sheathed -> drawn on the world
             // side; the panel only ever set equipped=true with drawn=false.
@@ -615,19 +612,21 @@ namespace animation::behavior_graph
             // subgraph activations the set was widened to accept (v193 run: 6 such rows were
             // counted as foreign and dropped). The cursor therefore only has to skip entries an
             // earlier sample already reported.
-            const bool wrapped = count < s.window.ring_seen;
+            //
+            // v217: the cursor is a sequence watermark, not a vector index. The ring is a
+            // fixed-capacity vector that erases from the front once full, so indices are reused
+            // and index < pre_window_index classifies every post-arm entry as pre-window. The
+            // 2026-12-13 run armed with pre-window-ring=256 against a 256-entry ring and printed
+            // pre-window=1 on all 46 rows. Sequence numbers are monotonic and never reused.
             std::size_t cursor = 0;
-            if (s.window.first_sample_done && !wrapped)
-                cursor = std::min<std::size_t>(s.window.ring_seen, count);
+            while (cursor < count && ring[cursor].sequence <= s.window.pre_window_sequence)
+                ++cursor;
             for (std::size_t index = cursor; index < count && emitted < cap; ++index)
             {
                 const oar::clip_activate::Activation& entry = ring[index];
-                if (s.window.first_sample_done && wrapped && s.window.last_clip_valid &&
-                    entry.clip == s.window.last_clip)
-                    break;
                 if (entry.name.empty())
                     continue;
-                const bool pre_window = index < s.window.pre_window_ring;
+                const bool pre_window = entry.sequence <= s.window.pre_window_sequence;
                 ++s.window.activation_rows;
                 char row[384]{};
                 std::snprintf(row, sizeof(row),
@@ -637,12 +636,6 @@ namespace animation::behavior_graph
                     static_cast<void const*>(static_cast<RE::hkbClipGenerator const*>(entry.clip)));
                 log_row(row);
                 ++emitted;
-            }
-            s.window.ring_seen = static_cast<std::uint32_t>(count);
-            if (!ring.empty())
-            {
-                s.window.last_clip = ring.back().clip;
-                s.window.last_clip_valid = true;
             }
             s.window.first_sample_done = true;
             const std::size_t watched_dropped = oar::clip_activate::watched_dropped();
@@ -938,19 +931,16 @@ namespace animation::behavior_graph
                 ring.opened = s.window.opened;
             }
             // Establish the ring watermark. The activations already in the ring happened before
-            // the equip was observed, so none of them may be attributed to this window. drain()
-            // returns a copy rather than consuming the ring (clip_activate.cpp says so and
-            // latest_for() depends on it), so the watermark is the newest existing clip pointer:
-            // sample_activations() scans backwards and stops the moment it meets that pointer.
+            // the equip was observed, so none of them may be attributed to this window. The
+            // watermark is the newest sequence number already recorded; anything above it was
+            // activated after arming. v217: an index watermark cannot work here because the ring
+            // is a fixed-capacity vector that erases from the front, so its indices are reused
+            // once full - the 2026-12-13 run armed at pre-window-ring=256 on a 256-entry ring and
+            // reported every later activation as pre-window.
             if (oar::clip_activate::installed())
             {
                 const std::vector<oar::clip_activate::Activation> ring = oar::clip_activate::drain();
-                s.window.pre_window_ring = static_cast<std::uint32_t>(ring.size());
-                if (!ring.empty())
-                {
-                    s.window.last_clip = ring.back().clip;
-                    s.window.last_clip_valid = true;
-                }
+                s.window.pre_window_sequence = ring.empty() ? 0 : ring.back().sequence;
             }
             ++s.windows;
             const bool mace = world_equip_is_mace(a_current_type) || world_equip_is_mace(a_previous_type);
@@ -960,7 +950,7 @@ namespace animation::behavior_graph
                 s.actor, mace ? "mace" : "other", world_equip_hand_name(a_hand), a_previous_type,
                 a_current_type, a_previous_weapon, a_current_weapon,
                 world_equip_item_kind_name(a_previous_kind), world_equip_item_kind_name(a_current_kind),
-                static_cast<long long>(World_Equip_Window_Ms), s.window.pre_window_ring,
+                static_cast<long long>(World_Equip_Window_Ms), s.window.pre_window_sequence,
                 event_ring().installed ? "on" : "absent");
         }
 
@@ -1029,7 +1019,7 @@ namespace animation::behavior_graph
                 static_cast<long long>(window.elapsed_ms),
                 window.frames, window.word_rows, window.activation_rows, window.event_rows, window.hand_rows,
                 window.foreign_activations,
-                window.pre_window_ring, static_cast<long long>(window.draw_started_ms),
+                window.pre_window_sequence, static_cast<long long>(window.draw_started_ms),
                 static_cast<long long>(window.draw_settled_ms), active, window.lines);
 
             // v192: why the clip channel was quiet. `seen` is every Activate the detour passed
@@ -1050,8 +1040,6 @@ namespace animation::behavior_graph
 
             window.active = false;
             window.settle_logged = false;
-            window.last_clip = nullptr;
-            window.last_clip_valid = false;
         }
     }
 

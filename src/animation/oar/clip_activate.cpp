@@ -21,6 +21,7 @@
 #include <atomic>
 #include <cstring>
 #include <limits>
+#include <mutex>
 #include <string>
 
 PLUGIN_NAMESPACE_BEGIN
@@ -76,6 +77,19 @@ namespace oar::clip_activate
         std::uintptr_t s_sync_vtable = 0;
         Activate_t s_native_activate = nullptr;
         thread_local ProjectionCapture* s_projection = nullptr;
+        // v217: Activate is entered from more than one thread (the main thread, the behaviour
+        // graph's job threads and the render thread), while the rings below are plain
+        // std::vector. record() erases from the front when a ring is full, which moves every
+        // remaining element and frees the old buffer; a concurrent push_back then double-frees
+        // it. The 2026-12-13 run crashed with STATUS_HEAP_CORRUPTION (c0000374) inside
+        // record's vector::erase -> string::operator= -> free the first time ClipActivateWatch
+        // was left on through a world-side draw. Every read and write of the rings takes this
+        // lock; record() runs after the native Activate returns, so holding it never nests a
+        // detour.
+        std::mutex s_ring_mutex;
+        // Assigns Activation::sequence. Guarded by s_ring_mutex so two threads cannot record the
+        // same number.
+        std::uint64_t s_sequence = 0;
         std::vector<Activation> s_pending;
         std::size_t s_dropped = 0;
         // v191: a caller-selected graph gets its own ring. The process-wide s_pending is drained
@@ -242,26 +256,29 @@ namespace oar::clip_activate
             {
                 // Still keep the shared ring current: latest_for() and the ordinary preview depend
                 // on it regardless of any probe window.
+                std::scoped_lock const guard(s_ring_mutex);
                 if (s_pending.size() == Activation_Cap)
                 {
                     s_pending.erase(s_pending.begin());
                     ++s_dropped;
                 }
-                s_pending.push_back({ clip, const_cast<RE::hkbBehaviorGraph*>(behavior), name });
+                s_pending.push_back({ clip, const_cast<RE::hkbBehaviorGraph*>(behavior), name, ++s_sequence });
                 return;
             }
+            std::scoped_lock const guard(s_ring_mutex);
+            const std::uint64_t sequence = ++s_sequence;
             if (s_watched.size() == Watched_Cap)
             {
                 s_watched.erase(s_watched.begin());
                 ++s_watched_dropped;
             }
-            s_watched.push_back({ clip, const_cast<RE::hkbBehaviorGraph*>(behavior), name });
+            s_watched.push_back({ clip, const_cast<RE::hkbBehaviorGraph*>(behavior), name, sequence });
             if (s_pending.size() == Activation_Cap)
             {
                 s_pending.erase(s_pending.begin());
                 ++s_dropped;
             }
-            s_pending.push_back({ clip, const_cast<RE::hkbBehaviorGraph*>(behavior), std::move(name) });
+            s_pending.push_back({ clip, const_cast<RE::hkbBehaviorGraph*>(behavior), std::move(name), sequence });
         }
 
         void activate_thunk(RE::hkbClipGenerator* clip, RE::hkbContext const& context)
@@ -417,18 +434,24 @@ namespace oar::clip_activate
         if (DetourTransactionCommit() != NO_ERROR) return;
         s_installed = false;
         s_native_activate = nullptr;
-        s_pending.clear();
-        s_dropped = 0;
-        s_recording.store(false, std::memory_order_release);
-        s_watched.clear();
-        s_watched_dropped = 0;
+        {
+            std::scoped_lock const guard(s_ring_mutex);
+            s_pending.clear();
+            s_dropped = 0;
+            s_recording.store(false, std::memory_order_release);
+            s_watched.clear();
+            s_watched_dropped = 0;
+        }
     }
 
     void arm_recording()
     {
         // A window just opened: start with an empty ring so its rows belong to this window alone.
-        s_watched.clear();
-        s_watched_dropped = 0;
+        {
+            std::scoped_lock const guard(s_ring_mutex);
+            s_watched.clear();
+            s_watched_dropped = 0;
+        }
         reset_watch_diagnostics();
         s_recording.store(true, std::memory_order_release);
     }
@@ -446,10 +469,15 @@ namespace oar::clip_activate
 
     std::vector<Activation> drain_watched()
     {
+        std::scoped_lock const guard(s_ring_mutex);
         return s_watched;
     }
 
-    std::size_t watched_dropped() { return s_watched_dropped; }
+    std::size_t watched_dropped()
+    {
+        std::scoped_lock const guard(s_ring_mutex);
+        return s_watched_dropped;
+    }
 
     WatchDiagnostics watch_diagnostics()
     {
@@ -495,14 +523,20 @@ namespace oar::clip_activate
     {
         // A copy, not a take: latest_for() answers later queries from the same ring, so
         // clearing here would silently disarm the comparison for the rest of the session.
+        std::scoped_lock const guard(s_ring_mutex);
         return s_pending;
     }
 
-    std::size_t dropped() { return s_dropped; }
+    std::size_t dropped()
+    {
+        std::scoped_lock const guard(s_ring_mutex);
+        return s_dropped;
+    }
 
     std::optional<Activation> latest_for(RE::hkbBehaviorGraph const* graph)
     {
         if (!graph) return std::nullopt;
+        std::scoped_lock const guard(s_ring_mutex);
         // Newest first: the ring stores oldest-first, so walk it backwards.
         for (auto entry = s_pending.rbegin(); entry != s_pending.rend(); ++entry)
             if (entry->graph == graph && !entry->name.empty()) return *entry;
@@ -513,6 +547,7 @@ namespace oar::clip_activate
         std::string_view filename_contains, bool exclude_contains)
     {
         if (!graph || filename_contains.empty()) return std::nullopt;
+        std::scoped_lock const guard(s_ring_mutex);
         for (auto entry = s_pending.rbegin(); entry != s_pending.rend(); ++entry)
         {
             if (entry->graph != graph || entry->name.empty()) continue;

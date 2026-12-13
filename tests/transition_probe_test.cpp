@@ -13,6 +13,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 
 using namespace test_plugin::animation::behavior_graph;
@@ -173,6 +174,201 @@ namespace
         assert(cycle.status == ParentChainStatus::e_cycle);
         assert(cycle.node_count == 3 && cycle.edge_count == 3 && cycle.roots == 1);
     }
+
+    // v231: the branch rule. A clip counts when some chain of parents above it is selected at
+    // every enclosing state machine. isActive is not an input: the v230 rule, which also demanded
+    // it, rejected every captured clip in the 2026-12-13 22:39 session, and that log does not say
+    // which of its two terms did so. v231 keeps the selection term alone and prints isActive.
+    // v232: the 23:55 session set the flag on every machine and cut every clip off at the
+    // transition effect a state machine has on the chain while it blends; the selection now takes
+    // that edge as selected, and a selected clip reports how many machines its shortest selected
+    // path crosses.
+    void selected_branch_accepts_when_every_enclosing_machine_selects()
+    {
+        // Node 1 (not a machine) references the seed, machine 2 references node 1 and machine 3
+        // references machine 2.
+        ParentChainChildRange const ranges[] = { { -1, 0 }, { 0, 1 }, { 1, 1 }, { 2, 1 }, { -1, 0 } };
+        std::int32_t const indices[] = { 0, 1, 2 };
+        ParentChainTopology const chain = trace_parent_chain(ranges, indices, 0);
+        assert(chain.status == ParentChainStatus::e_ok && chain.edge_count == 3);
+
+        auto const selects = [](std::size_t, std::size_t) -> std::optional<bool> { return true; };
+        BranchSelection const every = select_branch(chain, 0, selects);
+        assert(every.selected && !every.block);
+        assert(every.depth == 3);
+
+        // A parent that is not a state machine has nothing to satisfy and is not counted.
+        auto const only_machines = [](std::size_t parent, std::size_t) -> std::optional<bool>
+        { return parent == 1 ? std::nullopt : std::optional<bool>{ true }; };
+        BranchSelection const machines_only = select_branch(chain, 0, only_machines);
+        assert(machines_only.selected && machines_only.depth == 2);
+
+        // No state machine encloses the seed at all.
+        auto const none = [](std::size_t, std::size_t) -> std::optional<bool> { return std::nullopt; };
+        BranchSelection const bare = select_branch(chain, 0, none);
+        assert(bare.selected && bare.depth == 0);
+    }
+
+    void selected_branch_stops_at_the_machine_that_sits_elsewhere()
+    {
+        ParentChainChildRange const ranges[] = { { -1, 0 }, { 0, 1 }, { 1, 1 }, { 2, 1 }, { -1, 0 } };
+        std::int32_t const indices[] = { 0, 1, 2 };
+        ParentChainTopology const chain = trace_parent_chain(ranges, indices, 0);
+        assert(chain.status == ParentChainStatus::e_ok);
+
+        // The inner machine agrees and the outer one sits on another state: the clip is not on a
+        // selected branch, and the report names the outer machine and the child it rejected.
+        auto const outer_elsewhere = [](std::size_t parent, std::size_t) -> std::optional<bool>
+        { return parent == 1 ? std::nullopt : std::optional<bool>{ parent == 2 }; };
+        BranchSelection const blocked = select_branch(chain, 0, outer_elsewhere);
+        assert(!blocked.selected && blocked.block);
+        assert(blocked.block->parent == 3 && blocked.block->child == 2);
+    }
+
+    // 0_Master.hkx references StaffRight_Equip.hkx from state 8 and from state 12 of
+    // Magic_Equip_Behavior: one object, two parents. A clip the machine has left behind can be
+    // the very object it holds now.
+    void selected_branch_needs_one_path_of_a_shared_node()
+    {
+        // The seed has two parents and both are state machines.
+        ParentChainChildRange const ranges[] = { { -1, 0 }, { 0, 1 }, { 1, 1 }, { -1, 0 } };
+        std::int32_t const indices[] = { 0, 0 };
+        ParentChainTopology const chain = trace_parent_chain(ranges, indices, 0);
+        assert(chain.status == ParentChainStatus::e_ok && chain.edge_count == 2);
+
+        auto const both = [](std::size_t, std::size_t) -> std::optional<bool> { return true; };
+        BranchSelection const either = select_branch(chain, 0, both);
+        // Each parent is one machine above the clip.
+        assert(either.selected && either.depth == 1);
+
+        // One selected path carries the clip although the other parent sits elsewhere: the clip
+        // is one object, and the parent that holds it reads its output.
+        auto const one = [](std::size_t parent, std::size_t) -> std::optional<bool> { return parent == 1; };
+        BranchSelection const shared = select_branch(chain, 0, one);
+        assert(shared.selected && !shared.block);
+        assert(shared.depth == 1);
+
+        // With neither parent holding it no selected path is left. Either machine may be named;
+        // both were reached from the top and neither selected the clip.
+        auto const neither = [](std::size_t, std::size_t) -> std::optional<bool> { return false; };
+        BranchSelection const blocked = select_branch(chain, 0, neither);
+        assert(!blocked.selected && blocked.block && blocked.block->child == 0);
+    }
+
+    void selected_branch_reaches_through_a_shared_ancestor()
+    {
+        // The sharing sits above the clip: node 1 references the seed, node 2 references node 1,
+        // and machines 3 and 4 both reference node 2.
+        ParentChainChildRange const ranges[] = { { -1, 0 }, { 0, 1 }, { 1, 1 }, { 2, 1 }, { 3, 1 } };
+        std::int32_t const indices[] = { 0, 1, 2, 2 };
+        ParentChainTopology const chain = trace_parent_chain(ranges, indices, 0);
+        assert(chain.status == ParentChainStatus::e_ok && chain.edge_count == 4);
+
+        auto const one = [](std::size_t parent, std::size_t) -> std::optional<bool>
+        { return parent == 3 ? std::optional<bool>{ true } : parent == 4 ? std::optional<bool>{ false } : std::nullopt; };
+        BranchSelection const shared = select_branch(chain, 0, one);
+        assert(shared.selected && !shared.block);
+        assert(shared.depth == 1);
+
+        auto const neither = [](std::size_t parent, std::size_t) -> std::optional<bool>
+        { return parent == 3 || parent == 4 ? std::optional<bool>{ false } : std::nullopt; };
+        BranchSelection const blocked = select_branch(chain, 0, neither);
+        assert(!blocked.selected && blocked.block && blocked.block->child == 2);
+    }
+
+    void selected_branch_takes_the_open_one_of_two_chains()
+    {
+        // Machine 1 references the seed and machine 2 references machine 1; node 3 (not a
+        // machine) references the seed as well and machine 4 references node 3.
+        ParentChainChildRange const ranges[] = { { -1, 0 }, { 0, 1 }, { 1, 1 }, { 2, 1 }, { 3, 1 } };
+        std::int32_t const indices[] = { 0, 1, 0, 3 };
+        ParentChainTopology const chain = trace_parent_chain(ranges, indices, 0);
+        assert(chain.status == ParentChainStatus::e_ok && chain.edge_count == 4);
+
+        // Machine 2 sits elsewhere while machine 4 holds node 3: the clip is still reached.
+        auto const second_open = [](std::size_t parent, std::size_t) -> std::optional<bool>
+        { return parent == 2 ? std::optional<bool>{ false }
+                : parent == 1 || parent == 4 ? std::optional<bool>{ true } : std::nullopt; };
+        BranchSelection const open = select_branch(chain, 0, second_open);
+        assert(open.selected && open.depth == 1);
+
+        // Machine 4 leaves as well. The blocker is a machine the top of the chain did reach, not
+        // machine 1, which no open path leads to.
+        auto const both_closed = [](std::size_t parent, std::size_t) -> std::optional<bool>
+        { return parent == 2 || parent == 4 ? std::optional<bool>{ false }
+                : parent == 1 ? std::optional<bool>{ true } : std::nullopt; };
+        BranchSelection const blocked = select_branch(chain, 0, both_closed);
+        assert(!blocked.selected && blocked.block);
+        assert(blocked.block->parent == 2 || blocked.block->parent == 4);
+    }
+
+    // v232: one staff equip selects three clips under one composite state. The state's own clip
+    // is the one whose chain crosses the fewest state machines.
+    void selected_branch_depth_is_the_fewest_machines_of_the_selected_paths()
+    {
+        // Two chains reach the seed: 2 -> 1 -> 0 and 4 -> 3 -> 1 -> 0.
+        ParentChainChildRange const ranges[] = { { -1, 0 }, { 0, 1 }, { 1, 1 }, { 1, 1 }, { 3, 1 } };
+        std::int32_t const indices[] = { 0, 1, 1, 3 };
+        ParentChainTopology const chain = trace_parent_chain(ranges, indices, 0);
+        assert(chain.status == ParentChainStatus::e_ok && chain.edge_count == 4);
+
+        // Every parent a machine that selects: the shorter chain wins.
+        auto const all = [](std::size_t, std::size_t) -> std::optional<bool> { return true; };
+        BranchSelection const shortest = select_branch(chain, 0, all);
+        assert(shortest.selected && shortest.depth == 2);
+
+        // The shorter chain closed at its top: the longer one carries the clip.
+        auto const top_closed = [](std::size_t parent, std::size_t) -> std::optional<bool>
+        { return parent == 2 ? std::optional<bool>{ false } : std::optional<bool>{ true }; };
+        BranchSelection const longer = select_branch(chain, 0, top_closed);
+        assert(longer.selected && longer.depth == 3);
+
+        // Machines on the longer chain only: that chain crosses two, the other none.
+        auto const machines_below = [](std::size_t parent, std::size_t) -> std::optional<bool>
+        { return parent == 4 || parent == 3 ? std::optional<bool>{ true } : std::nullopt; };
+        assert(select_branch(chain, 0, machines_below).depth == 0);
+    }
+
+    // v232: while a state machine blends, its child on the chain is the active transition and
+    // the state's generator follows from that child.
+    void chain_reaches_follows_edges_parent_to_child()
+    {
+        // 3 -> 2 -> 1 -> 0: the machine at 3 has node 2 on the chain, node 1 follows from it.
+        ParentChainChildRange const ranges[] = { { -1, 0 }, { 0, 1 }, { 1, 1 }, { 2, 1 } };
+        std::int32_t const indices[] = { 0, 1, 2 };
+        ParentChainTopology const chain = trace_parent_chain(ranges, indices, 0);
+        assert(chain.status == ParentChainStatus::e_ok);
+
+        assert(chain_reaches(chain, 2, 1));
+        assert(chain_reaches(chain, 3, 0));
+        assert(chain_reaches(chain, 1, 1));
+        // Edges run one way: the generator does not reach the transition above it.
+        assert(!chain_reaches(chain, 1, 2));
+        // A node outside the chain, and an index outside the active list.
+        assert(!chain_reaches(chain, 5, 1));
+        assert(!chain_reaches(chain, 1, chain.path.size()));
+
+        // A cycle leaves no usable edge list, whatever the nodes reference.
+        ParentChainChildRange const cyclic[] = { { 1, 1 }, { 0, 1 }, { 2, 1 } };
+        std::int32_t const cyclic_indices[] = { 0, 1, 0 };
+        ParentChainTopology const cycle = trace_parent_chain(cyclic, cyclic_indices, 0);
+        assert(cycle.status == ParentChainStatus::e_cycle);
+        assert(!chain_reaches(cycle, 0, 1));
+    }
+
+    void selected_branch_rejects_an_unusable_chain()
+    {
+        // A cycle between 0 and 1 leaves no root to start a selected branch from.
+        ParentChainChildRange const ranges[] = { { 1, 1 }, { 0, 1 }, { 2, 1 } };
+        std::int32_t const indices[] = { 0, 1, 0 };
+        ParentChainTopology const cycle = trace_parent_chain(ranges, indices, 0);
+        assert(cycle.status == ParentChainStatus::e_cycle);
+
+        // Whatever the machines answer, an unusable chain selects nothing and names no machine.
+        auto const selects = [](std::size_t, std::size_t) -> std::optional<bool> { return true; };
+        BranchSelection const rejected = select_branch(cycle, 0, selects);
+        assert(!rejected.selected && !rejected.block);
+    }
 }
 
 int main()
@@ -187,5 +383,13 @@ int main()
     subgraph_status_names_are_stable();
     parent_chain_retains_shared_parents_and_skips_empty_slots();
     parent_chain_rejects_invalid_topology();
+    selected_branch_accepts_when_every_enclosing_machine_selects();
+    selected_branch_stops_at_the_machine_that_sits_elsewhere();
+    selected_branch_needs_one_path_of_a_shared_node();
+    selected_branch_reaches_through_a_shared_ancestor();
+    selected_branch_takes_the_open_one_of_two_chains();
+    selected_branch_depth_is_the_fewest_machines_of_the_selected_paths();
+    chain_reaches_follows_edges_parent_to_child();
+    selected_branch_rejects_an_unusable_chain();
     return 0;
 }

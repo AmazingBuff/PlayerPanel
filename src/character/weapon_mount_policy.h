@@ -40,11 +40,14 @@ struct WeaponSheathNodes
         { "WeaponBack", "WeaponBack" },
         { "WeaponBow", "WeaponBow" },
         { "WeaponStaff", "WeaponStaffLeft" },
-        { "WeaponBow", "WeaponBow" }
+        // v216: crossbows have their own scabbard node. The candidate list is walked
+        // primary-then-alternate, so keeping WeaponBow first meant a present WeaponBow won and
+        // the model rode the back instead of the crossbow mount.
+        { "WeaponCrossBow", "WeaponCrossBow" }
     } };
     if (weapon_type >= nodes.size()) return {};
     const std::string_view alternate = weapon_type == 6 ? "WeaponBackAxeMace" :
-        weapon_type == 9 ? "WeaponCrossBow" : "";
+        weapon_type == 9 ? "WeaponBow" : "";
     return { nodes[weapon_type][left ? 1 : 0], alternate };
 }
 PLUGIN_NAMESPACE_END

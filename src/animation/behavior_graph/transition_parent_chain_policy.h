@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 PLUGIN_NAMESPACE_BEGIN
@@ -171,6 +172,144 @@ namespace animation::behavior_graph
         if (ready != out.node_count)
             out.status = ParentChainStatus::e_cycle;
         return out;
+    }
+
+    // One enclosing state machine that has not selected the child this chain descends through.
+    struct SelectedBranchBlock
+    {
+        std::uint16_t parent;
+        std::int32_t child;
+    };
+
+    // Whether the seed of a chain sits on a selected branch, and otherwise the machine that cut
+    // the last way down to it. `block` stays empty for a chain that is not e_ok: such a chain
+    // carries no complete edge list, so nothing can be called selected and no machine can be
+    // named.
+    struct BranchSelection
+    {
+        bool selected{ false };
+        std::optional<SelectedBranchBlock> block;
+        // State machines on the selected path from a root of the chain down to the seed that
+        // crosses the fewest of them. Every clip under a selected state is reached, the ones a
+        // sub-machine supplies included; the one on the shallowest path is the state's own.
+        std::size_t depth{};
+    };
+
+    // Whether `a_target` is `a_start` or follows from it along the edges of a chain, parent to
+    // child. A chain that is not e_ok carries no complete edge list and reaches nothing.
+    [[nodiscard]] inline bool chain_reaches(
+        ParentChainTopology const& a_path, std::size_t a_start, std::size_t a_target) noexcept
+    {
+        if (a_path.status != ParentChainStatus::e_ok || a_start >= a_path.path.size() ||
+            a_target >= a_path.path.size())
+            return false;
+        std::array<bool, Parent_Chain_Active_Node_Limit> seen{};
+        seen[a_start] = true;
+        // The chain is acyclic (any other is e_cycle), so each pass follows one level further.
+        for (std::size_t pass = 0; pass < a_path.node_count; ++pass)
+        {
+            bool changed = false;
+            for (std::size_t i = 0; i < a_path.edge_count; ++i)
+            {
+                ParentChainEdge const& edge = a_path.edges[i];
+                const std::size_t child = static_cast<std::size_t>(edge.child);
+                if (!seen[edge.parent] || seen[child]) continue;
+                seen[child] = true;
+                changed = true;
+            }
+            if (seen[a_target] || !changed) break;
+        }
+        return seen[a_target];
+    }
+
+    // Asks `a_selects(parent, child)` about every edge of a chain returned by trace_parent_chain.
+    // The callable returns nullopt for a parent that is not a state machine and otherwise whether
+    // the machine's current state is that child. A node is reached while nothing in the chain
+    // points at it, or while some reached parent points at it and, being a state machine, still
+    // holds it as its state. The seed is on a selected branch when it is reached, and `depth`
+    // then counts the state machines on the best of its selected paths.
+    //
+    // One path is enough. A traced chain holds every incoming edge of the seed and of each
+    // ancestor, and a node reached through two parents is one object that both read: a clip that
+    // a leaving state references as well as the current state is still output through the current
+    // one. When no path is left, the first machine edge in edge order whose parent is reached is
+    // returned: a machine the selected branch did reach and that did not select this child.
+    template <class Select>
+    [[nodiscard]] BranchSelection select_branch(
+        ParentChainTopology const& a_path, std::size_t a_seed, Select&& a_selects)
+    {
+        if (a_path.status != ParentChainStatus::e_ok || a_seed >= a_path.path.size())
+            return BranchSelection{};
+
+        std::array<bool, Parent_Chain_Edge_Limit> open{};
+        std::array<bool, Parent_Chain_Edge_Limit> machine{};
+        for (std::size_t i = 0; i < a_path.edge_count; ++i)
+        {
+            const std::optional<bool> selected = a_selects(static_cast<std::size_t>(a_path.edges[i].parent),
+                static_cast<std::size_t>(a_path.edges[i].child));
+            open[i] = selected.value_or(true);
+            machine[i] = selected.has_value();
+        }
+
+        // A node nothing in the chain points at is where a selected branch starts.
+        std::array<bool, Parent_Chain_Active_Node_Limit> root{};
+        std::array<bool, Parent_Chain_Active_Node_Limit> reached{};
+        for (std::size_t node = 0; node < a_path.path.size(); ++node)
+        {
+            if (!a_path.path[node]) continue;
+            bool parented = false;
+            for (std::size_t i = 0; i < a_path.edge_count && !parented; ++i)
+                parented = static_cast<std::size_t>(a_path.edges[i].child) == node;
+            root[node] = !parented;
+            reached[node] = root[node];
+        }
+
+        // The chain is acyclic (any other is e_cycle), so each pass reaches one level further.
+        for (std::size_t pass = 0; pass < a_path.node_count; ++pass)
+        {
+            bool changed = false;
+            for (std::size_t i = 0; i < a_path.edge_count; ++i)
+            {
+                ParentChainEdge const& edge = a_path.edges[i];
+                const std::size_t child = static_cast<std::size_t>(edge.child);
+                if (!open[i] || reached[child] || !reached[edge.parent]) continue;
+                reached[child] = true;
+                changed = true;
+            }
+            if (!changed) break;
+        }
+        if (reached[a_seed])
+        {
+            // Relaxing in edge order, one level further per pass, as above.
+            std::array<std::size_t, Parent_Chain_Active_Node_Limit> depth{};
+            std::array<bool, Parent_Chain_Active_Node_Limit> known{ root };
+            for (std::size_t pass = 0; pass < a_path.node_count; ++pass)
+            {
+                bool changed = false;
+                for (std::size_t i = 0; i < a_path.edge_count; ++i)
+                {
+                    ParentChainEdge const& edge = a_path.edges[i];
+                    const std::size_t child = static_cast<std::size_t>(edge.child);
+                    if (!open[i] || !known[edge.parent]) continue;
+                    const std::size_t candidate = depth[edge.parent] + (machine[i] ? 1 : 0);
+                    if (known[child] && depth[child] <= candidate) continue;
+                    known[child] = true;
+                    depth[child] = candidate;
+                    changed = true;
+                }
+                if (!changed) break;
+            }
+            return BranchSelection{ true, std::nullopt, depth[a_seed] };
+        }
+        for (std::size_t i = 0; i < a_path.edge_count; ++i)
+        {
+            if (open[i] || !reached[a_path.edges[i].parent]) continue;
+            return BranchSelection{ false, SelectedBranchBlock{ a_path.edges[i].parent, a_path.edges[i].child } };
+        }
+        // Every node of an e_ok chain is reachable from a root, so a way down to an unreached seed
+        // always ends in a closed edge. The chain is e_ok here, but the caller must not read an
+        // unnamed rejection as an acceptance.
+        return BranchSelection{};
     }
 }
 PLUGIN_NAMESPACE_END

@@ -158,7 +158,10 @@ namespace animation
         return unequip ? std::vector<std::string_view>{ "Animations\\MRh_Unequip.hkx", "Animations\\MLh_Unequip.hkx" }
                        : std::vector<std::string_view>{ "Animations\\MRh_Equip.hkx", "Animations\\MLh_Equip.hkx" };
     case Form::kStaff:
-        return unequip ? std::vector<std::string_view>{ "Animations\\StaffRight_Unequip.hkx", "Animations\\1hm_unequip.hkx" }
+        // v219: the 2026-12-13 world run showed a one-handed staff unequipping through
+        // Magic_Unequip_State with MRh_and_MLh_Unequip.hkx, so the legacy candidate list leads
+        // with that instead of the nonexistent StaffRight_Unequip.hkx.
+        return unequip ? std::vector<std::string_view>{ "Animations\\MRh_and_MLh_Unequip.hkx", "Animations\\1hm_unequip.hkx" }
                        : std::vector<std::string_view>{ "Animations\\StaffRight_Equip.hkx", "Animations\\1hm_equip.hkx" };
     case Form::kNone: return {};
     case Form::kTorch: return {}; // a torch equip has no equip move of its own; go straight to the torch idle

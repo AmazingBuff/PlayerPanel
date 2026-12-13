@@ -42,6 +42,14 @@ namespace oar::clip_activate
         RE::hkbClipGenerator* clip;
         RE::hkbBehaviorGraph* graph;
         std::string name;
+        // v217: a monotonic sequence number, assigned under the ring lock. The rings are
+        // fixed-capacity vectors that erase from the front, so a vector index is not a stable
+        // identity: once the ring is full every new entry reuses an index below the old size,
+        // and a watermark compared against indices classifies all of them as pre-window. The
+        // 2026-12-13 run did exactly that (pre-window-ring=256 against a 256-entry ring, so
+        // every row printed pre-window=1). A reader records the newest sequence it saw when it
+        // armed and compares against that instead.
+        std::uint64_t sequence{ 0 };
     };
 
     // Installs the detour. Returns false when the site or the transaction is unavailable; the

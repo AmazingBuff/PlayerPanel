@@ -85,8 +85,20 @@ namespace animation::behavior_graph::panel_clip_projection
 
     [[nodiscard]] inline constexpr bool weapon_hand(GraphHandType type) noexcept
     {
-        return (type >= GraphHandType::e_sword && type <= GraphHandType::e_staff) ||
+        // v219: a one-handed staff is not a weapon-domain hand. The 2026-12-13 world run showed
+        // it entering Magic_Equip_State (0->11->2) and Magic_Unequip_State (13->0), activating
+        // StaffRight_Equip.hkx and MRh_and_MLh_Unequip.hkx. Routing it through the weapon domain
+        // picked the Weap_Unequip_State Staff_UnequipState node, whose only clip is Stf_Equip.hkx
+        // - the same asset as the equip, which is why both directions looked identical.
+        return (type >= GraphHandType::e_sword && type < GraphHandType::e_staff) ||
             type == GraphHandType::e_crossbow;
+    }
+
+    // The magic domain: spells and one-handed staffs. The graph keeps them in the same pair of
+    // states, so route selection, the readied prime and the outer state all come from here.
+    [[nodiscard]] inline constexpr bool magic_hand(GraphHandType type) noexcept
+    {
+        return type == GraphHandType::e_magic || type == GraphHandType::e_staff;
     }
 
     [[nodiscard]] inline constexpr std::optional<EquipmentRoute> unequip_route(
@@ -106,13 +118,20 @@ namespace animation::behavior_graph::panel_clip_projection
         // Generic Unequip is a sheathe event. A retained weapon or spell can require a
         // hand-specific graph event to avoid selecting the other hand's sheathe clip.
         if (remove_left && next_right.form) return std::nullopt;
-        if (remove_right && ((weapon_hand(right.type) && weapon_hand(next_left.type)) ||
-                (right.type == Type::e_magic && next_left.type == Type::e_magic)))
-            return std::nullopt;
 
-        if ((!right.form && remove_left && left.type == Type::e_magic) || (remove_right && right.type == Type::e_magic))
+        if ((!right.form && remove_left && magic_hand(left.type)) || (remove_right && magic_hand(right.type)))
             return EquipmentRoute{ "Unequip", Magic_Unequip_State_Id, {}, false,
                 ReadiedRoute{ "Magic_Equip", "Magic_Equip_Out", Magic_Equip_State_Id, 2 } };
+
+        // v216: removing the right weapon while the left hand keeps something is not a sheathe.
+        // The world drops the right model and plays the left hand's equip (the retained item is
+        // the only thing left to present), which is the WeapEquip route, not Unequip: Unequip
+        // would pick the outgoing right hand's sheathe clip and play it for the retained left
+        // item. Measured pairs: (sword, spell) -> (empty, spell), (sword, shield) -> (empty,
+        // shield), dual swords -> (empty, sword). Removing the left hand while the right stays
+        // keeps the idle fallback above, which already matches the world.
+        if (remove_right && next_left.form)
+            return EquipmentRoute{ "WeapEquip", Weap_Equip_State_Id, {}, false };
         if ((remove_right && (weapon_hand(right.type) || right.type == Type::e_empty)) ||
             (remove_left && weapon_hand(left.type)))
             return EquipmentRoute{ "Unequip", Weap_Unequip_State_Id, {}, false,
@@ -145,29 +164,49 @@ namespace animation::behavior_graph::panel_clip_projection
             // a previous two-handed weapon as a magic domain sent 2HC/2HW/Bow/Staff swaps down
             // 417, where Weap_Equip_MSG is absent from the active set (v205 run: found=0) and the
             // capture had nothing to walk.
-            if (previous_right == Type::e_magic)
+            if (magic_hand(previous_right))
                 return EquipmentRoute{ "WeapOutRightReplaceForceEquip", Weap_Equip_State_Id, {}, false };
             const bool keep_off_hand = !left_changed && one_hand_weapon(right) &&
                 (previous_right == Type::e_empty || one_hand_weapon(previous_right)) && !weapon_hand(left);
             return EquipmentRoute{ "WeapEquip", Weap_Equip_State_Id, {}, keep_off_hand };
         }
 
-        const bool right_magic = incoming_right && right == Type::e_magic;
-        const bool left_magic = incoming_left && left == Type::e_magic;
+        const bool right_magic = incoming_right && magic_hand(right);
+        const bool left_magic = incoming_left && magic_hand(left);
         if (right_magic || left_magic)
         {
+            // v220: a staff replacing a melee weapon still uses Magic_Equip. The private graph
+            // starts at currentDefaultState 0 (sheathed), and the 2026-12-13 v219 run dispatched
+            // MagicForceEquipRight(476) because the *game* held a sword; 476 belongs to the drawn
+            // (bIsInMT=0) context, and the walk then captured both MRh_and_MLh_ForceEquip.hkx and
+            // MLh_Idle.hkx, so UniqueBase returned ambiguous-base and the transition fell to the
+            // idle. The world side measured 0->11->2 (Magic_Equip) for that same sword->staff
+            // change. Only a staff is re-routed here: no measurement covers a spell replacing a
+            // melee weapon, so that path keeps its previous event.
             if (!previous[Right_Hand].form && !previous[Left_Hand].form)
                 return EquipmentRoute{ "Magic_Equip", Magic_Equip_State_Id, {}, false };
             if (right_magic && left_magic)
                 return EquipmentRoute{ "MagicForceEquip", Magic_Equip_State_Id, {}, false };
+            if (right == Type::e_staff && !magic_hand(previous[Right_Hand].type))
+                return EquipmentRoute{ "Magic_Equip", Magic_Equip_State_Id, {}, false };
+            if (left == Type::e_staff && !magic_hand(previous[Left_Hand].type))
+                return EquipmentRoute{ "Magic_Equip", Magic_Equip_State_Id, {}, false };
             return EquipmentRoute{ right_magic ? "MagicForceEquipRight" : "MagicForceEquipLeft",
                 Magic_Equip_State_Id, {}, false };
         }
 
-        if (incoming_left && weapon_hand(left))
-            return EquipmentRoute{ "WeapOutLeftReplaceForceEquip", Weap_Equip_State_Id, {}, false };
+        // v215: the sheathed context dispatches no accessory event of its own (v213 measured
+        // none for shield equip or any removal), but the private graph still has authored clips
+        // for them. WeapEquip.hkb's left child (WeapLeftReplace_ForceEquipRoot) selects on
+        // iLeftHandType and its states 1HMForceEquip_Shield (10) and 1HMForceEquip_Torch (11)
+        // both play Shd_Equip_1HMOut.hkx. WeapOutLeftReplaceForceEquip reaches that child from
+        // Default_State and is an unconditional wildcard there, so it is the event that can
+        // carry a shield or a supported torch into Weap_Equip_State. A standalone torch with an
+        // empty right hand keeps torchEquip, the one event v213 measured sheathed.
         if (incoming_left && !current[Right_Hand].form && left == Type::e_torch)
             return EquipmentRoute{ "torchEquip", 0, Type::e_torch, false };
+        if (incoming_left && (weapon_hand(left) || left == Type::e_shield || left == Type::e_torch))
+            return EquipmentRoute{ "WeapOutLeftReplaceForceEquip", Weap_Equip_State_Id, {}, false };
         return std::nullopt;
     }
 

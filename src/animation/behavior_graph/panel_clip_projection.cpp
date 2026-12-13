@@ -8,6 +8,7 @@
 #include "animation/behavior_graph/panel_clip_projection_policy.h"
 #include "animation/behavior_graph/transition_parent_chain_policy.h"
 #include "animation/oar/clip_activate.h"
+#include "animation/settings.h"
 
 #include "RE/B/BShkbAnimationGraph.h"
 #include "RE/H/hkContainerAllocators.h"
@@ -15,6 +16,7 @@
 #include "RE/H/hkMemoryRouter.h"
 #include "RE/H/hkaSkeleton.h"
 #include "RE/H/hkbAnimationBindingSet.h"
+#include "RE/H/hkbBlendingTransitionEffect.h"
 #include "RE/H/hkbBehaviorGraph.h"
 #include "RE/H/hkbBehaviorGraphData.h"
 #include "RE/H/hkbCharacterData.h"
@@ -772,129 +774,186 @@ namespace animation::behavior_graph::panel_clip_projection
             return character.setup ? character.setup->animationBindingSet.get() : nullptr;
         }
 
-        RE::hkbStateMachine const* selected_state(RE::hkbNodeInfo const& parent, RE::hkbNodeInfo const& child,
-            std::int32_t state_id) noexcept
+        // v230: one authoritative acceptance rule, taken from what the world side actually does.
+        //
+        // The 2026-12-13 world run for a sword->staff equip activated three clips in the SAME
+        // frame: StaffRight_Equip.hkx, MLh_Equip.hkx and MRh_and_MLh_Equip.hkx. The panel captured
+        // the same three and then reported ambiguous-base, which is the wrong conclusion - the
+        // world does not pick one by name. What was taken to separate them is which branch each
+        // clip hangs under and which state each ancestor machine currently sits in:
+        // Magic_Equip_Behavior was measured in state 8 (StaffRight_Equip_State) while
+        // MRh_Equip_State is state 9. A clip is therefore a candidate exactly when the enclosing
+        // state machines have selected the children on a path to it. (The 23:55 session below
+        // showed that state 8 blends the other two in, so the rule selects all three; v232 tells
+        // them apart by the length of the chain.)
+        //
+        // This subsumes the earlier heuristics (the Default_Behavior/sneak/locomotion walks and
+        // their flat-branch fallback): they were approximating "the machine is on this branch"
+        // without reading the machine. It is also authoritative in the other direction - a
+        // candidate whose machine sits elsewhere is rejected even if its clip name looks right.
+        //
+        // v231: that rule also demanded machine->isActive and a selected branch on every path,
+        // and it rejected every clip it saw. The 2026-12-13 22:39 session failed all 14 requests
+        // - seven Magic_Equip staff equips, six Unequip staff removals and one
+        // MagicForceEquipRight - each as no-standing-equip-activation or
+        // no-standing-unequip-activation, while the magic-equip-machine row showed the six-state
+        // machine in state 8 with StaffRight_Equip_MovingBlend picked, the sm row showed its
+        // parent Default_Behavior active, and Default_Behavior's recorded trail runs 0 -> 11 -> 2
+        // on the equips. That log says which machine sat where but not which term rejected: the
+        // only isActive it printed is Default_Behavior's, and no row printed a clip's chain. The
+        // HKX audit (build/hkx-audit/0_master_v3.txt, dedupe mode) shows what the rule
+        // was up against: every clip the staff equips captured is one object under that one
+        // machine, and StaffRight_Equip.hkx is a single object referenced from state 8 and from
+        // state 12. Two things follow. One selected path is enough: the clip is one object, and
+        // the parent that holds it reads its output, so a clip that a leaving state references as
+        // well is still output through the current state (the live chains of the 23:55 session
+        // each showed one parent, so the second one is authored and not yet observed). And
+        // isActive cannot separate clips under one machine: it reads the same for all of them, and
+        // in this graph it is the source of an output binding (Magic_Equip_State/mg writes
+        // IsEquipping, Magic_Unequip_State/mg writes IsUnequipping; 1082 such bindings
+        // graph-wide, and the C-G3B audit found those pulses are outputs), so it is read for the
+        // log only.
+        //
+        // v232: the 23:55 session (2026-12-13) answered what the v230 log could not. Seven
+        // requests - four staff equips, three removals - failed alike, every machine on every
+        // chain read isActive=1, and Magic_Equip_Behavior sat in state 8 holding
+        // StaffRight_Equip_MovingBlend. Each clip was cut off by Default_Behavior: in state 11
+        // with Magic_EquipModifierGenerator picked, its child on the chain being
+        // DefaultBlendResetTransition (removals: state 13, Magic_UnequipModifierGenerator picked,
+        // child DefaultBlendTransition). The project measured this shape on 2026-11-20 with the
+        // v115 parent-chain probe: while a transition blends, the child a state machine has on
+        // the chain is the active transition effect and the state's generator hangs under it;
+        // from the second step on the machine points at the generator directly. The panel
+        // collects on the frame the event is dispatched, so it always meets the transition.
+        // machine_selection now takes as selected a child that is a blending transition leading
+        // to the state's generator, or one that the state's generator follows from in the chain.
+        //
+        // That selects three clips for one staff equip. State 8's generator is a blender (HKX
+        // audit): a manual selector on iLeftHandType, and a blend of StaffRight_Equip.hkx (bone
+        // weights 99) with a state machine (bone weights 97). In the live chains the sub-machines
+        // that hold MLh_Equip.hkx and MRh_and_MLh_Equip.hkx hang below it as well, so all three
+        // are output. The chains differ in length: 4, 5 and 7 state machines from the top. The
+        // shallowest selected path names the base, a clip on a deeper one is logged and left out,
+        // and a tie at the shallowest depth stays ambiguous-base. This matches what the world side
+        // measured, StaffRight_Equip.hkx for the equip and MRh_and_MLh_Unequip.hkx for the
+        // removal (docs/diagnostics/world-staff-crossbow-20261213/README.md, section 7.1).
+        struct MachineSelection
         {
-            static const std::uintptr_t vtable = RE::VTABLE_hkbStateMachine[0].address();
-            if (!parent.nodeClone || *reinterpret_cast<std::uintptr_t const*>(parent.nodeClone) != vtable)
-                return nullptr;
-            const auto& machine = static_cast<RE::hkbStateMachine const&>(*parent.nodeClone);
-            const std::int32_t state_index = machine.currentStateIndexAndEntered >> 1;
-            if (!machine.isActive || machine.currentStateID != state_id || state_index >= machine.states.size())
-                return nullptr;
-            RE::hkbStateMachine::StateInfo const* const state = machine.states[state_index];
-            return state && state->unk58 && (state->unk58 == child.nodeTemplate || state->unk58 == child.nodeClone)
-                ? &machine : nullptr;
-        }
+            bool is_machine{ false };
+            bool selected{ false };
+            bool active{ false };
+            std::int32_t current{ -1 };
+            std::int32_t index{ -1 };
+            std::int32_t states{ 0 };
+            RE::hkbNode const* picked{ nullptr };
+            enum class Match : std::uint8_t { e_none, e_template, e_clone, e_transition, e_below };
+            Match match{ Match::e_none };
+        };
 
-        bool selected_start(RE::hkbNodeInfo const& parent, RE::hkbNodeInfo const& child,
-            RE::hkbBehaviorGraph const* owner, std::string_view driver, std::int32_t state_id = 0) noexcept
+        // The two shapes a state machine's child takes while a transition is in flight (v232):
+        // the child is the active blending transition and the state's generator is its
+        // destination, or the generator simply follows from the child in the chain.
+        MachineSelection::Match transition_match(std::span<RE::hkbNodeInfo const> nodes, std::size_t child,
+            RE::hkbNode const* generator, ParentChainTopology const* path) noexcept
         {
-            if (!owner || !owner->data || !owner->data->stringData || parent.behavior != owner) return false;
-            RE::hkbStateMachine const* const machine = selected_state(parent, child, state_id);
-            if (!machine || !machine->variableBindingSet) return false;
-            const auto& names = owner->data->stringData->variableNames;
-            for (auto const& binding : machine->variableBindingSet->bindings)
-                if (binding.memberOffset == Start_State_Binding_Offset && binding.variableIndex >= 0 &&
-                    binding.variableIndex < names.size() && binding.bindingMode == RE::hkbVariableBindingSet::BindingMode::kGet &&
-                    name_of(names[binding.variableIndex]) == driver)
-                    return true;
-            return false;
-        }
-
-        // The topology is checked and bounded by trace_parent_chain before this walk.
-        template <class Predicate>
-        bool has_parent_edge(ParentChainTopology const& path, std::size_t start, Predicate const& predicate)
-        {
-            const std::span edges{ path.edges.data(), path.edge_count };
-            std::array<bool, Parent_Chain_Active_Node_Limit> visited{};
-            std::array<std::size_t, Parent_Chain_Node_Limit> pending{ start };
-            visited[start] = true;
-            std::size_t size = 1;
-            for (std::size_t index = 0; index < size; ++index)
+            static const std::uintptr_t blend_vtable = RE::VTABLE_hkbBlendingTransitionEffect[0].address();
+            RE::hkbNode const* const node = nodes[child].nodeClone;
+            if (node && *reinterpret_cast<std::uintptr_t const*>(node) == blend_vtable &&
+                static_cast<RE::hkbBlendingTransitionEffect const*>(node)->toGenerator == generator)
+                return MachineSelection::Match::e_transition;
+            if (!path) return MachineSelection::Match::e_none;
+            for (std::size_t i = 0; i < nodes.size(); ++i)
             {
-                for (ParentChainEdge const& edge : edges)
-                {
-                    if (static_cast<std::size_t>(edge.child) != pending[index]) continue;
-                    if (predicate(edge)) return true;
-                    if (visited[edge.parent]) continue;
-                    visited[edge.parent] = true;
-                    pending[size++] = edge.parent;
-                }
+                if (!path->path[i] || (nodes[i].nodeTemplate != generator && nodes[i].nodeClone != generator))
+                    continue;
+                if (chain_reaches(*path, child, i)) return MachineSelection::Match::e_below;
             }
-            return false;
+            return MachineSelection::Match::e_none;
         }
 
-        RE::hkbNode const* standing_branch(std::span<RE::hkbNodeInfo const> nodes, ParentChainTopology const& path,
-            std::span<ParentChainChildRange const> ranges, std::span<std::int32_t const> children,
-            std::size_t clip, RE::hkbBehaviorGraph const* owner, EquipmentRoute const& route)
+        // What the node at `parent`, when it is a state machine, currently does with the node at
+        // `child`. Selected when the machine's state holds that child: clones are made lazily, so
+        // the state may hold the child's template or its clone, and either is a match. While a
+        // transition blends the child is the transition instead (see transition_match). A machine
+        // parked on another state cannot contribute output for this clip, whatever the clip is
+        // named.
+        MachineSelection machine_selection(std::span<RE::hkbNodeInfo const> nodes, std::size_t parent,
+            std::size_t child, ParentChainTopology const* path = nullptr) noexcept
         {
-            const auto outer_state = [&](std::size_t start)
+            static const std::uintptr_t sm_vtable = RE::VTABLE_hkbStateMachine[0].address();
+            MachineSelection result{};
+            RE::hkbNodeInfo const& info = nodes[parent];
+            if (!info.nodeClone || *reinterpret_cast<std::uintptr_t const*>(info.nodeClone) != sm_vtable)
+                return result;
+            result.is_machine = true;
+            auto const* const machine = static_cast<RE::hkbStateMachine const*>(info.nodeClone);
+            result.active = machine->isActive;
+            result.current = machine->currentStateID;
+            result.index = machine->currentStateIndexAndEntered >> 1;
+            result.states = static_cast<std::int32_t>(machine->states.size());
+            if (static_cast<std::size_t>(result.index) >= machine->states.size()) return result;
+            RE::hkbStateMachine::StateInfo const* const state =
+                machine->states[static_cast<std::size_t>(result.index)];
+            if (!state || !state->unk58) return result;
+            result.picked = reinterpret_cast<RE::hkbNode const*>(state->unk58);
+            if (state->unk58 == nodes[child].nodeTemplate) result.match = MachineSelection::Match::e_template;
+            else if (state->unk58 == nodes[child].nodeClone) result.match = MachineSelection::Match::e_clone;
+            else result.match = transition_match(nodes, child, result.picked, path);
+            result.selected = result.match != MachineSelection::Match::e_none;
+            return result;
+        }
+
+        std::string_view node_name(RE::hkbNodeInfo const& node) noexcept
+        {
+            if (node.nodeClone) return name_of(node.nodeClone->name);
+            return node.nodeTemplate ? name_of(node.nodeTemplate->name) : std::string_view{};
+        }
+
+        constexpr std::string_view match_name(MachineSelection::Match match) noexcept
+        {
+            switch (match)
             {
-                return has_parent_edge(path, start, [&](ParentChainEdge const& edge)
-                {
-                    RE::hkbNodeInfo const& parent = nodes[edge.parent];
-                    return parent.nodeClone && name_of(parent.nodeClone->name) == Default_Behavior_Name &&
-                        selected_state(parent, nodes[static_cast<std::size_t>(edge.child)], route.outer_state);
-                });
-            };
-            RE::hkbNode const* posture = nullptr;
-            if (route.left_state)
-            {
-                has_parent_edge(path, clip, [&](ParentChainEdge const& movement)
-                {
-                    RE::hkbNodeInfo const& parent = nodes[movement.parent];
-                    if (!selected_start(parent, nodes[static_cast<std::size_t>(movement.child)], owner, Input_Names[Locomotion]))
-                        return false;
-                    const bool correct_hand = has_parent_edge(path, movement.parent, [&](ParentChainEdge const& hand)
-                    {
-                        return selected_start(nodes[hand.parent], nodes[static_cast<std::size_t>(hand.child)], owner,
-                            Input_Names[Left_Type], static_cast<std::int32_t>(*route.left_state)) && outer_state(hand.parent);
-                    });
-                    if (correct_hand) posture = parent.nodeClone;
-                    return correct_hand;
-                });
-                return posture;
+            case MachineSelection::Match::e_template: return "template";
+            case MachineSelection::Match::e_clone: return "clone";
+            case MachineSelection::Match::e_transition: return "transition";
+            case MachineSelection::Match::e_below: return "below";
+            default: return "none";
             }
-            // Weapon and left-magic unequip blend a posture branch with a separate locomotion
-            // branch. The latter must be standing even when it is a sibling of the clip branch.
-            const auto stationary_sibling = [&](std::size_t sneak)
+        }
+
+        // Every state machine enclosing a captured clip, in the chain's edge order, each with what
+        // it does with the child this chain descends through. The blocker alone would leave the
+        // other machines unread, and a clip accepted through the wrong branch looks the same as a
+        // right one unless its whole chain is on the row.
+        std::string describe_enclosing_machines(std::span<RE::hkbNodeInfo const> nodes,
+            ParentChainTopology const& path)
+        {
+            std::string row;
+            for (std::size_t i = 0; i < path.edge_count; ++i)
             {
-                return has_parent_edge(path, sneak, [&](ParentChainEdge const& edge)
-                {
-                    if (static_cast<std::size_t>(edge.child) != sneak || !outer_state(edge.parent)) return false;
-                    const ParentChainChildRange family = ranges[edge.parent];
-                    for (const std::int32_t sibling : children.subspan(
-                        static_cast<std::size_t>(family.first), static_cast<std::size_t>(family.count)))
-                    {
-                        if (sibling < 0 || sibling == edge.child) continue;
-                        const ParentChainChildRange branch = ranges[static_cast<std::size_t>(sibling)];
-                        if (branch.count == 0) continue;
-                        for (const std::int32_t child : children.subspan(
-                            static_cast<std::size_t>(branch.first), static_cast<std::size_t>(branch.count)))
-                        {
-                            if (child >= 0 && selected_start(nodes[static_cast<std::size_t>(sibling)],
-                                    nodes[static_cast<std::size_t>(child)], owner, Input_Names[Locomotion]))
-                                return true;
-                        }
-                    }
-                    return false;
-                });
-            };
-            has_parent_edge(path, clip, [&](ParentChainEdge const& sneak)
-            {
-                RE::hkbNodeInfo const& parent = nodes[sneak.parent];
-                if (!selected_start(parent, nodes[static_cast<std::size_t>(sneak.child)], owner, Input_Names[Sneak]))
-                    return false;
-                const bool stationary = has_parent_edge(path, sneak.parent, [&](ParentChainEdge const& movement)
-                {
-                    return selected_start(nodes[movement.parent], nodes[static_cast<std::size_t>(movement.child)], owner,
-                        Input_Names[Locomotion]) && (route.keep_observed_off_hand || outer_state(movement.parent));
-                }) || (route.readied && stationary_sibling(sneak.parent));
-                if (stationary) posture = parent.nodeClone;
-                return stationary;
-            });
-            return posture;
+                ParentChainEdge const& edge = path.edges[i];
+                const std::size_t parent = static_cast<std::size_t>(edge.parent);
+                const std::size_t child = static_cast<std::size_t>(edge.child);
+                const MachineSelection selection = machine_selection(nodes, parent, child, &path);
+                if (!selection.is_machine) continue;
+                if (!row.empty()) row += ';';
+                row += node_name(nodes[parent]);
+                row += "[active=";
+                row += std::to_string(selection.active ? 1 : 0);
+                row += " current=";
+                row += std::to_string(selection.current);
+                row += " index=";
+                row += std::to_string(selection.index);
+                row += " picked='";
+                if (selection.picked) row += name_of(selection.picked->name);
+                else row += '?';
+                row += "' child='";
+                row += node_name(nodes[child]);
+                row += "' match=";
+                row += match_name(selection.match);
+                row += ']';
+            }
+            return row;
         }
 
         std::span<RE::hkbNodeInfo const> active_nodes(RE::hkbBehaviorGraph const& graph) noexcept
@@ -1121,6 +1180,13 @@ namespace animation::behavior_graph::panel_clip_projection
                 std::memcpy(native_range.data(), &nodes[i].unk70, sizeof(native_range));
                 ranges[i] = { native_range[1], native_range[0] };
             }
+            struct StandingCandidate
+            {
+                std::string_view name;
+                std::size_t depth{};
+            };
+            std::array<StandingCandidate, Capture_Limit> candidates{};
+            std::size_t candidate_count = 0;
             for (CapturedClip const& clip : clips)
             {
                 auto const found = std::ranges::find_if(nodes, [&clip](RE::hkbNodeInfo const& node)
@@ -1140,15 +1206,83 @@ namespace animation::behavior_graph::panel_clip_projection
                 const std::span active_ranges{ ranges.data(), nodes.size() };
                 const ParentChainTopology path = trace_parent_chain(active_ranges, child_indices, clip_index);
                 if (path.status != ParentChainStatus::e_ok) return false;
-                RE::hkbNode const* const posture = standing_branch(nodes, path, active_ranges, child_indices,
-                    clip_index, clip.owner, route);
-                if (!posture) continue;
-                base.consider(clip.name.data());
-                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase={} step={} base='{}' "
-                    "node='{}' node-id={} owner='{}' owner-address={} posture-node='{}' standing-state=0 new-active=true",
-                    actor_id, request, phase, step, clip.name.data(), name_of(found->nodeClone->name), clip.id,
-                    name_of(clip.owner->name), static_cast<void const*>(clip.owner), name_of(posture->name));
+                // v230: the branch rule replaces the posture walk. See machine_selection: a clip
+                // counts when some chain of parents above it is selected at every state machine,
+                // which is how the world decides which of the simultaneously activated clips
+                // actually produces output. `parents` is how many nodes reference the clip; a
+                // shared one has more than a single chain above it.
+                std::size_t parents = 0;
+                for (std::size_t i = 0; i < path.edge_count; ++i)
+                    if (static_cast<std::size_t>(path.edges[i].child) == clip_index) ++parents;
+                const BranchSelection branch = select_branch(path, clip_index,
+                    [&](std::size_t parent, std::size_t child) noexcept -> std::optional<bool>
+                    {
+                        const MachineSelection selection = machine_selection(nodes, parent, child, &path);
+                        if (!selection.is_machine) return std::nullopt;
+                        return selection.selected;
+                    });
+                if (!branch.selected)
+                {
+                    // v231: the row names the machine that blocked the clip and what every
+                    // enclosing machine reads, so one session says whether the clip hangs under a
+                    // state its machine left or under a second parent. A chain that is not e_ok
+                    // is turned away by the status check above and never reaches this row.
+                    if (animation::detailed_animation_trace() && branch.block)
+                    {
+                        const std::size_t parent = static_cast<std::size_t>(branch.block->parent);
+                        const std::size_t child = static_cast<std::size_t>(branch.block->child);
+                        const MachineSelection blocker = machine_selection(nodes, parent, child, &path);
+                        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase={} step={} "
+                            "phase=not-selected base='{}' node='{}' node-id={} parents={} blocked-by='{}' "
+                            "active={} current={} index={} states={} picked='{}' child='{}' match={} machines='{}'",
+                            actor_id, request, phase, step, clip.name.data(),
+                            name_of(found->nodeClone->name), clip.id, parents, node_name(nodes[parent]),
+                            blocker.active ? 1 : 0, blocker.current, blocker.index, blocker.states,
+                            blocker.picked ? name_of(blocker.picked->name) : std::string_view{ "?" },
+                            node_name(nodes[child]), match_name(blocker.match),
+                            describe_enclosing_machines(nodes, path));
+                    }
+                    continue;
+                }
+                // v232: a selected clip is a candidate, not yet the base; see the depth row below.
+                if (candidate_count != candidates.size())
+                    candidates[candidate_count++] = StandingCandidate{ clip.name.data(), branch.depth };
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase={} step={} candidate='{}' "
+                    "depth={} node='{}' node-id={} owner='{}' owner-address={} posture-node='{}' standing-state=0 new-active=true "
+                    "parents={} machines='{}'",
+                    actor_id, request, phase, step, clip.name.data(), branch.depth,
+                    name_of(found->nodeClone->name), clip.id,
+                    name_of(clip.owner->name), static_cast<void const*>(clip.owner), name_of(found->nodeClone->name),
+                    parents, describe_enclosing_machines(nodes, path));
             }
+            if (candidate_count == 0) return true;
+
+            // v232: the state's own clip is the one reached through the fewest state machines. One
+            // state can hold several: state 8 of Magic_Equip_Behavior is a blender whose selector
+            // hands StaffRight_Equip.hkx and whose blend holds the moving machines that supply
+            // MLh_Equip.hkx and MRh_and_MLh_Equip.hkx, so all three are selected while the chains
+            // above them differ in length (4, 5 and 7 state machines in the 23:55 session). A tie
+            // at the shallowest depth is two names for one event and stays ambiguous-base.
+            std::size_t shallowest = candidates[0].depth;
+            for (std::size_t i = 1; i < candidate_count; ++i)
+                shallowest = std::min(shallowest, candidates[i].depth);
+            std::string all;
+            std::string kept;
+            for (std::size_t i = 0; i < candidate_count; ++i)
+            {
+                StandingCandidate const& candidate = candidates[i];
+                if (!all.empty()) all += ';';
+                all += candidate.name;
+                all += ':';
+                all += std::to_string(candidate.depth);
+                if (candidate.depth != shallowest) continue;
+                base.consider(candidate.name);
+                if (!kept.empty()) kept += ';';
+                kept += candidate.name;
+            }
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase={} step={} phase=depth "
+                "shallowest={} candidates='{}' kept='{}'",
+                actor_id, request, phase, step, shallowest, all, kept);
             return true;
         }
     }
@@ -1324,6 +1458,18 @@ namespace animation::behavior_graph::panel_clip_projection
             window.inputs[Right_Type].value = static_cast<std::int32_t>(previous_hands[Right_Hand].type);
             window.inputs[Left_Type].value = static_cast<std::int32_t>(previous_hands[Left_Hand].type);
         }
+        // v221: Magic_Equip_State/mg is a six-state machine whose startStateId binds to
+        // iRightHandType, and it picks the active child on entry. Seeding the observed (previous)
+        // value made a staff equip (type 8) enter MRh_Equip_State because the game still held a
+        // sword (type 1); the 2026-12-13 v220 run then captured MRh_and_MLh_Equip.hkx instead of
+        // StaffRight_Equip.hkx, while the world side with iRightHandType=8 took
+        // StaffRight_Equip_State. The magic domain has to see the incoming hand type before the
+        // construct/load below, not only in the pre-dispatch write.
+        if (equipment->event == "Magic_Equip")
+        {
+            window.inputs[Right_Type].value = static_cast<std::int32_t>(current_hands[Right_Hand].type);
+            window.inputs[Left_Type].value = static_cast<std::int32_t>(current_hands[Left_Hand].type);
+        }
 
         RebuildScope rebuild_scope(window);
         oar::clip_activate::ProjectionScope clip_scope(window.capture);
@@ -1498,6 +1644,50 @@ namespace animation::behavior_graph::panel_clip_projection
         std::array<std::int32_t, 12> state_trail{};
         std::size_t state_trail_used = 0;
         std::int32_t selector_last_effective[2]{ -1, -1 };
+        // v228: Magic_Equip_State/mg is the six-entry machine whose startStateId binds
+        // iRightHandType, so it decides whether a staff equip enters StaffRight_Equip_State (8) or
+        // MRh_Equip_State (9). The v227 run captured clips from both branches at the same time and
+        // UniqueBase then reported ambiguous-base, so record which branch the private machine
+        // actually sits in.
+        const auto log_magic_equip_machine = [&](std::string_view tag)
+        {
+            if (!animation::detailed_animation_trace()) return;
+            static const std::uintptr_t vtable = RE::VTABLE_hkbStateMachine[0].address();
+            // v229: print every instance, not just the first. The v228 run showed the machine the
+            // loop found first sitting in state 8 (StaffRight) while MRh_and_MLh_Equip was still
+            // activated, so either a second instance runs the other branch or that clip comes from
+            // MLh_Equip_State. The count and each instance's pick separate those cases.
+            std::size_t matches = 0;
+            for (RE::hkbNodeInfo const& node : active_nodes(*graph))
+            {
+                if (!node.nodeClone || !node.behavior) continue;
+                const std::string_view label = name_of(node.nodeClone->name);
+                if (label != "Magic_Equip_Behavior") continue;
+                if (*reinterpret_cast<std::uintptr_t const*>(node.nodeClone) != vtable) continue;
+                ++matches;
+                auto const* const machine = static_cast<RE::hkbStateMachine const*>(node.nodeClone);
+                const std::int32_t index = machine->currentStateIndexAndEntered >> 1;
+                RE::hkbNode const* picked = nullptr;
+                if (index >= 0 && static_cast<std::size_t>(index) < machine->states.size())
+                {
+                    RE::hkbStateMachine::StateInfo const* const state = machine->states[static_cast<std::size_t>(index)];
+                    if (state) picked = reinterpret_cast<RE::hkbNode const*>(state->unk58);
+                }
+                logger::info("PANEL CLIP PROJECTION phase=magic-equip-machine tag={} instance={} clone={:x} "
+                    "active={} current={} index={} states={} picked='{}' iRightHandType={} iLeftHandType={}",
+                    tag, matches, reinterpret_cast<std::uintptr_t>(node.nodeClone),
+                    machine->isActive ? 1 : 0, machine->currentStateID, index, machine->states.size(),
+                    picked ? std::string(name_of(picked->name)) : std::string{ "?" },
+                    window.inputs[Right_Type].index >= 0 &&
+                            static_cast<std::size_t>(window.inputs[Right_Type].index) < window.private_words.size()
+                        ? window.private_words[static_cast<std::size_t>(window.inputs[Right_Type].index)].i : -1,
+                    window.inputs[Left_Type].index >= 0 &&
+                            static_cast<std::size_t>(window.inputs[Left_Type].index) < window.private_words.size()
+                        ? window.private_words[static_cast<std::size_t>(window.inputs[Left_Type].index)].i : -1);
+            }
+            if (matches == 0)
+                logger::info("PANEL CLIP PROJECTION phase=magic-equip-machine tag={} found=0", tag);
+        };
         const auto sample_state_machine = [&](std::string_view tag)
         {
             const DefaultMachine active = default_machine(*graph);
@@ -1798,11 +1988,21 @@ namespace animation::behavior_graph::panel_clip_projection
 
         UniqueBase base;
         std::size_t checked = 0;
+        // v220: only the dispatch round may name the base. The equip clip activates during
+        // dispatch and the machine has usually returned to the idle set by the first update, so
+        // a later round can only contribute idles. The 2026-12-13 v219 run took
+        // MRh_and_MLh_ForceEquip.hkx at dispatch and MLh_Idle.hkx at update step 2, and the
+        // second name made UniqueBase report ambiguous-base, dropping a correct transition.
+        bool base_sealed = false;
         const auto collect = [&](std::string_view phase, unsigned step)
         {
             const std::span clips{ window.clips.data() + checked, window.clip_count - checked };
             checked = window.clip_count;
-            return collect_standing_clips(*graph, clips, before, *equipment, base, actor_id, request, phase, step);
+            UniqueBase ignored;
+            const bool resolved = collect_standing_clips(*graph, clips, before, *equipment,
+                base_sealed ? ignored : base, actor_id, request, phase, step);
+            if (step == 0) base_sealed = true;
+            return resolved;
         };
         // v172: path-one check. The children that decide the equip branch are shareable and read
         // the source graph's value array, while the projection writes its own private one. Sample
@@ -1850,6 +2050,7 @@ namespace animation::behavior_graph::panel_clip_projection
         if (!collect("dispatch", 0)) return fallback("active-topology-unavailable", "dispatch");
         source_control.checkpoint("after-dispatch");
         sample_state_machine("after-dispatch");
+        log_magic_equip_machine("after-dispatch");
         sample_selector("Weap_Equip_MSG", 0, "after-dispatch");
         sample_selector("MacEquipMSG", 1, "after-dispatch");
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=step step=0 active={} captured={}",
@@ -1916,6 +2117,7 @@ namespace animation::behavior_graph::panel_clip_projection
             capture_mode_gate_name(a_mode_gate));
         log_domain("drive-done");
         sample_state_machine("drive-done");
+        log_magic_equip_machine("drive-done");
         std::array<char, 96> trail{};
         for (std::size_t i = 0; i < state_trail_used; ++i)
         {
@@ -1947,7 +2149,8 @@ namespace animation::behavior_graph::panel_clip_projection
         // standing-state=0, base=1HM_Equip.hkx) and the graph has already returned to the
         // idle set by step 1 (active 112 -> 97), so the clip is gone and confirm rejected a
         // correct result. The dispatch-time capture plus UniqueBase's single-name rule are
-        // the evidence; no post-drive re-collection is needed.
+        // the evidence; no post-drive re-collection is needed. v232: when the dispatch round
+        // holds several selected clips, the one on the shallowest chain names the base.
         std::string resolved(base.name());
         scratch.reset();
         if (!source_control.finish()) return fallback("source-control-mismatch");

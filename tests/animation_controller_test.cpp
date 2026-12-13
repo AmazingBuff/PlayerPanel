@@ -179,8 +179,11 @@ void sheathed_weapon_nodes_follow_the_weapon_type_and_its_hand()
     assert(weapon_sheath_nodes(5, true).primary == "WeaponBack");
     assert(weapon_sheath_nodes(6, false).alternate == "WeaponBackAxeMace");
     assert(weapon_sheath_nodes(8, true).primary == "WeaponStaffLeft");
-    assert(weapon_sheath_nodes(9, false).primary == "WeaponBow");
-    assert(weapon_sheath_nodes(9, false).alternate == "WeaponCrossBow");
+    // v216: the crossbow scabbard node must be the primary candidate. The list is walked
+    // primary-then-alternate, so a present WeaponBow used to swallow the crossbow model.
+    assert(weapon_sheath_nodes(9, false).primary == "WeaponCrossBow");
+    assert(weapon_sheath_nodes(9, false).alternate == "WeaponBow");
+    assert(weapon_sheath_nodes(9, true).primary == "WeaponCrossBow");
     assert(weapon_sheath_nodes(10, false).primary.empty());
 }
 

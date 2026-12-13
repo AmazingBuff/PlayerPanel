@@ -75,16 +75,75 @@ namespace
         assert(!projection::equipment_route({}, { unknown, empty }));
     }
 
-    void sheathed_accessories_only_project_standalone_torch_equip()
+    void staffs_use_the_magic_domain()
+    {
+        // v219: the 2026-12-13 world run put a one-handed staff in Magic_Equip_State (0->11->2,
+        // StaffRight_Equip.hkx) and Magic_Unequip_State (13->0, MRh_and_MLh_Unequip.hkx). The
+        // weapon domain's Staff_UnequipState node holds Stf_Equip.hkx, which is why routing it
+        // there made both directions play the equip clip.
+        constexpr EquippedHand empty{};
+        constexpr EquippedHand sword{ 1, Type::e_sword };
+        constexpr EquippedHand staff{ 2, Type::e_staff };
+        constexpr EquippedHand other_staff{ 3, Type::e_staff };
+
+        const auto equip = projection::equipment_route({}, { staff, empty });
+        assert(equip && equip->event == "Magic_Equip" && equip->outer_state == projection::Magic_Equip_State_Id);
+
+        // v220: a staff replacing a melee weapon must use Magic_Equip. The private graph starts
+        // sheathed, and the Force* variants belong to the drawn context; the v219 run dispatched
+        // MagicForceEquipRight(476) here and the walk captured two different clips, so
+        // UniqueBase returned ambiguous-base and the transition fell to the idle.
+        const auto from_sword = projection::equipment_route({ sword, empty }, { staff, empty });
+        assert(from_sword && from_sword->event == "Magic_Equip");
+        assert(from_sword->outer_state == projection::Magic_Equip_State_Id);
+        const auto from_mace = projection::equipment_route({ EquippedHand{ 4, Type::e_mace }, empty }, { staff, empty });
+        assert(from_mace && from_mace->event == "Magic_Equip");
+
+        const auto unequip = projection::equipment_route({ staff, empty }, {}, true);
+        assert(unequip && unequip->event == "Unequip");
+        assert(unequip->outer_state == projection::Magic_Unequip_State_Id);
+        assert(unequip->readied);
+        assert(unequip->readied->enter == "Magic_Equip" && unequip->readied->finish == "Magic_Equip_Out");
+        assert(unequip->readied->equip_state == 11 && unequip->readied->ready_state == 2);
+
+        // A staff replacing a staff keeps the replacement variant. Both events enter state 11, and
+        // no world run has measured this exact swap, so the existing routing is unchanged.
+        const auto swap = projection::equipment_route({ staff, empty }, { other_staff, empty });
+        assert(swap && swap->event == "MagicForceEquipRight");
+
+        // The domain predicates agree.
+        assert(!projection::weapon_hand(Type::e_staff));
+        assert(projection::magic_hand(Type::e_staff));
+        assert(projection::magic_hand(Type::e_magic));
+        assert(!projection::magic_hand(Type::e_sword));
+        assert(projection::weapon_hand(Type::e_sword));
+        assert(projection::weapon_hand(Type::e_crossbow));
+    }
+
+    void sheathed_accessories_use_the_left_child_that_holds_their_clips()
     {
         constexpr EquippedHand empty{};
         constexpr EquippedHand torch{ 1, Type::e_torch };
         constexpr EquippedHand shield{ 2, Type::e_shield };
 
+        // A standalone torch keeps the one event measured in the sheathed context.
         const auto torch_equip = projection::equipment_route({}, { empty, torch });
         assert(torch_equip && torch_equip->event == "torchEquip" && torch_equip->outer_state == 0);
         assert(torch_equip->left_state == Type::e_torch && !torch_equip->readied);
-        assert(!projection::equipment_route({}, { empty, shield }));
+
+        // The left child of WeapEquip.hkb has 1HMForceEquip_Shield(10) and
+        // 1HMForceEquip_Torch(11) under iLeftHandType; WeapOutLeftReplaceForceEquip is the
+        // unconditional Default_State wildcard that reaches it, so a shield equip and a torch
+        // equip beside a right-hand weapon both route through it instead of falling to idle.
+        const auto shield_equip = projection::equipment_route({}, { empty, shield });
+        assert(shield_equip && shield_equip->event == "WeapOutLeftReplaceForceEquip");
+        assert(shield_equip->outer_state == projection::Weap_Equip_State_Id);
+        const auto torch_beside_weapon =
+            projection::equipment_route({ EquippedHand{ 9, Type::e_sword }, empty },
+                { EquippedHand{ 9, Type::e_sword }, torch });
+        assert(torch_beside_weapon && torch_beside_weapon->event == "WeapOutLeftReplaceForceEquip");
+
+        // Removals still have no measured sheathed event, so they stay on the idle fallback.
         assert(!projection::equipment_route({ empty, shield }, {}, true));
         assert(!projection::equipment_route({ empty, torch }, {}, true));
     }
@@ -98,16 +157,24 @@ namespace
 
         for (const EquippedHand accessory : { torch, shield })
         {
-            assert(!projection::equipment_route({ sword, empty }, { sword, accessory }));
+            // A left accessory change beside an unchanged right weapon is a left-child equip,
+            // not a right-hand transition.
+            const auto equip_accessory = projection::equipment_route({ sword, empty }, { sword, accessory });
+            assert(equip_accessory && equip_accessory->event == "WeapOutLeftReplaceForceEquip");
             assert(!projection::equipment_route({ sword, accessory }, { sword, empty }, true));
 
             const auto equip_weapon = projection::equipment_route({}, { sword, accessory });
             assert(equip_weapon && equip_weapon->event == "WeapEquip");
+            // v216: removing the right weapon while the accessory stays is the retained-left
+            // case, so it presents the accessory through WeapEquip.
             const auto remove_weapon = projection::equipment_route({ sword, accessory }, { empty, accessory }, true);
-            assert(remove_weapon && remove_weapon->event == "Unequip" && remove_weapon->outer_state == 12);
+            assert(remove_weapon && remove_weapon->event == "WeapEquip" && remove_weapon->outer_state == 10);
         }
-        assert(!projection::equipment_route({ sword, torch }, { sword, shield }));
-        assert(!projection::equipment_route({ sword, shield }, { sword, torch }));
+        // Swapping one accessory for the other keeps the right weapon and is still a left equip.
+        const auto swap = projection::equipment_route({ sword, torch }, { sword, shield });
+        assert(swap && swap->event == "WeapOutLeftReplaceForceEquip");
+        const auto reverse_swap = projection::equipment_route({ sword, shield }, { sword, torch });
+        assert(reverse_swap && reverse_swap->event == "WeapOutLeftReplaceForceEquip");
     }
 
     void unequip_routes_use_the_outgoing_hands_and_the_matching_readied_state()
@@ -119,10 +186,12 @@ namespace
         constexpr EquippedHand dagger{ 4, Type::e_dagger };
         constexpr EquippedHand crossbow{ 5, Type::e_crossbow };
 
+        // v216: the right weapon leaving while the left hand keeps an item is the world's
+        // "drop the right model, present the retained left item" case, so it routes through
+        // WeapEquip rather than Unequip (Unequip would pick the outgoing right sheathe clip).
         const auto weapon = projection::equipment_route({ sword, spell }, { empty, spell }, true);
-        assert(weapon && weapon->event == "Unequip" && weapon->outer_state == 12 && weapon->readied);
-        assert(weapon->readied->enter == "WeapEquip" && weapon->readied->finish == "WeapEquip_Out");
-        assert(weapon->readied->equip_state == 10 && weapon->readied->ready_state == 1);
+        assert(weapon && weapon->event == "WeapEquip" && weapon->outer_state == 10);
+        assert(!weapon->readied);
         const auto left_weapon = projection::equipment_route({ empty, dagger }, {}, true);
         assert(left_weapon && left_weapon->outer_state == 12);
         const auto two_handed = projection::equipment_route(projection::graph_hands({ crossbow, crossbow }), {}, true);
@@ -137,11 +206,18 @@ namespace
         const auto both_spells = projection::equipment_route({ spell, other_spell }, {}, true);
         assert(both_spells && both_spells->outer_state == 13);
 
+        // Removing the left hand while the right stays keeps the idle fallback: the world drops
+        // the left model and returns to the standalone right weapon idle.
         assert(!projection::equipment_route({ sword, dagger }, { sword, empty }, true));
-        assert(!projection::equipment_route({ sword, dagger }, { empty, dagger }, true));
         assert(!projection::equipment_route({ sword, spell }, { sword, empty }, true));
-        assert(!projection::equipment_route({ spell, other_spell }, { empty, other_spell }, true));
         assert(!projection::equipment_route({ sword, empty }, { dagger, empty }, true));
+
+        // A right-hand removal that leaves a left item behind is a WeapEquip in every measured
+        // pairing, including a right spell leaving a left one.
+        const auto right_weapon_left_dagger = projection::equipment_route({ sword, dagger }, { empty, dagger }, true);
+        assert(right_weapon_left_dagger && right_weapon_left_dagger->event == "WeapEquip");
+        const auto dual_swords = projection::equipment_route({ sword, sword }, { empty, sword }, true);
+        assert(dual_swords && dual_swords->event == "WeapEquip");
     }
 }
 
@@ -161,7 +237,8 @@ int main()
 
     weapon_routes_follow_the_changed_hand_and_actual_occupancy();
     spells_use_their_authored_events();
-    sheathed_accessories_only_project_standalone_torch_equip();
+    staffs_use_the_magic_domain();
+    sheathed_accessories_use_the_left_child_that_holds_their_clips();
     mixed_accessory_changes_only_project_an_actual_weapon_change();
     unequip_routes_use_the_outgoing_hands_and_the_matching_readied_state();
     std::puts("7 panel clip projection cases passed (engine-free)");
