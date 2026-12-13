@@ -1,6 +1,6 @@
 # 诊断证据保留与恢复
 
-## 左手域投影结论（2026-12-11，取证完成、代码未改）
+## 左手域投影结论（2026-12-11，取证完成、路由已按此修改）
 
 **[结论](left-hand-projection-20261211/README.md)**：左手段/盾/火把的世界侧事件已全部实测。v213 的完整读数：
 
@@ -9,7 +9,7 @@
 | **收鞘态**（`currentDefaultState=0`，`bIsInMT=1`） | `torchEquip`(203) | **无事件** | **无事件** |
 | **拔刀态**（`=1`，`bIsInMT=0`） | `WeapOutLeftReplaceForceEquip`(416) | `WeapOutLeftReplaceForceEquip`(416) | `WeapSoloEquip`(20) |
 
-`ShdEquip`(21) 全程未出现。**关键约束**：`equipment_route` 的 `outer_state` 是投影图的目标状态，而私有图每次从 `currentDefaultState=0` 开始，所以投影语境恒等于收鞘态——世界侧「拔刀态走 416/20」的结论搬不过来。由此，装盾与所有卸装应返回 `nullopt` 走待机回退，只有装火把保留 `torchEquip`。**代码尚未按此修改。**
+`ShdEquip`(21) 全程未出现。**关键约束**：`equipment_route` 的 `outer_state` 是投影图的目标状态，而私有图每次从 `currentDefaultState=0` 开始，所以投影语境恒等于收鞘态——世界侧「拔刀态走 416/20」的结论搬不过来。由此，装盾与所有卸装应返回 `nullopt` 走待机回退，只有装火把保留 `torchEquip`。**`e33dab0` 已按此修改**：`ShdEquip`/`torchUnequip` 两个分支和装盾的 `current[Right_Hand].form` 前置条件全部删除，未匹配的组合落 `equipment-route-unavailable` / `unequip-route-unavailable` 并进入当前装备待机。
 
 ### 取证过程（v206 → v213，含三次撤回）
 
@@ -23,6 +23,10 @@
 | **v213** | **世界侧开窗只看右手 → 加左手分支** | **真因**：v209–v212 的「左手=Spell」是 `panel-close` 抓到的 `Candlelight` 法术快照 |
 
 **方法论教训**（两次）：① 取证必须用被观测的那条路径本身——用面板改装备测世界侧，测到的是投影。② 探针报出的异常值先怀疑采样时刻，再怀疑分类逻辑。
+
+## 法杖装备/卸下投影与 Scrap 崩溃诊断（2026-12-13 → 12-14，v230→v232）
+
+**[取证与结论](world-staff-crossbow-20261213/README.md)**：面板内单手法杖 Equip/Unequip 在 v232 通过（`phase=equip outcome=preferred-base` → `StaffRight_Equip.hkx`；`phase=unequip` → `MRh_and_MLh_Unequip.hkx`）。同一会话（2026-12-14 00:23）崩溃在 `RunOneActorAnimationUpdateJob → TESObjectREFR::sub_2F7730`，对象是 Remiel 的仆从 Scrap，栈上无面板帧；同签名在 2026-12-13 02:08（v216–v218 期）已出现过。§十一 给出反汇编、两次损坏形态对比与判定性测试；`ClipActivateWatch`/`WorldEquipProbe` 已关闭待复测。
 
 ## 世界侧装备事件取证（2026-12-10 → 12-11，v206/v207）
 
