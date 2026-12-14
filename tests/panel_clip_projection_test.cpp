@@ -3,7 +3,7 @@
 //
 #define PLUGIN_NAMESPACE_BEGIN namespace test_plugin {
 #define PLUGIN_NAMESPACE_END }
-#include "animation/behavior_graph/panel_clip_projection_policy.h"
+#include "animation/behavior_graph/panel_clip_projection.h"
 
 #include <cassert>
 #include <cstdio>
@@ -18,6 +18,50 @@ namespace
     using projection::EquippedHand;
     using projection::EquipmentHands;
     using Type = projection::GraphHandType;
+
+    void selected_playback_survives_cleanup_and_proposal_copy()
+    {
+        projection::ProjectedClip queued;
+        {
+            projection::ProjectedClip capture;
+            capture.base = "Animations\\Example.hkx";
+            capture.request = 23;
+            projection::ProjectedPlayback reading{};
+            reading.slot = 2;
+            reading.node_id = 31;
+            reading.activated.speed = -1.0f;
+            reading.activated.local = 1.4f;
+            reading.activated.triggers[0] = { 50, 0.0f, false, false, false };
+            reading.activated.copied = 1;
+            reading.first.emplace().local = 1.38f;
+            reading.third.emplace().local = 1.35f;
+            capture.consider("Animations\\Other.hkx", reading);
+            assert(!capture.playback && !capture.matching_nodes);
+            capture.consider(capture.base, reading);
+            queued = capture;
+            capture.playback->activated.triggers[0].event_id = 0;
+        }
+        assert(queued.request == 23 && queued.base == "Animations\\Example.hkx");
+        assert(queued.matching_nodes == 1 && queued.playback);
+        assert(queued.playback->node_id == 31 && queued.playback->slot == 2);
+        assert(queued.playback->activated.triggers[0].event_id == 50);
+        assert(queued.playback->trend() == "decreasing");
+    }
+
+    void same_name_never_chooses_a_clock_by_iteration_order()
+    {
+        projection::ProjectedClip clip;
+        clip.base = "Animations\\Same.hkx";
+        projection::ProjectedPlayback reading{};
+        reading.retired = true;
+        clip.consider(clip.base, reading);
+        assert(clip.playback->retired && clip.playback->trend() == "incomplete");
+        reading.slot = 1;
+        reading.activated.speed = -1.0f;
+        clip.consider(clip.base, reading);
+        clip.consider(clip.base, reading);
+        assert(clip.matching_nodes == 3 && !clip.playback && !clip.base.empty());
+    }
 
     void weapon_routes_follow_the_changed_hand_and_actual_occupancy()
     {
@@ -241,5 +285,7 @@ int main()
     sheathed_accessories_use_the_left_child_that_holds_their_clips();
     mixed_accessory_changes_only_project_an_actual_weapon_change();
     unequip_routes_use_the_outgoing_hands_and_the_matching_readied_state();
-    std::puts("7 panel clip projection cases passed (engine-free)");
+    selected_playback_survives_cleanup_and_proposal_copy();
+    same_name_never_chooses_a_clock_by_iteration_order();
+    std::puts("9 panel clip projection cases passed (engine-free)");
 }

@@ -60,6 +60,8 @@ namespace animation
 {
 namespace
 {
+    using behavior_graph::panel_clip_projection::ProjectedClip;
+
     std::string_view action_name(ActionKind kind)
     {
         switch (kind)
@@ -380,7 +382,38 @@ namespace
         ChoiceReason reason = ChoiceReason::e_request;
         bool direct = false;
         std::optional<oar::PreviewState> transition_preview;
+        ProjectedClip projection;
     };
+
+    // The loader can replace a rejected OAR selection with the original binding.
+    // Compare only the accepted asset, never a pending query or its old index.
+    void compare_projection(Proposal const& accepted, RE::FormID actor)
+    {
+        ProjectedClip const& projected = accepted.projection;
+        if (projected.base.empty() || (!detailed_animation_trace() && !display_shadow())) return;
+        if (!projected.playback)
+        {
+            logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=binding-comparison "
+                "origin={} base='{}' status=unresolved matching-nodes={}", actor, accepted.generation,
+                projected.request, projected.base, projected.matching_nodes);
+            return;
+        }
+        auto const& reading = *projected.playback;
+        auto const& native = reading.activated;
+        auto const& selected = accepted.stage.clip;
+        auto const& bound = accepted.asset->playback();
+        auto const match = oar::clip_activate::compare(projected.base, selected.base_name);
+        logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=binding-comparison "
+            "origin={} slot={} node-id={} action={} base='{}' base-match={} native-index={} "
+            "base-index={} accepted-index={} replacement={} bound='{}' native-control={} "
+            "native-duration={:.5f} accepted-duration={:.5f} native-speed={:.5f} trend={} retired={} "
+            "triggers={}/{}",
+            actor, accepted.generation, projected.request, reading.slot, reading.node_id,
+            action_name(accepted.stage.action.kind), projected.base, oar::clip_activate::match_name(match),
+            native.binding_index, selected.base_index, selected.index, selected.replaced, bound.name,
+            native.control, native.duration, bound.duration, native.speed, reading.trend(), reading.retired,
+            native.copied, native.trigger_count);
+    }
 }
 
 class AnimationController::State
@@ -626,7 +659,7 @@ public:
 
     void queue(RE::Actor& source, std::vector<std::string_view> bases, ActionPrototype action,
         oar::PreviewState preview, ChoiceReason reason, bool direct = false,
-        bool activation = false, Proposal* reusable = nullptr)
+        bool activation = false, Proposal* reusable = nullptr, ProjectedClip const* projection = nullptr)
     {
         auto proposal = std::make_unique<Proposal>();
         proposal->generation = generation;
@@ -640,6 +673,7 @@ public:
         {
             waiting_goal = false;
             proposal->transition_preview = preview;
+            if (action.projection_base_only && projection) proposal->projection = *projection;
         }
         if (detailed_animation_trace())
         {
@@ -763,11 +797,13 @@ public:
             active->generation = generation;
             active->effect_revision = proposal->effect_revision;
             active->transition_preview = std::move(proposal->transition_preview);
+            active->projection = std::move(proposal->projection);
             active->torch_clip = std::move(proposal->torch_clip);
             if (active->torch && active->torch_clip) active->torch->refresh_selection(*active->torch_clip);
             idle_due = false;
             pending.reset();
             trace_decision("accepted-same-asset", choice_reason_name(reason), active.get());
+            compare_projection(*active, actor_id);
             publish_mapping();
             return;
         }
@@ -978,7 +1014,11 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     if (behavior_graph_probe())
         behavior_graph::observe_source_baseline(*state.graph, state.actor_id, state.generation, state.source_generation);
     if (observation.reason == "panel-open")
-        behavior_graph::run_independent_graph_experiment(*state.graph, display_source, state.generation);
+    {
+        RE::UI* const ui = RE::UI::GetSingleton();
+        if (!display_shadow() || (ui && ui->GameIsPaused()))
+            behavior_graph::run_independent_graph_experiment(*state.graph, display_source, state.generation);
+    }
     logger::info("ANIMATION actor={:08x} request={} reason='{}' source-generation={} equipment-target={}", state.actor_id,
         state.generation, observation.reason, state.source_generation, weapon_form_name(target.form));
     if (observation.reason == "panel-open" || observation.reason == "equipment")
@@ -1017,7 +1057,8 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
         !(loading && loading->transition_preview) &&
         !(state.active && state.active->transition_preview && !state.clock.finished());
     bool project_transition = false;
-    std::string projected_base;
+    ProjectedClip projection;
+    std::string& projected_base = projection.base;
     if (projection_required && equipment_request && had_observation && previous_hands != observation.hands &&
         (!preserve_transition || standalone_torch_equip))
     {
@@ -1026,7 +1067,7 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     }
     if (project_transition)
     {
-        projected_base = behavior_graph::panel_clip_projection::standing_transition_base(
+        projection = behavior_graph::panel_clip_projection::standing_transition_clip(
             *state.graph, previous_hands, observation.hands, projected_unequip, state.actor_id, state.generation,
             panel_clip_projection_equipped(), panel_clip_projection_shell(), panel_clip_projection_mode_gate());
         if (!projected_base.empty())
@@ -1175,7 +1216,7 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
             const ActionKind kind = unequip ? ActionKind::e_unequip : ActionKind::e_equip;
             const auto handoff_hands = transition_handoff_hands(kind, previous_hands, observation.hands);
             state.queue(source, bases, { kind, form, false, handoff_hands, projection_required },
-                std::move(preview), ChoiceReason::e_request, false, false, loading.get());
+                std::move(preview), ChoiceReason::e_request, false, false, loading.get(), &projection);
             return;
         }
         logger::warn("ANIMATION actor={:08x} request={} transition base unavailable form={}; idle only", state.actor_id,
@@ -1214,7 +1255,8 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
             return candidates;
         });
         state.queue(source, std::move(bases), action,
-            *retained_transition->transition_preview, reason, retained_transition->direct, false, loading.get());
+            *retained_transition->transition_preview, reason, retained_transition->direct, false, loading.get(),
+            &retained_transition->projection);
     }
     else
     {
@@ -1309,7 +1351,8 @@ void AnimationController::poll()
                     candidates.insert(candidates.begin(), resolved_base);
                 return candidates;
             });
-            state.queue(*source, std::move(bases), action, *old->transition_preview, old->reason, old->direct, false, old.get());
+            state.queue(*source, std::move(bases), action, *old->transition_preview, old->reason, old->direct,
+                false, old.get(), &old->projection);
         }
         else state.queue_idle(*source, old->reason, old.get());
         return;
@@ -1375,8 +1418,10 @@ void AnimationController::poll()
                 (state.active->stage.action.form == WeaponForm::kTorch));
     const bool returning_to_unarmed = state.active && weapon_to_unarmed_handover(
         state.active->stage.action.form, proposal.stage.action.kind, state.target);
+    const bool transferring_crossbow = state.active && state.active->generation == proposal.generation &&
+        crossbow_to_idle(state.active->stage.action, proposal.stage.action);
     state.blend_duration = handover_blend_seconds(static_cast<float>(state.blend_duration),
-        arm_pose_changed || returning_to_unarmed);
+        arm_pose_changed || returning_to_unarmed || transferring_crossbow);
     state.outgoing_seconds = state.clock.seconds();
     state.outgoing = std::move(state.active);
     state.active = std::move(state.pending);
@@ -1409,6 +1454,7 @@ void AnimationController::poll()
     state.last_tick = std::chrono::steady_clock::now();
     if (state.blend_duration == 0.0) state.outgoing.reset();
     state.trace_decision("accepted-handover", choice_reason_name(state.active->reason), state.active.get());
+    compare_projection(*state.active, state.actor_id);
     if (state.active->torch_clip)
         logger::info("ANIMATION TORCH actor={:08x} request={} outcome=composed body='{}' arm='{}' index={} mask=left-arm time={:.3f}",
             state.actor_id, state.generation, state.active->stage.clip.name, state.active->torch_clip->name,
@@ -1434,15 +1480,33 @@ bool AnimationController::ready() const
 std::uint64_t AnimationController::diagnostic_accepted_request() const { return m_state->active ? m_state->active->generation : 0; }
 std::string AnimationController::name() const { return ready() ? m_state->active->stage.clip.name : "animation-loading"; }
 
-bool AnimationController::weapon_sheathed(std::size_t hand) const
+WeaponPlacement AnimationController::weapon_placement(std::size_t hand, RE::NiAVObject const* draw_node) const
 {
     State const& state = *m_state;
-    if (!state.active) return false;
-    const ActionPrototype& action = state.active->stage.action;
-    if (!action.handoff_hands[hand]) return false;
-    if (action.kind == ActionKind::e_equip) return state.clock.seconds() < state.handoff_seconds;
-    if (action.kind == ActionKind::e_unequip) return state.clock.seconds() >= state.handoff_seconds;
-    return false;
+    if (!state.active) return {};
+    if (draw_node && state.active->generation != state.generation)
+    {
+        // A fresh copy can arrive before its equip clip finishes loading.
+        return { state.pending && state.pending->generation == state.generation &&
+            state.pending->stage.action.kind == ActionKind::e_equip &&
+            state.pending->stage.action.form == WeaponForm::kCrossbow };
+    }
+    Proposal const* const previous = state.outgoing && state.outgoing->generation == state.active->generation ?
+        state.outgoing.get() : nullptr;
+    float const weight = previous && state.blend_duration > 0.0 ?
+        static_cast<float>(state.blend_seconds / state.blend_duration) : 1.0f;
+    WeaponPlacement placement = weapon_placement_at(state.active->stage.action, hand, state.clock.seconds(),
+        state.handoff_seconds, previous ? &previous->stage.action : nullptr, weight);
+    if (placement.draw_weight > 0.0f)
+    {
+        // Only follow the actual track mapped on this copy. A skeleton may have
+        // a WEAPON node even when the selected replacement never animates it.
+        Proposal const& draw = previous && crossbow_to_idle(previous->stage.action, state.active->stage.action) ?
+            *previous : *state.active;
+        if (!draw_node || !draw.asset->ready() || !std::ranges::contains(draw.asset->playback().nodes, draw_node))
+            placement.draw_weight = 0.0f;
+    }
+    return placement;
 }
 
 std::array<std::uint32_t, 2> AnimationController::unequip_model_hands() const
@@ -1586,6 +1650,16 @@ std::size_t AnimationController::advance(RE::NiAVObject& root)
         for (auto const& [name, local] : before)
             if (auto incoming = state.pose.find(name); incoming != state.pose.end()) incoming->second = blend_panel_pose(local, incoming->second, weight);
         if (weight >= 1.0f) state.outgoing.reset();
+    }
+    if (display_shadow() && current_request && source && state.graph)
+    {
+        RE::UI* const ui = RE::UI::GetSingleton();
+        if (ui && ui->GameIsPaused())
+        {
+            Stage const& shown = state.active->stage;
+            state.display.step_shadow(*state.graph, { state.generation, action_name(shown.action.kind),
+                shown.clip.base_index, shown.clip.index, state.clock.seconds(), state.outgoing != nullptr, state.pose });
+        }
     }
     for (auto const& [name, local] : state.pose)
         if (auto target = state.nodes.find(name); target != state.nodes.end())

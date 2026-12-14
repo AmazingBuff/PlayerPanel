@@ -37,6 +37,7 @@
 #include <array>
 #include <cstring>
 #include <cstdio>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -168,12 +169,26 @@ namespace animation::behavior_graph::panel_clip_projection
             std::int32_t value;
         };
 
+        using oar::clip_activate::PlaybackSample;
+
+        struct PlaybackTrace
+        {
+            PlaybackSample before;
+            PlaybackSample after;
+            std::optional<PlaybackSample> first;
+            std::optional<PlaybackSample> third;
+            RE::hkbNode const* authored{};
+            bool kept{};
+            bool retired{};
+        };
+
         struct CapturedClip
         {
             std::array<char, Name_Bytes> name;
             RE::hkbClipGenerator const* clip;
             RE::hkbBehaviorGraph const* owner;
             std::uint16_t id;
+            PlaybackTrace* trace{};
         };
 
         struct ActiveIdentity
@@ -194,6 +209,10 @@ namespace animation::behavior_graph::panel_clip_projection
             std::array<InputWord, Input_Names.size()> inputs;
             std::array<CapturedClip, Capture_Limit> clips;
             std::size_t clip_count;
+            // Allocate once outside Activate, only for detailed dispatch diagnostics.
+            std::unique_ptr<std::array<PlaybackTrace, Capture_Limit>> playback;
+            std::size_t dispatch_count{};
+            bool dispatching{};
             std::uint32_t active_rebuilds;
             bool armed;
             // v157 diagnostics: capture_clip runs for every clip the private graph touches.
@@ -725,10 +744,15 @@ namespace animation::behavior_graph::panel_clip_projection
             window.prefilter_names[window.prefilter_used] = '\0';
         }
 
-        void capture_clip(void* state, RE::hkbClipGenerator const& clip, RE::hkbContext const& context) noexcept
+        PlaybackSample* capture_clip(void* state, RE::hkbClipGenerator const& clip, RE::hkbContext const& context) noexcept
         {
             Window& window = *static_cast<Window*>(state);
-            if (!window.armed) return;
+            if (!window.armed) return nullptr;
+            // A repeated activation breaks continuity even if the allocator reused
+            // the same address and the new node happens to have the same ID.
+            if (window.playback)
+                for (CapturedClip const& prior : std::span{ window.clips.data(), window.clip_count })
+                    if (prior.trace && prior.clip == &clip) prior.trace->retired = true;
             ++window.capture_calls;
             // Record the name before the mode gate. The gate is what every failed mace run
             // stopped at, so the name is the one datum that separates "the wrong clip" from
@@ -746,27 +770,31 @@ namespace animation::behavior_graph::panel_clip_projection
             // single-play-only rule rejected every common weapon while letting the crossbow
             // through. The standing parent chain and the unique-candidate rule do the real
             // filtering; user-controlled and ping-pong stay out.
-            if (!capture_accepts_mode(window.mode_gate, clip.mode.get())) return;
+            if (!capture_accepts_mode(window.mode_gate, clip.mode.get())) return nullptr;
             ++window.single_play_calls;
             if (window.clip_count == window.clips.size())
             {
                 window.capture.failure = "capture-overflow";
-                return;
+                return nullptr;
             }
             char const* const name = clip.animationName.c_str();
-            if (!name || !*name) return;
+            if (!name || !*name) return nullptr;
             std::size_t size = 0;
             while (size < Name_Bytes && name[size]) ++size;
             if (size == Name_Bytes)
             {
                 window.capture.failure = "capture-name-too-long";
-                return;
+                return nullptr;
             }
             CapturedClip& item = window.clips[window.clip_count++];
             std::memcpy(item.name.data(), name, size + 1);
             item.clip = &clip;
             item.owner = context.behavior;
             item.id = clip.id;
+            if (!window.playback || !window.dispatching) return nullptr;
+            item.trace = &(*window.playback)[window.clip_count - 1];
+            item.trace->before = oar::clip_activate::read_playback(clip);
+            return &item.trace->after;
         }
 
         RE::hkbAnimationBindingSet const* binding_set(RE::hkbCharacter const& character) noexcept        {
@@ -962,6 +990,77 @@ namespace animation::behavior_graph::panel_clip_projection
             if (!nodes || !nodes->data() || nodes->size() <= 0 || std::cmp_greater(nodes->size(), Parent_Chain_Active_Node_Limit))
                 return {};
             return { nodes->data(), static_cast<std::size_t>(nodes->size()) };
+        }
+
+        void sample_playback_step(Window const& window, RE::hkbBehaviorGraph const& graph, unsigned step)
+        {
+            if (!window.dispatch_count || !window.capture.failure.empty()) return;
+            static std::uintptr_t const s_clip_vtable = RE::VTABLE_hkbClipGenerator[0].address();
+            std::span const nodes = active_nodes(graph);
+            for (CapturedClip const& item : std::span{ window.clips.data(), window.dispatch_count })
+            {
+                if (!item.trace || !item.trace->authored || item.trace->retired) continue;
+                PlaybackTrace& trace = *item.trace;
+                // Resolve the live clone again, even on step 2. Never follow a
+                // borrowed capture pointer after the graph has updated.
+                auto const live = std::ranges::find_if(nodes, [&](RE::hkbNodeInfo const& node)
+                {
+                    return node.unk88 && node.nodeClone == item.clip && node.behavior == item.owner &&
+                        node.nodeTemplate == trace.authored && node.nodeClone->id == item.id &&
+                        node_vtable(*node.nodeClone) == s_clip_vtable;
+                });
+                if (live == nodes.end())
+                {
+                    trace.retired = true;
+                    continue;
+                }
+                if (step == 1 || step == 3)
+                {
+                    RE::hkbClipGenerator const& clip = static_cast<RE::hkbClipGenerator const&>(*live->nodeClone);
+                    (step == 1 ? trace.first : trace.third) = oar::clip_activate::read_playback(clip);
+                }
+            }
+        }
+
+        void log_playback(Window const& window, std::uint32_t actor, std::uint64_t request,
+            std::string_view action, bool ambiguous)
+        {
+            for (std::size_t i = 0; i < window.dispatch_count; ++i)
+            {
+                CapturedClip const& item = window.clips[i];
+                if (!item.trace) continue;
+                PlaybackTrace const& trace = *item.trace;
+                auto const write = [&](std::string_view when, PlaybackSample const& sample)
+                {
+                    std::string triggers;
+                    for (auto const& trigger : std::span{ sample.triggers.data(), sample.copied })
+                    {
+                        if (!triggers.empty()) triggers += ';';
+                        triggers += fmt::format("{}@{:.4f}/{}/{}/{}", trigger.event_id, trigger.time,
+                            trigger.relative_to_end, trigger.acyclic, trigger.annotation);
+                    }
+                    logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=playback action={} slot={} "
+                        "node-id={} base='{}' when={} mode={} flags={} speed={:.5f} start={:.5f} local={:.5f} "
+                        "enforced={:.5f} crop-start={:.5f} crop-end={:.5f} at-end={} ping-back={} ignore-start={} "
+                        "binding-index={} control={} control-local={:.5f} control-speed={:.5f} duration={:.5f} "
+                        "triggers={}/{} events='{}'",
+                        actor, request, action, i, item.id, item.name.data(), when, sample.mode, sample.flags,
+                        sample.speed, sample.start, sample.local, sample.enforced, sample.crop_start, sample.crop_end,
+                        sample.at_end, sample.ping_pong_backward, sample.ignore_start, sample.binding_index,
+                        sample.control, sample.control_local, sample.control_speed, sample.duration, sample.copied,
+                        sample.trigger_count, triggers);
+                };
+                write("before-activate", trace.before);
+                write("after-activate", trace.after);
+                if (trace.first) write("after-update-1", *trace.first);
+                if (trace.third) write("after-update-3", *trace.third);
+                auto const local = [](PlaybackSample const& sample) { return sample.local; };
+                logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=playback-summary action={} "
+                    "slot={} node-id={} base='{}' kept={} ambiguous={} retired={} step1={} step3={} trend={}",
+                    actor, request, action, i, item.id, item.name.data(), trace.kept, ambiguous, trace.retired,
+                    trace.first.has_value(), trace.third.has_value(), playback_clock_trend(trace.after.local,
+                        trace.first.transform(local), trace.third.transform(local)));
+            }
         }
 
         struct DefaultMachine
@@ -1184,6 +1283,7 @@ namespace animation::behavior_graph::panel_clip_projection
             {
                 std::string_view name;
                 std::size_t depth{};
+                PlaybackTrace* trace{};
             };
             std::array<StandingCandidate, Capture_Limit> candidates{};
             std::size_t candidate_count = 0;
@@ -1194,6 +1294,7 @@ namespace animation::behavior_graph::panel_clip_projection
                 if (found == nodes.end() || !found->nodeTemplate ||
                     std::ranges::contains(before, ActiveIdentity{ found->nodeTemplate, found->behavior }))
                     continue;
+                if (clip.trace) clip.trace->authored = found->nodeTemplate;
                 // Accessory hold loops have no authored end trigger. A looping equip can have one.
                 if (route.left_state && clip.clip->mode.get() != RE::hkbClipGenerator::kModeSinglePlay)
                 {
@@ -1246,7 +1347,7 @@ namespace animation::behavior_graph::panel_clip_projection
                 }
                 // v232: a selected clip is a candidate, not yet the base; see the depth row below.
                 if (candidate_count != candidates.size())
-                    candidates[candidate_count++] = StandingCandidate{ clip.name.data(), branch.depth };
+                    candidates[candidate_count++] = StandingCandidate{ clip.name.data(), branch.depth, clip.trace };
                 logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase={} step={} candidate='{}' "
                     "depth={} node='{}' node-id={} owner='{}' owner-address={} posture-node='{}' standing-state=0 new-active=true "
                     "parents={} machines='{}'",
@@ -1277,6 +1378,7 @@ namespace animation::behavior_graph::panel_clip_projection
                 all += std::to_string(candidate.depth);
                 if (candidate.depth != shallowest) continue;
                 base.consider(candidate.name);
+                if (candidate.trace) candidate.trace->kept = true;
                 if (!kept.empty()) kept += ';';
                 kept += candidate.name;
             }
@@ -1372,13 +1474,13 @@ namespace animation::behavior_graph::panel_clip_projection
         logger::info("PANEL CLIP PROJECTION hooks=installed activate-route={}", oar::clip_activate::projection_route());
     }
 
-    std::string standing_transition_base(RE::BShkbAnimationGraph const& source,
+    ProjectedClip standing_transition_clip(RE::BShkbAnimationGraph const& source,
         std::array<std::uint32_t, 2> const& previous_forms, std::array<std::uint32_t, 2> const& current_forms,
         bool unequip, std::uint32_t actor_id, std::uint64_t request, EquippedWriteMode a_equipped_write,
         PipelineShellMode a_pipeline_shell, CaptureModeGate a_mode_gate)
     {
         const std::string_view action = unequip ? "unequip" : "equip";
-        const auto fallback = [&](std::string_view reason, std::string_view detail = {}) -> std::string
+        const auto fallback = [&](std::string_view reason, std::string_view detail = {}) -> ProjectedClip
         {
             logger::info("PANEL CLIP PROJECTION actor={:08x} request={} posture=standing phase={} "
                 "outcome=unavailable reason={} detail='{}'", actor_id, request, action, reason, detail);
@@ -1868,8 +1970,9 @@ namespace animation::behavior_graph::panel_clip_projection
         static const REL::Relocation<FramePipeline> pipeline{ REL::ID(63602) };
         static const REL::Relocation<EngineUpdateWrapper> engine_update{ REL::ID(63587) };
         static const REL::Relocation<SamplingBranch> sample{ REL::ID(63581) };
-        const auto drive_step = [&](float timestep, bool a_trace_substeps)
+        const auto drive_step = [&](float timestep, unsigned step)
         {
+            bool const a_trace_substeps = step == 1;
             // v158: replicate the G2-verified recipe from drive_graph_step rather than the
             // bare 58329 hkbBehaviorGraph::Update call. v157 showed dispatch moving active
             // 97 to 111 while three 58329 updates left it at 111 with single-play=0: the
@@ -1912,6 +2015,7 @@ namespace animation::behavior_graph::panel_clip_projection
             record[0x2C] = std::byte{ 1 };
             record[0x2E] = std::byte{ 1 };
             engine_update(&scratch->shell(), record.data(), 0);
+            if (step != 0) sample_playback_step(window, *graph, step);
             if (a_trace_substeps) sample_machine_identity("after-engine-update");
             scratch->shell().numAnimBones = static_cast<std::uint16_t>(character.numPoseLocal);
             sample(&scratch->shell(), static_cast<std::uint16_t>(scratch->shell().numAnimBones));
@@ -1935,7 +2039,7 @@ namespace animation::behavior_graph::panel_clip_projection
             {
                 while (state == from && steps < Readied_Prime_Steps && window.capture.failure.empty())
                 {
-                    drive_step(Time_Step, false);
+                    drive_step(Time_Step, 0);
                     ++steps;
                     state = current_state();
                 }
@@ -1958,7 +2062,7 @@ namespace animation::behavior_graph::panel_clip_projection
             }
             if (state == prime.ready_state && window.capture.failure.empty())
             {
-                drive_step(Time_Step, false);
+                drive_step(Time_Step, 0);
                 ++steps;
                 state = current_state();
             }
@@ -2014,8 +2118,13 @@ namespace animation::behavior_graph::panel_clip_projection
         // depending on when the reference target gets activated. The inputs were already written
         // just above for the dispatch log, so this only reads.
         sample_input_tables(*graph, *source_graph, "before-dispatch");
+        if (animation::detailed_animation_trace() || animation::display_shadow())
+            window.playback = std::make_unique<std::array<PlaybackTrace, Capture_Limit>>();
+        window.dispatching = true;
         window.armed = true;
         dispatch_event(event_id);
+        window.dispatching = false;
+        if (window.playback) window.dispatch_count = window.clip_count;
         sample_input_tables(*graph, *source_graph, "after-dispatch");
         // v179: the clone-gate census. Every clone/instance/sync consumer tests cloneState for
         // kClone first, so one distribution line says whether the equip reference is special or
@@ -2068,7 +2177,7 @@ namespace animation::behavior_graph::panel_clip_projection
                 substep_count = 0;
                 last_queue_valid = false;
             }
-            drive_step(Time_Step, trace_substeps);
+            drive_step(Time_Step, step);
             if (!window.capture.failure.empty()) return fallback(window.capture.failure, "update");
             // v172: sample after the first update, when the reference target has been activated and
             // its value array exists. Sampling before the dispatch found no reference node at all
@@ -2110,6 +2219,7 @@ namespace animation::behavior_graph::panel_clip_projection
                     format_state_trace(samples, states).data(), format_instance_trace(samples, instances).data());
             }
         }
+        log_playback(window, actor_id, request, action, base.ambiguous());
         source_control.checkpoint("before-cleanup");
         logger::info("PANEL CLIP PROJECTION actor={:08x} request={} phase=drive-done steps={} captured={} armed={} "
             "capture-calls={} single-play={} active={} mode-gate={}", actor_id, request, Update_Steps, window.clip_count,
@@ -2151,7 +2261,16 @@ namespace animation::behavior_graph::panel_clip_projection
         // correct result. The dispatch-time capture plus UniqueBase's single-name rule are
         // the evidence; no post-drive re-collection is needed. v232: when the dispatch round
         // holds several selected clips, the one on the shallowest chain names the base.
-        std::string resolved(base.name());
+        ProjectedClip resolved;
+        resolved.base = base.name();
+        resolved.request = request;
+        for (std::size_t index = 0; index < window.dispatch_count; ++index)
+        {
+            CapturedClip const& item = window.clips[index];
+            if (!item.trace || !item.trace->kept) continue;
+            PlaybackTrace const& trace = *item.trace;
+            resolved.consider(item.name.data(), { index, item.id, trace.after, trace.first, trace.third, trace.retired });
+        }
         scratch.reset();
         if (!source_control.finish()) return fallback("source-control-mismatch");
         return resolved;

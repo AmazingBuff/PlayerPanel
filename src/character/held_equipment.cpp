@@ -197,8 +197,9 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
         if (!weapon && !form->IsArmor() && !form->As<RE::TESObjectLIGH>()) continue;
         const bool two_handed = weapon && both_hands(*weapon);
         const bool same_form_dual = weapon && !two_handed && hands[1 - hand] == form;
-        const bool bow = weapon && (weapon->GetWeaponType() == RE::WEAPON_TYPE::kBow || weapon->GetWeaponType() == RE::WEAPON_TYPE::kCrossbow);
-        const std::string_view target_name = bow || hand == 1 || form->IsArmor() ? "SHIELD" : "WEAPON";
+        const bool crossbow = weapon && weapon->GetWeaponType() == RE::WEAPON_TYPE::kCrossbow;
+        const bool bow = weapon && weapon->GetWeaponType() == RE::WEAPON_TYPE::kBow;
+        const std::string_view target_name = bow || crossbow || hand == 1 || form->IsArmor() ? "SHIELD" : "WEAPON";
         RE::NiNode* target = mount(target_name);
         RE::NiAVObject* model = nullptr;
         RE::NiAVObject* source_model = nullptr;
@@ -302,8 +303,17 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
             }
             mount_model(*model, *target, local);
             if (mounts && (weapon || (sheath_parent && sheath_parent != target)))
+            {
+                RE::NiNode* draw_hand = crossbow ? mount("WEAPON") : nullptr;
+                for (RE::NiAVObject const* parent = draw_hand; parent; parent = parent->parent)
+                {
+                    if (parent != model) continue;
+                    draw_hand = nullptr;
+                    break;
+                }
                 mounts->push_back({ model, target, sheath_parent, local, weapon ? form->GetFormID() : 0, hand,
-                    HeldWeaponState::e_equipped, std::move(scabbard) });
+                    HeldWeaponState::e_equipped, std::move(scabbard), draw_hand });
+            }
             held.insert(model);
             ++attached;
         }

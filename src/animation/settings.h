@@ -25,6 +25,8 @@ namespace animation
     [[nodiscard]] bool display_pose();
     // Pace fixed 1/60 steps by eligible elapsed time, capped at 100 ms / 6 steps per display call.
     [[nodiscard]] bool display_step();
+    // Step the retained candidate beside normal playback without applying its pose.
+    [[nodiscard]] bool display_shadow();
     // G3-A / C-G5-E3: log the source graph's variable/active-node changes. `on` keeps the F7
     // lifecycle outside the panel; `concurrent` is armed by the candidate experiment with the
     // pinned source graph and closed at the display boundary. `source_timeline()` is true for

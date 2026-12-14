@@ -32,6 +32,8 @@ struct HeldCopyMount
     std::size_t slot = 0;
     HeldWeaponState state = HeldWeaponState::e_equipped;
     RE::NiPointer<RE::NiAVObject> scabbard;
+    // Optional intermediate mount on the same copy, owned by its skeleton.
+    RE::NiNode* draw_hand = nullptr;
 };
 struct HeldDiagnosticIds
 {

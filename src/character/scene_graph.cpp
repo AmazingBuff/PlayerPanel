@@ -537,23 +537,40 @@ bool SceneGraph::update_held_weapons()
     return keep_copy;
 }
 
-void SceneGraph::apply_weapon_mount()
+void SceneGraph::apply_weapon_mount(bool after_pose)
 {
     for (HeldCopyMount& mount : m_held_mounts)
     {
         if (!mount.model || !mount.hand || mount.state == HeldWeaponState::e_hidden) continue;
-        const bool sheathed = m_animation.weapon_sheathed(mount.slot);
-        RE::NiNode* const wanted = sheathed && mount.sheath_parent ? mount.sheath_parent : mount.hand;
-        if (mount.model->parent == wanted) continue;
-        if (animation::detailed_animation_trace())
-            logger::info("SCOPY MOUNT-SWITCH actor={:08x} request={} accepted-request={} capture={} graph={} model={} name='{}' previous-parent={} previous-name='{}' target-parent={} target-name='{}' sheathed={} retained-local=[{}]",
-                source_id(), m_monitor.request_generation, m_animation.diagnostic_accepted_request(), m_capture_id, static_cast<void*>(m_graph_object.get()),
-                static_cast<void*>(mount.model), trace_object_name(mount.model), static_cast<void*>(mount.model->parent),
-                trace_object_name(mount.model->parent), static_cast<void*>(wanted), trace_object_name(wanted), sheathed, trace_transform(mount.local));
-        RE::NiPointer<RE::NiAVObject> retained(mount.model);
-        if (mount.model->parent) mount.model->parent->DetachChild(mount.model);
-        wanted->AttachChild(mount.model, true);
+        // The crossbow transfer needs both hands' transforms from this frame.
+        if ((mount.draw_hand != nullptr) != after_pose) continue;
+        animation::WeaponPlacement const placement = m_animation.weapon_placement(mount.slot, mount.draw_hand);
+        RE::NiNode* const wanted = placement.sheathed && mount.sheath_parent ? mount.sheath_parent :
+            placement.draw_weight > 0.0f ? mount.draw_hand : mount.hand;
+        bool const switching = mount.model->parent != wanted;
+        bool const blending = placement.draw_weight > 0.0f && placement.draw_weight < 1.0f;
+        if (!switching && !blending) continue;
+        if (switching)
+        {
+            if (animation::detailed_animation_trace())
+                logger::info("SCOPY MOUNT-SWITCH actor={:08x} request={} accepted-request={} capture={} graph={} model={} name='{}' previous-parent={} previous-name='{}' target-parent={} target-name='{}' sheathed={} retained-local=[{}] draw-weight={:.4f}",
+                    source_id(), m_monitor.request_generation, m_animation.diagnostic_accepted_request(), m_capture_id, static_cast<void*>(m_graph_object.get()),
+                    static_cast<void*>(mount.model), trace_object_name(mount.model), static_cast<void*>(mount.model->parent),
+                    trace_object_name(mount.model->parent), static_cast<void*>(wanted), trace_object_name(wanted), placement.sheathed,
+                    trace_transform(mount.local), placement.draw_weight);
+            RE::NiPointer<RE::NiAVObject> retained(mount.model);
+            if (mount.model->parent) mount.model->parent->DetachChild(mount.model);
+            wanted->AttachChild(mount.model, true);
+            if (wanted == mount.draw_hand) wanted->SetAppCulled(false);
+        }
         mount.model->local = mount.local;
+        if (blending)
+            mount.model->local = blend_draw_mount(wanted->world, mount.hand->world, mount.local, placement.draw_weight);
+        if (after_pose)
+        {
+            RE::NiUpdateData update{ 0.0f, RE::NiUpdateData::Flag::kDirty };
+            mount.model->UpdateDownwardPass(update, 0);
+        }
     }
 }
 
@@ -624,8 +641,8 @@ bool SceneGraph::draw(const RE::UI3DSceneManager* ui3d, const CommonStates& stat
 
     // Reparent the mapped gear before the pose cascade so the weapon parked on its sheath node
     // is carried by that node's world, and the handoff attaches it to the (animated) hand.
-    if (animation::panel_animation_mode() != animation::PanelAnimationMode::e_mt_idle)
-        apply_weapon_mount();
+    bool const equipment_mode = animation::panel_animation_mode() == animation::PanelAnimationMode::e_equipment;
+    if (equipment_mode) apply_weapon_mount(false);
     pose();
 
     // Calibration standard (user design): the standing MT_Idle base, never whichever action is
@@ -642,6 +659,7 @@ bool SceneGraph::draw(const RE::UI3DSceneManager* ui3d, const CommonStates& stat
     // reach the display.
     (void)m_animation.advance(*p_root);
     (void)update_held_weapons();
+    if (equipment_mode) apply_weapon_mount(true);
     std::array<RE::NiAVObject*, 4> hidden_weapons{};
     std::size_t hidden_count = 0;
     for (HeldCopyMount const& mount : m_held_mounts)

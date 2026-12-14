@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -66,6 +67,17 @@ namespace animation::behavior_graph
     // retained-handle block only; no native call.
     [[nodiscard]] G6CandidateState g6_candidate_state() noexcept;
 
+    struct PanelFrame
+    {
+        std::uint64_t request;
+        std::string_view action;
+        std::uint16_t base_index;
+        std::uint16_t accepted_index;
+        double seconds;
+        bool blending;
+        std::unordered_map<std::string, RE::NiTransform> const& pose;
+    };
+
     class DisplaySession
     {
     public:
@@ -79,9 +91,13 @@ namespace animation::behavior_graph
         // Timing waits still return a valid stepped-mode pose; only due ticks run native steps.
         [[nodiscard]] bool step_display_pose(RE::BShkbAnimationGraph const& source_graph,
             std::vector<std::pair<std::string, RE::NiTransform>>& out);
+        // No scene nodes are supplied to this path. The candidate can only report its output.
+        void step_shadow(RE::BShkbAnimationGraph const& source_graph, PanelFrame const& panel);
         void record_application(bool stepped, std::size_t output_records, DisplayApplicationCoverage const& coverage);
 
     private:
+        [[nodiscard]] bool step_candidate(RE::BShkbAnimationGraph const& source_graph,
+            std::vector<std::pair<std::string, RE::NiTransform>>& out, bool shadow);
         [[nodiscard]] bool read_held_display_pose(RE::BShkbAnimationGraph const& source_graph,
             std::vector<std::pair<std::string, RE::NiTransform>>& out);
         class State;

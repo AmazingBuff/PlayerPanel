@@ -104,6 +104,12 @@ namespace animation
         std::array<bool, 2> handoff_hands{ true, true };
         bool projection_base_only = false;
     };
+
+    struct WeaponPlacement
+    {
+        bool sheathed = false;
+        float draw_weight = 0.0f;
+    };
 }
 [[nodiscard]] inline std::vector<std::string_view> panel_idle_bases(animation::WeaponForm form)
 {

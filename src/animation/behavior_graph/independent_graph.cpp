@@ -43,18 +43,21 @@
 #include "RE/H/hkbFootIkDriver.h"
 #include "RE/H/hkbProjectData.h"
 #include "RE/H/hkbProjectStringData.h"
+#include "RE/N/NiQuaternion.h"
 #include "RE/M/MemoryManager.h"
 #include "RE/T/TESNPC.h"
 #include "RE/T/TESRace.h"
 #include "animation/behavior_graph/ownership_probe.h"
 #include "animation/settings.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <ctime>
 #include <cstring>
 #include <intrin.h>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string>
@@ -1408,6 +1411,7 @@ public:
         semantic_valid = true;
         coverage_due = true;
         mode_known = false;
+        shadow_stopped = false;
     }
 
     void abort(char const* reason)
@@ -1453,6 +1457,7 @@ public:
     bool coverage_due;
     bool mode_known;
     bool last_stepped;
+    bool shadow_stopped = false;
 };
 
 DisplaySession::DisplaySession() : m_state(std::make_unique<State>()) {}
@@ -1611,7 +1616,7 @@ void run_independent_graph_experiment(RE::BShkbAnimationGraph const& source_grap
         return;
     }
     const REL::Version version = REL::Module::get().version();
-    if (version < SKSE::RUNTIME_SSE_1_6_1170)
+    if (version < SKSE::RUNTIME_SSE_1_6_1170 || (display_shadow() && version != SKSE::RUNTIME_SSE_1_6_1170))
     {
         logger::warn("INDEPENDENT GRAPH actor={:08x} request={} skip=runtime-version", actor_id, request);
         return;
@@ -3245,6 +3250,11 @@ void run_independent_graph_experiment(RE::BShkbAnimationGraph const& source_grap
                                 actor_id, request, equip_completed, unequip_completed, slot2_removed, pose_track_fields(candidate.get()));
 
                             const std::string source_pose_after = format_pose_hash(source_graph.characterInstance);
+                            if (display_shadow() && (source_pose_before == "unavailable" || source_pose_before != source_pose_after))
+                            {
+                                step_ready = false;
+                                logger::warn("ANIMATION SHADOW request={} status=stopped reason=initial-source-pose", request);
+                            }
                             logger::info("INDEPENDENT GRAPH actor={:08x} request={} phase=drive-summary schema=2 equip-completed={} unequip-completed={} dt={:.9g} source-pose-before={} source-pose-after={} equip-pose-activated={} equip-pose-60={} equip-pose-end={}",
                                 actor_id, request, equip_completed, unequip_completed, DriveTimestep, source_pose_before, source_pose_after,
                                 candidate_pose_before, candidate_pose_mid, candidate_pose_end);
@@ -3270,6 +3280,12 @@ void run_independent_graph_experiment(RE::BShkbAnimationGraph const& source_grap
         g_held_step_ready = step_ready;
     }
     const Identity source_after = identify(source_graph);
+    if (display_shadow() && (!retained_graph || !separated(source_before, identify(*retained_graph)) ||
+        std::string_view(first_drift(source_before, source_after)) != "none"))
+    {
+        g_held_step_ready = false;
+        logger::warn("ANIMATION SHADOW request={} status=stopped reason=initial-isolation", request);
+    }
     logger::info("INDEPENDENT GRAPH actor={:08x} request={} phase={} source-drift={} registry-probe=unavailable",
         actor_id, request, retained_loaded ? "retained" : "destroyed", first_drift(source_before, source_after));
     observe_source_baseline(source_graph, actor_id, request, source_generation);
@@ -3309,6 +3325,12 @@ bool DisplaySession::read_held_display_pose(RE::BShkbAnimationGraph const& sourc
 bool DisplaySession::step_display_pose(RE::BShkbAnimationGraph const& source_graph,
     std::vector<std::pair<std::string, RE::NiTransform>>& out)
 {
+    return step_candidate(source_graph, out, false);
+}
+
+bool DisplaySession::step_candidate(RE::BShkbAnimationGraph const& source_graph,
+    std::vector<std::pair<std::string, RE::NiTransform>>& out, bool shadow)
+{
     out.clear();
     State& state = *m_state;
     if (!state.accepts_source(source_graph) || !g_held_step_ready ||
@@ -3333,9 +3355,12 @@ bool DisplaySession::step_display_pose(RE::BShkbAnimationGraph const& source_gra
             logger::info("ANIMATION DISPLAY pacing request={} view={} hz={} max-delta-ms={} max-steps={} first-call=origin",
                 window.request(), window.view(), Display_Step_Rate, Display_Max_Delta.count(), Display_Max_Steps);
     }
-    std::uint32_t const due = state.clock.advance(std::chrono::steady_clock::now());
+    std::uint32_t const previous_steps = window.steps();
+    std::uint32_t const elapsed_steps = state.clock.advance(std::chrono::steady_clock::now());
+    std::uint32_t const due = shadow ? shadow_due(previous_steps, elapsed_steps) : elapsed_steps;
     if (due == 0)
     {
+        if (shadow) return true;
         bool const converted = read_held_display_pose(source_graph, out);
         if (!converted) state.clock.reset();
         return converted;
@@ -3428,9 +3453,94 @@ bool DisplaySession::step_display_pose(RE::BShkbAnimationGraph const& source_gra
             state.previous_pose.clear();
         }
     }
+    // The comparison only needs named poses on checkpoint frames. Checkpoints
+    // inside a multi-step draw may have filled out with an intermediate pose.
+    if (shadow && !shadow_checkpoint(previous_steps, window.steps())) return true;
     bool const converted = read_held_display_pose(source_graph, out);
     if (!converted) state.clock.reset();
     return converted;
+}
+
+void DisplaySession::step_shadow(RE::BShkbAnimationGraph const& source_graph, PanelFrame const& panel)
+{
+    State& state = *m_state;
+    DisplayWindow const& window = state.window;
+    if (!display_shadow() || state.shadow_stopped || !window.active() || window.request() != panel.request ||
+        window.steps() >= Shadow_Step_Limit) return;
+
+    auto const stop = [&](std::string_view reason)
+    {
+        state.shadow_stopped = true;
+        logger::warn("ANIMATION SHADOW actor={:08x} request={} view={} status=stopped reason={}",
+            window.source().actor_id, panel.request, window.view(), reason);
+    };
+    if (!state.accepts_source(source_graph) || !g_held_step_ready) return stop("candidate-unavailable");
+    std::uint32_t const before = window.steps();
+    Identity const source_before = identify(source_graph);
+    std::uint64_t pose_before{};
+    if (!pose_hash(source_graph.characterInstance, pose_before)) return stop("source-pose-unavailable");
+    std::vector<std::pair<std::string, RE::NiTransform>> native;
+    // The existing stepper checks owner, source generation, graph identity,
+    // runtime and generation entry before it ever drives the held graph.
+    bool const stepped = step_candidate(source_graph, native, true);
+    std::string_view const drift = first_drift(source_before, identify(source_graph));
+    std::uint64_t pose_after{};
+    if (drift != "none" || !pose_hash(source_graph.characterInstance, pose_after) || pose_before != pose_after)
+    {
+        g_held_step_ready = false;
+        return stop(drift == "none" ? "source-pose-changed" : drift);
+    }
+    if (!stepped) return stop("candidate-unavailable");
+    if (!state.raw_finite || !state.semantic_valid) return stop("invalid-pose");
+    if (!shadow_checkpoint(before, window.steps())) return;
+
+    RE::hkbBehaviorGraph const* const graph = g_held_character->behaviorGraph.get();
+    RE::NodeList const* const nodes = graph ? graph->activeNodes : nullptr;
+    if (!nodes || !nodes->data() || nodes->size() <= 0 ||
+        static_cast<std::size_t>(nodes->size()) > Observation_Node_Limit) return stop("active-list-unavailable");
+    std::size_t state_index{};
+    std::int32_t domain = -1;
+    if (!variable_index(graph->data.get(), "currentDefaultState", state_index) ||
+        !read_variable_int(*g_held_graph, state_index, domain)) return stop("domain-unavailable");
+    std::size_t count = 0;
+    std::string clips;
+    for (RE::hkbNodeInfo const& node : *nodes)
+    {
+        if (!node.unk88 || !node_is_clip_generator(node.nodeClone)) continue;
+        if (++count > Observation_Clip_Limit) continue;
+        RE::hkbClipGenerator const& clip = static_cast<RE::hkbClipGenerator const&>(*node.nodeClone);
+        if (!clips.empty()) clips += '|';
+        clips += fmt::format("{}#{}@{:.4f}x{:.3f}", read_string(clip.animationName, Observation_Clip_Name_Limit),
+            clip.animationBindingIndex, clip.localTime, clip.playbackSpeed);
+    }
+
+    // A local-space comparison of the same draw, not a phase-aligned G5 verdict.
+    // Keep absent bones explicit. The two poses may be using different clips.
+    std::string joints;
+    for (std::string_view name : { "NPC R Hand [RHnd]", "NPC L Hand [LHnd]", "Weapon", "Shield" })
+    {
+        std::string const key{ name == "Weapon" ? "WEAPON" : name == "Shield" ? "SHIELD" : name };
+        auto const held = std::ranges::find_if(native, [&](auto const& bone) { return bone.first == name; });
+        auto const shown = panel.pose.find(key);
+        if (!joints.empty()) joints += '|';
+        if (held == native.end() || shown == panel.pose.end())
+        {
+            joints += fmt::format("{}=missing", key);
+            continue;
+        }
+        RE::NiQuaternion const a(held->second.rotate);
+        RE::NiQuaternion const b(shown->second.rotate);
+        float const dot = std::clamp(std::abs(a.Dot(b)), 0.0f, 1.0f);
+        float const angle = 2.0f * std::acos(dot) * 180.0f / std::numbers::pi_v<float>;
+        joints += fmt::format("{}={:.4f}/{:.2f}", key,
+            (held->second.translate - shown->second.translate).Length(), angle);
+    }
+    logger::info("ANIMATION SHADOW actor={:08x} request={} view={} native-step={} domain={} "
+        "action={} base-index={} accepted-index={} panel-time={:.4f} blending={} active-clips={} truncated={} "
+        "clips='{}' joint-deltas='{}' applied=false source-drift={}",
+        window.source().actor_id, panel.request, window.view(), window.steps(), domain, panel.action,
+        panel.base_index, panel.accepted_index, panel.seconds, panel.blending, count,
+        count > Observation_Clip_Limit, clips, joints, drift);
 }
 
 void DisplaySession::record_application(bool stepped, std::size_t output_records, DisplayApplicationCoverage const& coverage)

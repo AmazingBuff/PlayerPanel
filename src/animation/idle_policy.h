@@ -98,6 +98,27 @@ namespace animation
         std::string_view source;
     };
 
+    [[nodiscard]] constexpr bool crossbow_to_idle(ActionPrototype const& previous, ActionPrototype const& current)
+    {
+        return previous.kind == ActionKind::e_equip && previous.form == WeaponForm::kCrossbow &&
+            current.kind == ActionKind::e_weapon_idle && current.form == WeaponForm::kCrossbow;
+    }
+
+    // weaponDraw releases the back mount. The animated Weapon track still
+    // carries the crossbow until the held idle takes over.
+    [[nodiscard]] constexpr WeaponPlacement weapon_placement_at(ActionPrototype const& current,
+        std::size_t hand, double seconds, double handoff, ActionPrototype const* outgoing, float idle_weight)
+    {
+        if (hand >= current.handoff_hands.size()) return {};
+        if (outgoing && crossbow_to_idle(*outgoing, current) && outgoing->handoff_hands[hand])
+            return { false, 1.0f - std::clamp(idle_weight, 0.0f, 1.0f) };
+        if (!current.handoff_hands[hand]) return {};
+        if (current.kind == ActionKind::e_unequip) return { seconds >= handoff };
+        if (current.kind != ActionKind::e_equip) return {};
+        if (seconds < handoff) return { true };
+        return { false, current.form == WeaponForm::kCrossbow ? 1.0f : 0.0f };
+    }
+
     [[nodiscard]] inline bool weapon_to_unarmed_handover(
         WeaponForm outgoing, ActionKind incoming, IdleTarget const& target) noexcept
     {

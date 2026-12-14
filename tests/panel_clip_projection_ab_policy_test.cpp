@@ -7,6 +7,7 @@
 
 #include <cassert>
 #include <cstdio>
+#include <limits>
 #include <string_view>
 
 #ifdef NDEBUG
@@ -26,6 +27,7 @@ using test_plugin::animation::behavior_graph::panel_clip_projection::format_stat
 using test_plugin::animation::behavior_graph::panel_clip_projection::MachineIdentitySample;
 using test_plugin::animation::behavior_graph::panel_clip_projection::MT_Behavior_State_Id;
 using test_plugin::animation::behavior_graph::panel_clip_projection::parse_equipped_write_mode;
+using test_plugin::animation::behavior_graph::panel_clip_projection::playback_clock_trend;
 using test_plugin::animation::behavior_graph::panel_clip_projection::capture_accepts_mode;
 using test_plugin::animation::behavior_graph::panel_clip_projection::capture_mode_gate_name;
 using test_plugin::animation::behavior_graph::panel_clip_projection::CaptureModeGate;
@@ -461,6 +463,25 @@ namespace
         assert(std::string_view{ capture_mode_gate_name(CaptureModeGate::e_single_play) } == "single-play");
     }
 
+    void playback_direction_uses_post_activation_and_live_updates()
+    {
+        assert(playback_clock_trend(0.0f, 0.016f, 0.050f) == "increasing");
+        assert(playback_clock_trend(1.467f, 1.450f, 1.417f) == "decreasing");
+        assert(playback_clock_trend(1.467f, 1.467f, 1.417f) == "decreasing");
+        assert(playback_clock_trend(0.0f, 0.050f, 0.050f) == "increasing");
+        assert(playback_clock_trend(0.0f, 0.0f, 0.0f) == "held");
+    }
+
+    void incomplete_or_wrapped_playback_is_inconclusive()
+    {
+        assert(playback_clock_trend(1.0f, 0.95f, std::nullopt) == "incomplete");
+        assert(playback_clock_trend(1.0f, std::nullopt, 0.8f) == "incomplete");
+        assert(playback_clock_trend(0.95f, 0.99f, 0.02f) == "nonmonotonic");
+        assert(playback_clock_trend(0.5f, 0.40f, 0.45f) == "nonmonotonic");
+        assert(playback_clock_trend(0.0f, std::numeric_limits<float>::quiet_NaN(), 0.05f) == "invalid");
+        assert(playback_clock_trend(0.0f, 0.016f, std::numeric_limits<float>::infinity()) == "invalid");
+    }
+
     void pipeline_shell_mode_parses_and_names_stay_stable()
     {
         assert(parse_pipeline_shell_mode("shared") == PipelineShellMode::e_shared);
@@ -513,6 +534,8 @@ int main()
     looping_gate_accepts_the_authored_equip_modes();
     single_play_gate_keeps_the_old_behaviour();
     mode_gate_parses_and_names_stay_stable();
-    std::printf("panel clip projection A/B policy: 34 cases passed\n");
+    playback_direction_uses_post_activation_and_live_updates();
+    incomplete_or_wrapped_playback_is_inconclusive();
+    std::printf("panel clip projection A/B policy: 36 cases passed\n");
     return 0;
 }

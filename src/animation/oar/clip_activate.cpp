@@ -9,6 +9,7 @@
 #include "base/def.h"
 
 #include "RE/B/BSSynchronizedClipGenerator.h"
+#include "RE/H/hkaAnimationBinding.h"
 #include "RE/H/hkbBehaviorGraph.h"
 #include "RE/H/hkbClipGenerator.h"
 #include "RE/H/hkbContext.h"
@@ -288,7 +289,7 @@ namespace oar::clip_activate
                 const bool unloaded_placeholder = clip->animationBindingIndex >= 0x8000;
                 if (clip->userData != 0 || unloaded_placeholder)
                     reject(*capture, "unsupported-ordinary-clip");
-                if (capture->failure.empty()) capture->observe(capture->state, *clip, context);
+                PlaybackSample* const after = capture->failure.empty() ? capture->observe(capture->state, *clip, context) : nullptr;
 
                 // AE Activate skips Queue for nonzero userData. An invalid binding needs
                 // the native placeholder control. Zero disables subsequent Load and Unload.
@@ -297,6 +298,7 @@ namespace oar::clip_activate
                     ? s_activate.chain : s_native_activate;
                 native(clip, context);
                 clip->userData = 0;
+                if (after && capture->failure.empty()) *after = read_playback(*clip);
                 return;
             }
 
@@ -323,6 +325,62 @@ namespace oar::clip_activate
         {
             if (!projection_for(context)) s_sync_deactivate.chain(clip, context);
         }
+    }
+
+    PlaybackSample read_playback(RE::hkbClipGenerator const& clip) noexcept
+    {
+        PlaybackSample sample{};
+        sample.start = clip.startTime;
+        sample.local = clip.localTime;
+        sample.speed = clip.playbackSpeed;
+        sample.enforced = clip.enforcedDuration;
+        sample.crop_start = clip.cropStartAmountLocalTime;
+        sample.crop_end = clip.cropEndAmountLocalTime;
+        sample.binding_index = clip.animationBindingIndex;
+        sample.mode = static_cast<std::uint8_t>(clip.mode.get());
+        sample.flags = clip.flags;
+        sample.at_end = clip.atEnd;
+        sample.ping_pong_backward = clip.pingPongBackward;
+        sample.ignore_start = clip.ignoreStartTime;
+
+        if (RE::hkbClipTriggerArray const* const array = clip.triggers.get())
+        {
+            sample.trigger_count = -1;
+            if (readable(array, sizeof(*array)))
+            {
+                auto const& triggers = array->triggers;
+                if (triggers.size() >= 0 && triggers.size() <= triggers.capacity())
+                {
+                    sample.trigger_count = triggers.size();
+                    std::size_t const count = std::min(static_cast<std::size_t>(triggers.size()), sample.triggers.size());
+                    if (count && readable(triggers.data(), count * sizeof(RE::hkClipTrigger)))
+                    {
+                        for (RE::hkClipTrigger const& trigger : std::span{ triggers.data(), count })
+                            sample.triggers[sample.copied++] = { static_cast<std::uint32_t>(trigger.event.id),
+                                trigger.localTime, trigger.relativeToEndOfClip, trigger.acyclic, trigger.isAnnotation };
+                    }
+                }
+            }
+        }
+
+        RE::hkaDefaultAnimationControl const* const control = clip.animationControl.get();
+        if (!control) return sample;
+        sample.control = "unverified";
+        if (!readable(control, sizeof(*control)) ||
+            *reinterpret_cast<std::uintptr_t const*>(control) != RE::VTABLE_hkaDefaultAnimationControl[0].address())
+            return sample;
+        sample.control_local = control->localTime;
+        sample.control_speed = control->playbackSpeed;
+        sample.control = "unbound";
+        RE::hkaAnimationBinding const* const binding = control->binding;
+        if (!binding) return sample;
+        sample.control = "binding-unavailable";
+        if (!readable(binding, sizeof(*binding))) return sample;
+        RE::hkaAnimation const* const animation = binding->animation.get();
+        if (!animation || !readable(animation, sizeof(*animation))) return sample;
+        sample.duration = animation->duration;
+        sample.control = "bound";
+        return sample;
     }
 
     ProjectionScope::ProjectionScope(ProjectionCapture& capture) noexcept : m_previous(s_projection)

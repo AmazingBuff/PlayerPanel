@@ -25,6 +25,33 @@ namespace
     using test_plugin::animation::behavior_graph::DisplaySourceRejection;
     using test_plugin::animation::behavior_graph::PoseSample;
 
+    void shadow_is_exclusive_with_display_and_recorders()
+    {
+        using test_plugin::animation::behavior_graph::shadow_eligible;
+        assert(shadow_eligible(true, true, false, true, false, false));
+        assert(!shadow_eligible(false, true, false, true, false, false));
+        assert(!shadow_eligible(true, false, false, true, false, false));
+        assert(!shadow_eligible(true, true, true, true, false, false));
+        assert(!shadow_eligible(true, true, false, false, false, false));
+        assert(!shadow_eligible(true, true, false, true, true, false));
+        assert(!shadow_eligible(true, true, false, true, false, true));
+    }
+
+    void shadow_budget_counts_native_steps_and_keeps_burst_checkpoints()
+    {
+        using namespace test_plugin::animation::behavior_graph;
+        assert(!shadow_checkpoint(0, 0));
+        assert(shadow_checkpoint(0, 3));
+        assert(!shadow_checkpoint(3, 9));
+        assert(shadow_checkpoint(28, 34));
+        assert(!shadow_checkpoint(30, 30));
+        assert(shadow_checkpoint(59, 60) && shadow_checkpoint(86, 92));
+        assert(shadow_due(0, 6) == 6 && shadow_due(118, 6) == 2);
+        assert(shadow_checkpoint(118, 120));
+        assert(!shadow_checkpoint(120, 121));
+        assert(shadow_due(120, 6) == 0 && shadow_due(121, 6) == 0);
+    }
+
     void source_sessions_do_not_reuse_stale_views_or_partial_measurements()
     {
         DisplaySourceIdentity retained{ 0x14, 1, 0x1000, 0x20 };
@@ -127,5 +154,7 @@ int main()
 {
     source_sessions_do_not_reuse_stale_views_or_partial_measurements();
     candidate_motion_and_applied_coverage_do_not_overstate_visible_motion();
-    std::cout << "2 display-session regression cases passed (engine-free)\n";
+    shadow_is_exclusive_with_display_and_recorders();
+    shadow_budget_counts_native_steps_and_keeps_burst_checkpoints();
+    std::cout << "4 display-session regression cases passed (engine-free)\n";
 }

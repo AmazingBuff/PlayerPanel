@@ -62,9 +62,46 @@ namespace oar::clip_activate
 
     [[nodiscard]] std::string_view projection_route();
 
+    // Value-only trace of a private activation. No Havok references or payloads
+    // are retained across calls to the engine.
+    struct TriggerSample
+    {
+        std::uint32_t event_id{};
+        float time{};
+        bool relative_to_end{};
+        bool acyclic{};
+        bool annotation{};
+    };
+
+    struct PlaybackSample
+    {
+        float start{};
+        float local{};
+        float speed{};
+        float enforced{};
+        float crop_start{};
+        float crop_end{};
+        std::uint16_t binding_index{};
+        std::uint8_t mode{};
+        std::uint8_t flags{};
+        bool at_end{};
+        bool ping_pong_backward{};
+        bool ignore_start{};
+        std::string_view control{ "absent" };
+        float control_local{};
+        float control_speed{};
+        float duration{};
+        std::array<TriggerSample, 8> triggers{};
+        std::int32_t trigger_count{};
+        std::size_t copied{};
+    };
+
+    [[nodiscard]] PlaybackSample read_playback(RE::hkbClipGenerator const& clip) noexcept;
+
     struct ProjectionCapture
     {
-        using Observe = void (*)(void*, RE::hkbClipGenerator const&, RE::hkbContext const&) noexcept;
+        // A non-null return reserves this invocation's slot until native Activate returns.
+        using Observe = PlaybackSample* (*)(void*, RE::hkbClipGenerator const&, RE::hkbContext const&) noexcept;
 
         RE::hkbCharacter const* character;
         RE::hkbBehaviorGraph const* root;

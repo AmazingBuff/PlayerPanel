@@ -187,6 +187,47 @@ void sheathed_weapon_nodes_follow_the_weapon_type_and_its_hand()
     assert(weapon_sheath_nodes(10, false).primary.empty());
 }
 
+void crossbow_draw_follows_the_weapon_track_until_held_idle()
+{
+    using namespace animation;
+    constexpr ActionPrototype draw{ ActionKind::e_equip, WeaponForm::kCrossbow, false };
+    constexpr ActionPrototype held{ ActionKind::e_weapon_idle, WeaponForm::kCrossbow, true };
+    const std::array markers{ Annotation{ 0.37, "weaponDraw" } };
+    const WeaponHandoff handoff = weapon_handoff(draw.kind, markers, 1.6);
+    for (std::size_t hand : { 0u, 1u })
+    {
+        const auto before = weapon_placement_at(draw, hand, 0.36, handoff.seconds, nullptr, 1.0f);
+        assert(before.sheathed && before.draw_weight == 0.0f);
+        const auto released = weapon_placement_at(draw, hand, 0.37, handoff.seconds, nullptr, 1.0f);
+        assert(!released.sheathed && released.draw_weight == 1.0f);
+        assert(weapon_placement_at(draw, hand, 1.6, handoff.seconds, nullptr, 1.0f).draw_weight == 1.0f);
+        assert(weapon_placement_at(held, hand, 0, 0, &draw, 0.0f).draw_weight == 1.0f);
+        assert(weapon_placement_at(held, hand, 0, 0, &draw, 0.25f).draw_weight == 0.75f);
+        assert(weapon_placement_at(held, hand, 0, 0, &draw, 1.0f).draw_weight == 0.0f);
+        assert(weapon_placement_at(held, hand, 0, 0, nullptr, 1.0f).draw_weight == 0.0f);
+    }
+    assert(handover_blend_seconds(0.0f, crossbow_to_idle(draw, held)) == Default_Handover_Blend_Seconds);
+    assert(handover_blend_seconds(0.17f, crossbow_to_idle(draw, held)) == 0.17f);
+}
+
+void draw_transfer_excludes_bows_interrupts_and_unequips()
+{
+    using namespace animation;
+    constexpr ActionPrototype draw{ ActionKind::e_equip, WeaponForm::kCrossbow, false, { true, false } };
+    constexpr ActionPrototype bow{ ActionKind::e_equip, WeaponForm::kBow, false };
+    constexpr ActionPrototype remove{ ActionKind::e_unequip, WeaponForm::kCrossbow, false };
+    constexpr ActionPrototype held{ ActionKind::e_weapon_idle, WeaponForm::kCrossbow, true };
+    assert(!crossbow_to_idle(bow, held) && !crossbow_to_idle(draw, remove));
+    assert(weapon_placement_at(draw, 1, 0.9, 0.5, nullptr, 1).draw_weight == 0);
+    assert(weapon_placement_at(held, 1, 0, 0, &draw, 0.1f).draw_weight == 0);
+    assert(weapon_placement_at(bow, 0, 0.1, 0.5, &draw, 0.2f).sheathed);
+    const auto drawn = weapon_placement_at(bow, 0, 0.6, 0.5, &draw, 0.2f);
+    assert(!drawn.sheathed && drawn.draw_weight == 0.0f);
+    const auto removing = weapon_placement_at(remove, 0, 0.4, 0.7, &draw, 0.1f);
+    assert(!removing.sheathed && removing.draw_weight == 0.0f);
+    assert(weapon_placement_at(remove, 0, 0.7, 0.7, &draw, 0.5f).sheathed);
+}
+
 void weapon_removal_uses_a_short_blend_into_unarmed_idle()
 {
     using namespace animation;
@@ -223,7 +264,9 @@ int main()
     projected_transitions_never_query_legacy_candidates();
     mt_idle_mode_keeps_the_same_standing_loop_for_equipment_changes();
     sheathed_weapon_nodes_follow_the_weapon_type_and_its_hand();
+    crossbow_draw_follows_the_weapon_track_until_held_idle();
+    draw_transfer_excludes_bows_interrupts_and_unequips();
     weapon_removal_uses_a_short_blend_into_unarmed_idle();
     scabbard_mounting_uses_the_matching_variant();
-    std::cout << "8 panel idle policy/native preparation cases passed\n";
+    std::cout << "10 panel idle policy/native preparation cases passed\n";
 }

@@ -16,6 +16,7 @@ namespace
     behavior_graph::IndependentGraphMode g_independent_graph = behavior_graph::IndependentGraphMode::off;
     bool g_display_pose = false;
     bool g_display_step = false;
+    bool g_display_shadow = false;
     behavior_graph::SourceTimelineMode g_source_timeline_mode = behavior_graph::SourceTimelineMode::e_off;
     std::string g_source_timeline_graph;
     bool g_source_pose_capture = false;
@@ -149,6 +150,12 @@ void load_settings()
     g_domain_dispatch = ini.GetBoolValue("Experiment", "CandidateDomainDispatch", false);
     g_world_phase_probe = ini.GetBoolValue("Experiment", "WorldPhaseProbe", false);
     g_source_world_equip_probe = ini.GetBoolValue("Experiment", "WorldEquipProbe", false);
+    bool const shadow_requested = ini.GetBoolValue("Experiment", "DisplayShadow", false);
+    g_display_shadow = shadow_requested && behavior_graph::shadow_eligible(
+        g_independent_graph == behavior_graph::IndependentGraphMode::inject, g_display_step, g_display_pose,
+        g_panel_animation_mode == PanelAnimationMode::e_equipment, g_clip_activate_watch, g_source_world_equip_probe);
+    if (shadow_requested && !g_display_shadow)
+        logger::warn("ANIMATION SHADOW disabled: requires equipment, inject, DisplayStep on and DisplayPose, ClipActivateWatch, WorldEquipProbe off");
     char const* const sampling_liveness = ini.GetValue("Experiment", "SamplingLiveness", "off");
     std::optional<behavior_graph::ProbeLivenessMode> const parsed_sampling_liveness =
         behavior_graph::parse_probe_liveness(sampling_liveness ? std::string_view{ sampling_liveness } : std::string_view{});
@@ -174,6 +181,7 @@ void load_settings()
     logger::info("EXPERIMENT setting IndependentGraph={}", behavior_graph::independent_graph_name(g_independent_graph));
     logger::info("EXPERIMENT setting DisplayPose={}", g_display_pose);
     logger::info("EXPERIMENT setting DisplayStep={}", g_display_step);
+    logger::info("EXPERIMENT setting DisplayShadow={}", g_display_shadow);
     logger::info("EXPERIMENT setting SourceTimeline={} transient={} node-trace={} graph='{}' pose-capture={}", behavior_graph::source_timeline_mode_name(g_source_timeline_mode),
         g_source_transient_watch, g_source_node_trace, g_source_timeline_graph, g_source_pose_capture);
     logger::info("EXPERIMENT setting SourceVariableWriteProbe={}", g_source_variable_write_probe);
@@ -259,6 +267,7 @@ bool idle_chain_probe() { return g_idle_chain_probe; }
 behavior_graph::IndependentGraphMode independent_graph_setting() { return g_independent_graph; }
 bool display_pose() { return g_display_pose; }
 bool display_step() { return g_display_step; }
+bool display_shadow() { return g_display_shadow; }
 bool source_timeline() { return g_source_timeline_mode != behavior_graph::SourceTimelineMode::e_off; }
 behavior_graph::SourceTimelineMode source_timeline_mode() { return g_source_timeline_mode; }
 bool source_timeline_concurrent()

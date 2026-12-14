@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -681,6 +682,19 @@ namespace animation::behavior_graph::panel_clip_projection
     {
         if (a_mode == Playback_Single_Play) return true;
         return a_gate == CaptureModeGate::e_looping && a_mode == Playback_Looping;
+    }
+
+    // Report the observed clock, independent of the requested speed. A looping
+    // clip can wrap, so a change of sign cannot establish playback direction.
+    [[nodiscard]] inline std::string_view playback_clock_trend(float activated,
+        std::optional<float> first, std::optional<float> third) noexcept
+    {
+        if (!first || !third) return "incomplete";
+        if (!std::isfinite(activated) || !std::isfinite(*first) || !std::isfinite(*third)) return "invalid";
+        if (activated == *first && *first == *third) return "held";
+        if (activated <= *first && *first <= *third) return "increasing";
+        if (activated >= *first && *first >= *third) return "decreasing";
+        return "nonmonotonic";
     }
 }
 PLUGIN_NAMESPACE_END

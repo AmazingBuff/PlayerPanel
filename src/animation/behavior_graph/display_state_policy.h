@@ -14,6 +14,27 @@
 PLUGIN_NAMESPACE_BEGIN
 namespace animation::behavior_graph
 {
+    // A shadow run consumes the existing retained candidate's steps, with no
+    // second tick or application to scene nodes. Count actual steps, not draws.
+    inline constexpr std::uint32_t Shadow_Step_Limit = 120;
+
+    [[nodiscard]] constexpr bool shadow_eligible(bool inject, bool step, bool display,
+        bool equipment, bool clip_watch, bool world_probe) noexcept
+    {
+        return inject && step && !display && equipment && !clip_watch && !world_probe;
+    }
+
+    [[nodiscard]] constexpr std::uint32_t shadow_due(std::uint32_t done, std::uint32_t due) noexcept
+    {
+        if (done >= Shadow_Step_Limit) return 0;
+        return due < Shadow_Step_Limit - done ? due : Shadow_Step_Limit - done;
+    }
+
+    [[nodiscard]] constexpr bool shadow_checkpoint(std::uint32_t before, std::uint32_t after) noexcept
+    {
+        return after > before && after <= Shadow_Step_Limit && (before == 0 || before / 30 != after / 30);
+    }
+
     struct DisplaySourceIdentity
     {
         std::uint32_t actor_id;
