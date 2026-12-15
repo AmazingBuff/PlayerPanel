@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'">
+<title>PlayerPanel · 上机测试清单 v234</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:84px}body{margin:0;background:#f3f5f6;color:#1b303a;font:16px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}main,.bar>div{width:min(850px,94%);margin:auto}.bar{background:#122d38;color:#fff;position:sticky;top:0;z-index:2}.bar>div,.label,header{display:flex;align-items:center;gap:14px}.bar>div,.label{justify-content:space-between}.bar>div{min-height:59px}.bar span{font-size:14px}.bar button{border:0;padding:8px 14px;background:#afe9ce;font-weight:700;color:#143934;border-radius:6px;cursor:pointer;white-space:nowrap}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,4vw,34px);line-height:1.25;letter-spacing:-.035em;margin:8px 0 14px}h2{font-size:21px;line-height:1.4}main{padding:24px 0 52px}section,details{margin:16px 0;padding:clamp(14px,3vw,26px);border:1px solid #d9e1e3;background:white;border-radius:12px}small,label,summary{font-weight:650}small,b{color:#10705b}summary{cursor:pointer}nav{display:flex;flex-wrap:wrap;gap:7px;margin:18px 0 12px}nav a{padding:5px 10px;border-radius:7px;text-decoration:none;color:#214951;background:#e0e9eb;font-size:14px}nav a:hover{background:#c9e4dc}section>p{margin:12px 0}p,li{overflow-wrap:anywhere}li{margin-bottom:7px}ul{padding-left:21px;margin-bottom:0}.num{min-width:54px;line-height:50px;text-align:center;font-size:20px;font-weight:700;background:#e1f3eb;border-radius:9px;color:#115a4b}.task{padding:14px 0;border-top:1px solid #e1e6e7}.task p{margin:6px 0 10px}.task b{margin-right:6px;font-variant-numeric:tabular-nums}.task[data-state="3"] b{color:#b52f20}input,select,textarea{font:inherit;font-size:15px;max-width:100%;color:inherit;background:#fff;border:1px solid #c4d0d4;border-radius:6px;padding:7px 10px}select{min-width:130px;flex-shrink:0}.task[data-state="3"] select,.task[data-state="4"] select{background:#fff0dc;border-color:#c88537}.task[data-state="2"] select{background:#ddf7eb;border-color:#6ebb96}input,textarea{width:100%;display:block}textarea{resize:vertical}input::placeholder,textarea::placeholder{color:#69818b}.log,.callout{background:#edf5f8;color:#244956;font-size:15px;padding:12px;border-left:3px solid #7aaab7}.callout{background:#fff6e2;color:#663d0c;border-color:#d6a14a}.help{font-size:14px;color:#506873;margin:12px 0}#status{font-weight:600}
+@media(max-width:540px){.bar strong{display:none}h2{font-size:18px}body{font-size:15px}.label{flex-wrap:wrap;gap:6px}select{padding:5px}small{font-size:12px}.bar>div{gap:5px}.bar button{padding:8px}.num{min-width:44px}}
+@media print{body{background:white;font-size:10pt}.bar,nav,.help{display:none}section,details{border:none;padding:0}header,.task{break-inside:avoid}input,textarea,select{border:none}input:placeholder-shown,textarea:placeholder-shown{display:none}}
+</style></head><body>
+<div class="bar"><div><strong>PlayerPanel · v234</strong><span id="status" aria-live="polite">待记录</span><button type="button" id="export">导出结果 TXT</button></div></div>
+<main><small>SKYRIM AE 1.6.1170　·　2026-12-14</small>
+<h1>上机测试清单</h1><div class="callout">弩 Equip 检查模型是否连续经过右手再架到左手。Unequip 仍是方向取证，v234 没有接管或修复反放。shadow 也只作对照，画面仍由原面板播放器生成。</div>
+<p class="help" id="store">请先解压后在浏览器打开。选择状态后会尝试在本机保存，退出前请导出结果。记录不上传，游戏日志需另外保存。</p>
+<noscript>当前浏览器未启用脚本，请使用包内 CHECKLIST.md 手动记录。</noscript>
+<nav><a href="#t0">00 稳定性</a><a href="#t1">01 世界</a><a href="#t2">02 面板</a><a href="#t3">03 加载</a><a href="#t4">04 并行</a><a href="#t5">04+ 生命周期</a><a href="#t6">扩展 回归</a></nav>
+<details open><summary>开始前 · 配置与日志</summary><ul><li>推荐顺序为 00（有旧版时）→ 01 → 02 → 03 → 04。时间有限先做 01、02、04。v234 包含 v233 的播放时钟取证和 v233b 的弩挂点改动，通常不用再切这两个旧版。</li><li>先解压到临时目录，备份原 DLL、PDB、INI 和测试存档。若还留有 v232，先完成 00。之后使用包内 v234 文件夹的 DLL 和配套 PDB，放入原模组 SKSE\Plugins。启动日志应含 v234-native-shadow-20261214。</li><li>每轮完全退出游戏后换配置。profiles 里的编号对应下方各轮，05 和 06 在 optional。将所选样例的测试键合并进实际加载的 CharacterPanel.ini，保留个人设置，每次只用一份。不要把整个汇总包直接装成模组。</li><li>所有常规轮次都关闭 ClipActivateWatch 和 WorldEquipProbe。固定存档、角色、装备、模组顺序及 OAR 配置。不要覆盖原存档。结束后恢复原配置并重启。</li><li>每轮退出后、下一次启动前，将完整 CharacterPanel.log 和实际 INI 复制到该轮单独的目录。遇到崩溃立即保留 CrashLogger 日志，记录时间、操作和地点，并暂停该组。无需自行分析日志。</li></ul></details>
+<section id="t0" data-group="00 Scrap 关包崩溃复测">
+<header><span class="num">00</span><div><small>独立批次</small><h2>Scrap 关包崩溃复测</h2></div></header>
+<p>若游戏机仍留有原 v232，先做这一组再换 DLL。本包不含 v232。只有 v234 时用 02-panel 单独复现并写明 v234，不能据此确定 v232 的崩溃原因。</p>
+<p>保持原模组顺序和相同存档，Scrap 在 Folgunthur 附近随行。PanelAnimationMode=equipment、PanelClipProjection=true、DetailedAnimationTrace=true、PanelClipProjectionShell=separate、PanelClipProjectionModeGate=looping。关闭 ClipActivateWatch、WorldEquipProbe 和 IndependentGraph。</p>
+<div class="task" data-key="S1" data-title="第一次冷启动">
+<div class="label"><label for="S1"><b>S1</b> 第一次冷启动</label><select id="S1"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>左手法术保持不动。右手剑 → 法杖 → 卸掉 → 装回 → 卸掉 → 装回。每步等到待机。最后持杖关包，立刻转身、后退、走动至少 10 秒。</p><input type="text" id="S1note" aria-label="S1 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="S2" data-title="第二次冷启动">
+<div class="label"><label for="S2"><b>S2</b> 第二次冷启动</label><select id="S2"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>完全退出并保存上一轮日志。重新载入同一存档，原样重复 S1。崩溃后暂停该组。</p><input type="text" id="S2note" aria-label="S2 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="S3" data-title="第三次冷启动">
+<div class="label"><label for="S3"><b>S3</b> 第三次冷启动</label><select id="S3"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>同样重复并记录实际崩溃次数 / 有效次数。缺少 Scrap 或观察不足 10 秒且未崩溃，记为证据不足。</p><input type="text" id="S3note" aria-label="S3 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<p class="log">分别存 00-S1、00-S2、00-S3。若崩溃，记关包后几秒、Scrap 是否在场和故障点。原事故约 2.5 秒，动画作业栈 RunOneActorAnimationUpdateJob，SkyrimSE.exe+02F77A6 或 +02F77A9。其他崩溃分开记。</p>
+<textarea id="note0" rows="2" aria-label="第 00 轮总记录" placeholder="本轮实际版本、日志目录、首次开包耗时、异常或备注"></textarea>
+</section>
+<section id="t1" data-group="01 世界侧弩的方向">
+<header><span class="num">01</span><div><small>主测 · 01-world.ini</small><h2>世界侧弩的方向</h2></div></header>
+<p>第三人称站立，弩已经装备并处于收起状态。先离开背包。样例的 SourceTimelineGraph=DefaultFemale 仅适用于之前测试的角色项目。</p>
+
+<div class="task" data-key="W1" data-title="F7 采集一次">
+<div class="label"><label for="W1"><b>W1</b> F7 采集一次</label><select id="W1"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>面板外按一次 F7，等约 2 秒以建立基线。用游戏内拔出／收回键完成一次完整循环，等拔出动作稳定后再收回。20 秒窗口内不开包、不换装备、不再次按 F7。</p><input type="text" id="W1note" aria-label="W1 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="W2" data-title="保存世界参考">
+<div class="label"><label for="W2"><b>W2</b> 保存世界参考</label><select id="W2"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>等满 20 秒再退出。记下模型随哪只手移动、何时交接，建议录下完整循环。若画面与面板差异明显，记下视频时间点。</p><input type="text" id="W2note" aria-label="W2 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<p class="log">保存 01-world。应有 SOURCE TIMELINE、graph-census、pose-snapshot clip、clock-sample 和 window-closed。若出现 selector-miss-fallback，按实际第三人称项目名修正后重测。判定反放需同时核对状态 12 的速度和局部时间变化，不能只看 HKX 文件名。</p>
+<textarea id="note1" rows="2" aria-label="第 01 轮总记录" placeholder="本轮实际版本、日志目录、首次开包耗时、异常或备注"></textarea>
+</section>
+<section id="t2" data-group="02 面板基线与弩挂点">
+<header><span class="num">02</span><div><small>主测 · 02-panel.ini</small><h2>面板基线与弩挂点</h2></div></header>
+<p>从同一空手存档开包，先等 3 秒。以下每个箭头只做一次操作，等动作结束进入待机后再等 3 秒。用与 01 相同的弩。建议把弩装备和卸装连续录在同一段视频里。</p>
+
+<div class="task" data-key="P1" data-title="剑">
+<div class="label"><label for="P1"><b>P1</b> 剑</label><select id="P1"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>空手 → 右手单手剑 → 空手。看动作是否只播一次，持握、剑鞘和回到空手待机是否正常。</p><input type="text" id="P1note" aria-label="P1 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="P2" data-title="弩">
+<div class="label"><label for="P2"><b>P2</b> 弩</label><select id="P2"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>空手 → 弩 → 空手。装备看背部 → 右手随动 → 左手承接，注意瞬移、闪回或消失。卸装单独记录是否又播了装备动作、模型何时消失。</p><input type="text" id="P2note" aria-label="P2 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="P3" data-title="弓">
+<div class="label"><label for="P3"><b>P3</b> 弓</label><select id="P3"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>空手 → 普通弓 → 空手。弓应保持原来的左手挂点，不应像弩一样经过右手。</p><input type="text" id="P3note" aria-label="P3 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="P4" data-title="杖">
+<div class="label"><label for="P4"><b>P4</b> 杖</label><select id="P4"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>空手 → 右手单手法杖 → 空手。两个方向应有不同动作，不能直接跳待机。</p><input type="text" id="P4note" aria-label="P4 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<p class="log">保存 02-panel。重点保留 phase=playback、playback-summary、binding-comparison、ANIMATION PANEL、HANDOFF、ANNOTATION、SCOPY MOUNT-SWITCH、source-control。若要做扩展回归，先备份这份日志。</p>
+<textarea id="note2" rows="2" aria-label="第 02 轮总记录" placeholder="本轮实际版本、日志目录、首次开包耗时、异常或备注"></textarea>
+</section>
+<section id="t3" data-group="03 加载候选图的对照">
+<header><span class="num">03</span><div><small>建议 · 03-loaded.ini</small><h2>加载候选图的对照</h2></div></header>
+<p>冷启动后读同一存档。首次开包会加载候选图并执行旧 inject 初始化。记录首次开包耗时、明显卡顿或崩溃。面板继续显示原来的 OAR 动作。相同节奏，每步完成后等 3 秒。</p>
+
+<div class="task" data-key="L1" data-title="剑">
+<div class="label"><label for="L1"><b>L1</b> 剑</label><select id="L1"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>空手 → 右手单手剑 → 空手。看动作是否只播一次，持握、剑鞘和回到空手待机是否正常。</p><input type="text" id="L1note" aria-label="L1 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="L2" data-title="弩">
+<div class="label"><label for="L2"><b>L2</b> 弩</label><select id="L2"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>空手 → 弩 → 空手。装备看背部 → 右手随动 → 左手承接，注意瞬移、闪回或消失。卸装单独记录是否又播了装备动作、模型何时消失。</p><input type="text" id="L2note" aria-label="L2 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="L3" data-title="弓">
+<div class="label"><label for="L3"><b>L3</b> 弓</label><select id="L3"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>空手 → 普通弓 → 空手。弓应保持原来的左手挂点，不应像弩一样经过右手。</p><input type="text" id="L3note" aria-label="L3 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="L4" data-title="杖">
+<div class="label"><label for="L4"><b>L4</b> 杖</label><select id="L4"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>空手 → 右手单手法杖 → 空手。两个方向应有不同动作，不能直接跳待机。</p><input type="text" id="L4note" aria-label="L4 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<p class="log">保存 03-loaded。应为 IndependentGraph=inject、DisplayStep=true、DisplayShadow=false。这里已有初始化步数，不产生新 ANIMATION SHADOW 逐帧对照。若首次开包即崩溃，先停下保存现场。</p>
+<textarea id="note3" rows="2" aria-label="第 03 轮总记录" placeholder="本轮实际版本、日志目录、首次开包耗时、异常或备注"></textarea>
+</section>
+<section id="t4" data-group="04 常驻图与面板并行">
+<header><span class="num">04</span><div><small>主测 · 04-shadow.ini</small><h2>常驻图与面板并行</h2></div></header>
+<p>与 03 唯一的设置差别是 DisplayShadow=true。保持同一角色、空手开包、同一装备顺序和等待时间。比较 OAR 外观、动作连续性、首次开包耗时及持续卡顿。候选图不上屏，画面相同也要保留日志。</p>
+
+<div class="task" data-key="H1" data-title="剑">
+<div class="label"><label for="H1"><b>H1</b> 剑</label><select id="H1"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>空手 → 右手单手剑 → 空手。看动作是否只播一次，持握、剑鞘和回到空手待机是否正常。</p><input type="text" id="H1note" aria-label="H1 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="H2" data-title="弩">
+<div class="label"><label for="H2"><b>H2</b> 弩</label><select id="H2"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>空手 → 弩 → 空手。装备看背部 → 右手随动 → 左手承接，注意瞬移、闪回或消失。卸装单独记录是否又播了装备动作、模型何时消失。</p><input type="text" id="H2note" aria-label="H2 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="H3" data-title="弓">
+<div class="label"><label for="H3"><b>H3</b> 弓</label><select id="H3"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>空手 → 普通弓 → 空手。弓应保持原来的左手挂点，不应像弩一样经过右手。</p><input type="text" id="H3note" aria-label="H3 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="H4" data-title="杖">
+<div class="label"><label for="H4"><b>H4</b> 杖</label><select id="H4"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>空手 → 右手单手法杖 → 空手。两个方向应有不同动作，不能直接跳待机。</p><input type="text" id="H4note" aria-label="H4 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<p class="log">保存 04-shadow。查看 ANIMATION SHADOW、G6 SYNC、applied=false、source-drift=none 和 native-step。每个请求或视图最多 120 步。出现 status=stopped、source-drift 异常、G6 SYNC status=disabled 或 window=rejected 时记录原文，不把不同请求的步数相加。</p>
+<textarea id="note4" rows="2" aria-label="第 04 轮总记录" placeholder="本轮实际版本、日志目录、首次开包耗时、异常或备注"></textarea>
+</section>
+<section id="t5" data-group="04+ 中断、重捕获与读档">
+<header><span class="num">04+</span><div><small>核心完成后 · 04-shadow.ini</small><h2>中断、重捕获与读档</h2></div></header>
+<p>先备份 04-shadow。可另起进程跑这组，避免耗尽每进程 32 次域同步预算。若前面已崩溃或出现源图漂移，暂停本组。</p>
+
+<div class="task" data-key="R1" data-title="中途换装">
+<div class="label"><label for="R1"><b>R1</b> 中途换装</label><select id="R1"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>弩取出进行到一半就切到剑，再换回弩，最后卸空。旧模型和旧动作不能残留，最终状态要与背包一致。</p><input type="text" id="R1note" aria-label="R1 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="R2" data-title="重捕获">
+<div class="label"><label for="R2"><b>R2</b> 重捕获</label><select id="R2"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>面板内按 F7 一次，检查无重影、错位、旧模型复活。这里 F7 是重捕获，与 01 的世界时间线不同。</p><input type="text" id="R2note" aria-label="R2 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="R3" data-title="关包重开">
+<div class="label"><label for="R3"><b>R3</b> 关包重开</label><select id="R3"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>持弩关包，走动后再开。检查不会无故重演取出动作，待机、挂点和 OAR 正常。可再做一次 F8 隐藏／恢复。</p><input type="text" id="R3note" aria-label="R3 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="R4" data-title="最后再读档">
+<div class="label"><label for="R4"><b>R4</b> 最后再读档</label><select id="R4"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>只用已备份的测试存档。重新读档后开包换装，检查旧候选失效，显示仍可继续。旧候选被拒绝并正常回到面板播放器属于预期保护。</p><input type="text" id="R4note" aria-label="R4 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<p class="log">单独存 04-lifecycle。记每个操作的时刻，尤其是读档前后。新进程若出现同步预算耗尽，注明该次覆盖不完整。</p>
+<textarea id="note5" rows="2" aria-label="第 04+ 轮总记录" placeholder="本轮实际版本、日志目录、首次开包耗时、异常或备注"></textarea>
+</section>
+<section id="t6" data-group="扩展 其他装备和显示模式">
+<header><span class="num">扩展</span><div><small>可后测</small><h2>其他装备和显示模式</h2></div></header>
+<p>先用 02-panel 另开一轮。前四项只记录真实表现及其与世界动作的差异，避免把正常的待机回退当成丢动作。最后两项各自重启换配置。</p>
+
+<div class="task" data-key="X1" data-title="其他装备族">
+<div class="label"><label for="X1"><b>X1</b> 其他装备族</label><select id="X1"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>右手匕首、单手斧、钉锤，双手剑、双手斧，逐件从空手装备，再卸空。看动作、OAR、模型和鞘是否同步。</p><input type="text" id="X1note" aria-label="X1 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="X2" data-title="左手与魔法">
+<div class="label"><label for="X2"><b>X2</b> 左手与魔法</label><select id="X2"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>左右手分别单持法杖和法术。再测剑 ↔ 法杖、剑 ↔ 法术。检查左右手、待机与动作是否对应。</p><input type="text" id="X2note" aria-label="X2 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="X3" data-title="盾、火把与保留一手">
+<div class="label"><label for="X3"><b>X3</b> 盾、火把与保留一手</label><select id="X3"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>单独装卸盾和火把，再右手持剑重复。保留右手卸左手，再让左手保留盾、法术或匕首而卸右手。记下是否错误带走另一只手的模型。</p><input type="text" id="X3note" aria-label="X3 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="X4" data-title="双持与特殊 OAR">
+<div class="label"><label for="X4"><b>X4</b> 双持与特殊 OAR</label><select id="X4"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>同款双持、不同款双持各试一次，分别只卸一手。若有自定义动作包，另记装备名称和预期替换。</p><input type="text" id="X4note" aria-label="X4 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="X5" data-title="05-mt-idle.ini">
+<div class="label"><label for="X5"><b>X5</b> 05-mt-idle.ini</label><select id="X5"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>分别在世界侧收起和拔出状态开包，再切换剑、弓、弩。预期面板保持 MT_Idle 并刷新模型，不重播右手取弩。</p><input type="text" id="X5note" aria-label="X5 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<div class="task" data-key="X6" data-title="06-ied.ini">
+<div class="label"><label for="X6"><b>X6</b> 06-ied.ini</label><select id="X6"><option>未测</option><option>已采集待分析</option><option>正常</option><option>异常</option><option>证据不足</option><option>跳过</option></select></div>
+<p>仅装有 IED 时执行。与 02 的关闭状态对比。选择世界侧实际显示的收藏装备，在面板中收藏、取消收藏，再装备。观察重复、残留及挂点。</p><input type="text" id="X6note" aria-label="X6 观察记录" placeholder="时间点、现象、视频编号（选填）"></div>
+<p class="log">分别存 02-extra、05-mt-idle、06-ied。IED 只复制世界侧可见物，未安装时直接跳过。</p>
+<textarea id="note6" rows="2" aria-label="第 扩展 轮总记录" placeholder="本轮实际版本、日志目录、首次开包耗时、异常或备注"></textarea>
+</section>
+<details open><summary>出现异常时 · 如何分组</summary><ul><li>若 00 的双探针关闭组仍同签名崩溃，保留日志后再单独关闭 PanelClipProjection 做 E 组。若 E 仍复现，F 组可在不加载 CharacterPanel 的条件下做原生背包对照。F 组没有面板日志，请保留模组清单及崩溃日志。</li><li>若 00 未复现，只记 0/N。只有确实要继续追因时才考虑另做 B（仅 ClipActivateWatch）、C（仅 WorldEquipProbe）、D（两者开启）对照。D 已有历史事故记录。常规测试跳过这些高风险组，本包不提供开启它们的配置。</li><li>若 02 正常而 03 异常，优先保留开包初始化记录。若 03 正常而 04 异常，重点保留开始逐帧推进后的记录。一次差异只是排查线索。</li></ul></details>
+<p>回传导出的 TXT、每轮完整日志和实际 INI。弩的世界侧与面板侧视频很有帮助。崩溃时附 CrashLogger 日志和关包后经过的秒数。测试结束恢复原配置。</p>
+</main>
+<script>
+const key='PlayerPanel-234-20261214-steps';
+const el=id=>document.getElementById(id);
+const fields=Array.from(document.querySelectorAll('select,input,textarea'));
+const rows=Array.from(document.querySelectorAll('.task'));
+function render(){
+ let count=0, bad=0, skipped=0;
+ for(const row of rows){const index=el(row.dataset.key).selectedIndex;row.dataset.state=String(index);if(index>0) count++;if(index===3) bad++;if(index===5) skipped++}
+ el('status').textContent='已记录 '+count+'/'+rows.length+' · 异常 '+bad+' · 跳过 '+skipped;
+}
+function unavailable(){el('store').textContent='本窗口无法自动保存，关闭前请先导出结果。游戏日志需另外保存。'}
+try{
+ const saved=JSON.parse(localStorage.getItem(key)||'{}');
+ for(const f of fields)if(typeof saved[f.id]==='string')f.value=saved[f.id]
+}catch{unavailable()}
+function save(){
+ render();
+ try{localStorage.setItem(key,JSON.stringify(Object.fromEntries(fields.map(f=>[f.id,f.value]))))}catch{unavailable()}
+}
+for(const f of fields)f.addEventListener('input',save);
+render();
+function report(){
+ let a=['PlayerPanel 2026-12-14 · 测试记录',new Date().toLocaleString(),el('status').textContent];
+ for(const group of document.querySelectorAll('section')){
+  a.push('',group.dataset.group,group.querySelector('small').textContent);
+  for(const row of group.querySelectorAll('.task')){
+   const id=row.dataset.key;
+   a.push('['+el(id).value+'] '+id+' '+row.dataset.title+'  '+el(id+'note').value)
+  }
+  a.push('整轮备注  '+group.querySelector('textarea').value);
+ }
+ return a.join('\r\n');
+}
+el('export').addEventListener('click',()=>{
+ const uri=URL.createObjectURL(new Blob(['\uFEFF'+report()],{type:'text/plain;charset=utf-8'}));
+ const a=document.createElement('a');a.href=uri;a.download='PlayerPanel-results-'+new Date().toISOString().replace(/[:.]/g,'-')+'.txt';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(uri),5000);
+});
+</script></body></html>

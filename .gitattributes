@@ -74,6 +74,11 @@ docs/diagnostics/session-summary-20261114.md -text
 # keep the bytes the game wrote instead of being normalised on add/checkout.
 docs/diagnostics/world-staff-crossbow-20261213/** -text
 
+# Keep the archived test kit byte-identical to its SHA256 manifest on checkout.
+docs/diagnostics/game-tests-20261214/CHECKLIST.* text eol=lf
+docs/diagnostics/game-tests-20261214/**/*.ini -text whitespace=cr-at-eol
+docs/diagnostics/game-tests-20261214/SHA256.txt -text whitespace=cr-at-eol
+
 # Parent-chain run artifacts are hashed as written; keep their bytes verbatim.
 docs/diagnostics/g5-transition-probe-v6-20261120/run1-candidate/** -text
 docs/diagnostics/g5-transition-probe-v6-20261120/run1-candidate/*.bin -diff

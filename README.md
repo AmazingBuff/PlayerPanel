@@ -6,7 +6,9 @@ C++23 SKSE inventory preview using a copied [SceneGraph](docs/scene-graph.md), w
 
 The default product path uses the copied scene tree, OAR clip selection and native DAC preparation. See [Animation](docs/animation.md), [SceneGraph](docs/scene-graph.md) and the [test results overview](docs/diagnostics/test-results-20261118.md#product).
 
-**2026-11-25（当前）**。独立行为图 **G1–G6 全部有界签收**，验证线收官；下一步转向面板功能开发（PRD §9.5：单角色渲染 → 网格背包 → 环绕装备槽）。
+**2026-12-14（v234，待上机）**　[测试任务归档](docs/diagnostics/game-tests-20261214/README.md)包含 7 组 27 项检查、离线记录表及 6 份配置。重点验证弩的模型交接和卸装方向，并比较原生候选图与面板播放器。并行对照默认关闭。
+
+**2026-11-25（历史）**。独立行为图 **G1–G6 全部有界签收**，验证线收官；下一步转向面板功能开发（PRD §9.5：单角色渲染 → 网格背包 → 环绕装备槽）。
 
 - **G5**（11-22）：冻结容差机械 FAIL（精度记录）+ [C-G5-TOL v1 验收 PASS](docs/diagnostics/g5-tol-contract-20261122/README.md)——逐轨容差表，244/272 干净 + 28 笔预注册机制族超差由用户接受 → **有界签收**。
 - **G6**（11-23）：[C-G6 v1](docs/diagnostics/g6-contract-20261122/README.md) G6-A 生命周期 S1–S5 全 PASS（读档拒绝原因落定 `unbound-retained`）；[C-G6-CON v3](docs/diagnostics/g6-con-v3-contract-20261122/README.md) G6-B 收敛：`currentDefaultState` 四域对（0 收鞘 / 1 拔刀 / 2 魔法 / 11 过渡跳过）+ 四事件派发，拔刀/魔法/收鞘三域 clip 家族全归一化相等（v123–v126 六轮）。

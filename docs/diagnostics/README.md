@@ -1,5 +1,12 @@
 # 诊断证据保留与恢复
 
+## 上机测试条例与当前调查（2026-12-14）
+
+- [上机测试任务归档](game-tests-20261214/README.md)　[Markdown 清单](game-tests-20261214/CHECKLIST.md) · [离线交互清单](game-tests-20261214/CHECKLIST.html) · 6 份 INI 样例及测试包校验值。7 组 27 项，待上机。
+- [v234 原生行为图与面板并行对照](v234-native-shadow-20261214/README.md)　保留实际显示的 OAR 动画，另行比较常驻候选图的状态、时钟和局部姿态。默认关闭，待上机。
+- [新增探针与崩溃隔离](world-staff-crossbow-20261213/README.md#probe-isolation)　新增探针后发生崩溃时先做关闭记录、保留功能的对照。按组记录构建、实测开关、复现次数和故障签名，单次未复现不能排除关联。
+- [弩卸装重播装备动作](world-staff-crossbow-20261213/README.md#crossbow-playback)　撤回“同名即动作一致”的结论。已有离线时钟复现，待关闭两个全局记录器后用 F7 核实状态 12 的播放方向。
+
 ## 左手域投影结论（2026-12-11，取证完成、路由已按此修改）
 
 **[结论](left-hand-projection-20261211/README.md)**：左手段/盾/火把的世界侧事件已全部实测。v213 的完整读数：
@@ -26,7 +33,7 @@
 
 ## 法杖装备/卸下投影与 Scrap 崩溃诊断（2026-12-13 → 12-14，v230→v232）
 
-**[取证与结论](world-staff-crossbow-20261213/README.md)**：面板内单手法杖 Equip/Unequip 在 v232 通过（`phase=equip outcome=preferred-base` → `StaffRight_Equip.hkx`；`phase=unequip` → `MRh_and_MLh_Unequip.hkx`）。同一会话（2026-12-14 00:23）崩溃在 `RunOneActorAnimationUpdateJob → TESObjectREFR::sub_2F7730`，对象是 Remiel 的仆从 Scrap，栈上无面板帧；同签名在 2026-12-13 02:08（v216–v218 期）已出现过。§十一 给出反汇编、两次损坏形态对比与判定性测试；`ClipActivateWatch`/`WorldEquipProbe` 已关闭待复测。
+[v232 记录](world-staff-crossbow-20261213/README.md)中，右手法杖 3 次装备、2 次卸装均选中并接受对应片段。同一会话关面板约 2.5 秒后在 Scrap 的动画更新作业中崩溃。栈上没有面板帧，仍需隔离全局记录路径。两项探针已按部署记录关闭，待重启核对。
 
 ## 世界侧装备事件取证（2026-12-10 → 12-11，v206/v207）
 

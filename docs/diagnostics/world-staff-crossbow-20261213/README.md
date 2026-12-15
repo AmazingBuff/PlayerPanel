@@ -1,5 +1,7 @@
 # 世界侧取证：法杖与弩的 Unequip 资产（2026-12-13）
 
+> **2026-12-14 更新**　[探针崩溃隔离条例](#probe-isolation)与[弩卸装播放方向调查](#crossbow-playback)分开执行。下文第一至六节保留 v216 当时的计划和配置，当前复测请关闭两项全局记录。
+
 > 目的：确认 v216 对「法杖/弩的 Equip 与 Unequip 动作相同」的定性。当前证据只有
 > **离线 HKX 资产引用**，没有世界侧运行时观测，因此不构成「世界侧也是如此」的结论。
 > 本计划只做一件事：让世界图自己报出这两次卸装激活的片段名。
@@ -124,7 +126,7 @@ CLIP …/Default_State/Magic_Unequip_State/mg/MLh_UnequipRoot/…/MRh_and_MLh_Un
 
 **结论：这是面板缺陷，不是原版行为。** type 8 应归入魔法域。
 
-### 7.2 弩（用例 2）—— 之前的定性成立
+### 7.2 弩（用例 2）—— 确认复用片段名，播放方向待核
 
 窗口 2，右手 type 1→9，弩**装备**：
 
@@ -145,25 +147,21 @@ t=4352                                            weapon-state=0 (sheathed)
 t=4895   currentDefaultState=0
 ```
 
-**世界侧卸弩激活的确实是 `CrossBow_Equip.hkx`，与装备时同一资产。** 这与 HKX 一致：
+世界侧两个方向记录了相同的原始片段名。离线图中也有下列引用。
 
 ```
 STATE …/Default_State/Weap_Unequip_State/mg/Weap_UnequipRoot/b/WeapDefault_Unequip/CrossBow_Unequip id=12
 CLIP  …/CrossBow_Unequip anim=Animations\DLC01\CrossBow_Equip.hkx triggers=5
 ```
 
-注意节点名是 `CrossBow_Unequip`、`id=12`，且带 `ENTER id=170(BeginWeaponSheathe)`——它是
-一个**独立状态**，只是复用了 Equip 的资产。所以世界侧的「动作相同」是这个资产本身就
-没有反向片段（磁盘上没有 `CrossBow_Unequip.hkx`），属于原版事实。
-
-**结论：弩的动作相同是原版行为，面板表现一致，无需修改。**
+独立的 `CrossBow_Unequip` 状态可以给同一文件指定不同的播放参数和触发器。v217 没有测量该节点的速度和局部时间，也没有核对最终 OAR 绑定。撤回此前“面板一致、无需修改”的结论，见[第十二节](#crossbow-playback)。
 
 ### 7.3 鉴定结论
 
 | 问题 | 世界侧实测 | 定性 |
 | --- | --- | --- |
 | 单手法杖 Equip/Unequip 动作异常 | 装备 `StaffRight_Equip.hkx`（域 11），卸装 `MRh_and_MLh_Unequip.hkx`（域 13） | **面板缺陷**：type 8 被当成武器域 |
-| 弩 Equip/Unequip 动作相同 | 两个方向都是 `CrossBow_Equip.hkx` | **原版事实**，面板一致 |
+| 面板卸弩时重播装备动作 | 两个方向的原始片段名都是 `CrossBow_Equip.hkx` | **重开**。核对状态 12 的时间方向和收回事件 |
 
 ## 八、本轮探针缺陷（已修）
 
@@ -232,25 +230,21 @@ CLIP  …/CrossBow_Unequip anim=Animations\DLC01\CrossBow_Equip.hkx triggers=5
 1402f7827  call BSTArray::RemoveElements ; 结果 <=0 → 从数组移除
 ```
 
-即：**遍历一个引用挂载的倒计时小数组，逐项把 `[elem+8]` 的浮点值减一个固定量，减到 ≤0 就从数组里删掉**。崩溃时这个数组里存在空元素指针——这是一个已经被释放/从未填好的槽位，属于数据结构已经损坏（或使用方与写入方不同步），而不是本次调用传错了参数。
+现场可确认 `rbx=0`，故障指令读取了空地址。反汇编显示该路径遍历引用上的倒计时数组。没有转储可核实数组和槽位当时的内容，无法据此判断空地址来自释放、未初始化、并发修改或其他原因。
 
 调用者 `RunOneActorAnimationUpdateJob`（PDB 确认）是引擎为**每个 actor** 排的动画更新作业。它在 `GetGlobalTimeMultiplier` 之后依次调用同族的 `TESObjectREFR::sub_2F75F0`、`TESObjectREFR::sub_2F7730`（本节这个）和 `TESObjectREFR::sub_2F78B0`；`2F78B0` 里能看到 `TESObjectREFR::SetupAnimationUpdateDataForReference` 同区块的 `BSAnimationUpdateData` 构造。
 
-### 11.3 为什么可以排除 v232 与面板代码
+### 11.3 优先检验新增探针是否引入崩溃
 
-1. **没有面板帧**：崩溃在引擎作业线程的原版函数里，面板的任何钩子（`hkbClipGenerator::Activate`、`hkbBehaviorGraph` slot 6）都不在该线程的调用路径上。
-2. **对象不是面板对象**："Scrap" 是 Remiel 的自定义随从（`HLIORemi.esp`，FormID `FF00715A`），跑在 `Folgunthur` 地牢里；面板操作的是玩家（`actor=00000014`）。v232 会话日志 2776 行里 `actor=00000014` 出现 1935 次，**没有任何 Scrap/`5308E598`/`FF00715A` 的行**。
-3. **同签名早于 v232**：2026-12-13 02:08:18 的崩溃（`crash-2026-12-13-02-08-18.log`）故障点是同一函数 `+02F77A9`（`movss xmm0,[rbp+8]`，`rbp=0x42234783` 垃圾值），调用者同为 `RunOneActorAnimationUpdateJob`，对象同为 Scrap、同为 `Folgunthur`、同为作业线程；栈帧布局也同形（`RSP+8` 都是 `+2F7630` 的返回地址、`RSP+0` 与 `RSP+10` 都是同一个 float 的副本），只是数值不同。
-    两次的损坏形态不同：12-13 是 `rbp` 为垃圾值（元素指针指向已释放内存），12-14 是 `rbx=0`（元素指针为空），说明这不是一条稳定的坏指针，而是**同一个数组被并发或悬空访问**的两种表现。
-   **时间线上更关键的一点**：12-13 02:08 那次跑的是 v217——当晚 01:04 的世界侧取证就用的是 `…-v217-clipwatch-lock-20261213-…`（§七），而 00:47 的堆损坏（`c0000374`）已由 v217 的互斥锁修掉。
-   也就是说，这次同签名崩溃发生在**加锁修复之后**：既不是 00:47 那个双释放，也不是 v232。
-   版本号无法用作时间证据：`CMakeLists.txt` 的 `VERSION 1.2.1` 从 2026-10 起未变，两次崩溃日志都只写 `CharacterPanel.dll v1.2.1`；但 12-13 那次会话跑的是 v216–v218 期的构建（同一目录的 §七 世界侧取证就在那时），v232 的过渡边/深度规则当时还不存在。
-4. **两次共同点不是面板改动，而是两个常开实验钩子**：两次崩溃的 INI 都是 `ClipActivateWatch=true` + `WorldEquipProbe=true`（2026-12-13 01:00 为世界侧取证打开后一直没关）。`clip_activate::record()` 在跨线程调用（主线程/作业线程/渲染线程）下曾被 `2026-12-13 00:47` 的 `STATUS_HEAP_CORRUPTION` 证明不安全，随后加了 `s_ring_mutex`（v217 修复，见 CHANGELOG）。修复后仍不能排除**另一个**跨线程隐患：`Activation` 里保存裸 `clip`/`graph` 指针，读者（渲染线程 `sample_world_equip`）可能读到已被作业线程回收的对象；不过这只影响日志字段，不写引擎状态。两个钩子本身都是只读的（detour 先调原始函数，record 只读 clip 名、graph 指针），没有任何代码写 `TESObjectREFR` 的 `loadedData` 数组。
+**待验证假设 H1**　启用 `ClipActivateWatch`、`WorldEquipProbe` 中的一项或两项，会使关面板后同签名崩溃更易发生。两者都能观察玩家以外的行为图。记录器只做观察也可能改变线程时序或竞争共享内存。先隔离探针，再判断投影和第三方插件的影响。
 
-### 11.4 结论与判定性测试
+- [v232 启动日志](CharacterPanel-v232-transition-edge-20261214-0023.log#L40)确认两项均开启。00:23:26.697 关面板触发 6000 ms 窗口，最后一条采样在 2519 ms，未见该窗口的关闭摘要。[崩溃日志](crash-2026-12-14-00-23-29-v232.log#L52)显示引擎作业线程在更新角色动画。栈上没有面板帧、对象为 Scrap，只限制当时的直接调用链，无法排除之前或其他线程上的影响。
+- 此前记录的 12-13 02:08:18 事故同为 Scrap、Folgunthur、`RunOneActorAnimationUpdateJob`、同一函数内的 `+02F77A9`，早于 v232 选片改动。该次原始日志及同进程构建身份未随本目录归档，不能仅由 DLL 版本号或相邻会话确定其精确构建和开关。12-13 00:47 在片段记录器内的 `c0000374` 堆损坏另计，v217 为片段容器加了锁。
+- [事件记录器](../../../src/animation/behavior_graph/world_equip_probe.cpp#L438)的 `armed/count/rows` 由全局派发回调及开窗、关窗代码共享，未见同步保护。若调用重叠，存在竞争风险。尚未证明这次事故发生过并发写入或越界。
+- [片段采样](../../../src/animation/behavior_graph/world_equip_probe.cpp#L593)每帧读取[整份快照](../../../src/animation/oar/clip_activate.cpp#L470)，只跳过开窗前的序号。关面板后的 828 条 `channel=clips t=` 记录仅有 8 种 `(ring-index, graph, name, clip)` 组合，另有 95 条 `status=truncated`。重复打印会增加负载、遮住后续事件。行数不能当作激活次数，截断也不能证明内存损坏。
 
-- **结论：目前没有任何证据表明 v232 的改动导致这次崩溃。** 崩溃发生在原版角色的动画更新作业里，对象是第三方随从的仆从，同签名在 v232 之前（且已在 v217 加锁之后）就出现过；v232 的代码路径（面板私有图的选择/投影）根本没参与。
-- **面板侧已排除的东西**：本仓库没有任何 `Character`/`PlayerCharacter` 的 vtable 写入，也没有任何代码读或写 `TESObjectREFR::loadedData`（`grep -rn "write_vfunc|loadedData" src` 为空）；两个实验钩子只读片段名/事件 id，不改引擎状态。
+### 11.4 其他待排查因素
+
 - **最具体的第三方候选是 Precision 2.0.4**，理由不是"也在动画路径上"这么泛：
   - 它在 `Character`/`PlayerCharacter` 的 vftable `0x79` 装钩子（`Precision/src/Hooks.h:18-24`），钩子里按 hitstop 缩放 `a_data.deltaTime`（`Precision/src/Hooks.cpp:146-154`）；
   - 崩溃作业在调用崩溃函数**之后**紧接着调用的 `TESObjectREFR::sub_2F78B0`，其反汇编里正是 `call *0x3c8(%rax)` 与 `call *0x3f8(%rax)`——`0x3c8/8 = 0x79`，即这个被 Precision 接管的虚槽；
@@ -258,14 +252,151 @@ CLIP  …/CrossBow_Unequip anim=Animations\DLC01\CrossBow_Equip.hkx triggers=5
   - 它源码里的 `RELOCATION_ID(40436, 41453)` 只是**未被使用的地址声明**（AE 41453 正是崩溃栈上 `RunOneActorAnimationUpdateJob` 的 ID），没有装钩子；本机加载的是 `mods/Precision/SKSE/Plugins/Precision.dll`（sha256 `b4ab4a5a…`），仓库内无本地 fork 产物。
   - 这仍不等于因果：Precision 的钩子只在 `bEnableHitstop` 且该 actor 有 hitstop 记录时缩放 `deltaTime`，不会写 `loadedData` 数组。它更像"在同一个作业里改共享输入"，而数组损坏来自别处。
 - **其余候选（同会话加载列表）**：`FollowerParkour`（随从专用动画）、`BehaviorDataInjector`（向行为图注入数据）、`AnimationMotionFix`、`AnimationQueueFix`、`loki_DynamicAnimationCasting` 3.2.3、`po3_AnimObjectSwapper`，以及 Remiel 本体/ESO Scrap replacer 的骨架与生物动画替换。
-- **判定性测试（需用户下一次开游戏）**：`[Experiment] ClipActivateWatch` 与 `WorldEquipProbe` 已改为 `false`（2026-12-14 部署；设置只在 `DataLoaded` 读取一次，**必须重启游戏**）。重启用同样的流程在 Folgunthur 附近做法杖装备/卸下 + 走动，并把 Scrap 带在身边：
-  - 若不再崩溃 → 与这两个实验钩子相关（或与它们的时序有关），面板日常路径（投影钩子）可继续保留；
-  - 若仍然崩溃 → 与面板无关。下一步按上面的候选**一次只关一个**：先关 Precision（或把 `bEnableHitstop` 设为 false，若其 INI 提供该开关），再复测同一场景。
 
-> 注意关掉的是什么：`ClipActivateWatch=false` 只停掉 `record()`（跨线程环形缓冲写入，v217 才加锁的那段），
-> **`hkbClipGenerator::Activate` 的 detour 本身仍在**——面板的 `PanelClipProjection=true` 通过
-> `panel_clip_projection::install()` 以投影模式安装同一个钩子，这是 v232 修好的日常路径；它只调用原始函数并
-> 在面板私有图的采集作用域内读片段，不写引擎状态。`WorldEquipProbe=false` 则整个不装 slot-6 事件派发钩子、
-> 不开窗口。所以这次测试隔离的正是「跨线程记录 + 全局事件派发钩子」这两块，而保留了投影路径。
+<a id="probe-isolation"></a>
+
+### 11.5 上机测试条例（新增探针与崩溃隔离）
+
+每次加入或扩大探针后，若出现新的崩溃，先保留故障进程的日志、INI 和构建身份。把新增记录路径列为待检验因素。功能验收与稳定性分开记账，探针开启时的功能通过不能替代关闭探针的稳定性回归。
+
+**固定条件**　沿用同一份 v232 DLL、同一存档、模组顺序、Scrap 在场的 Folgunthur 场景，保持 `PanelAnimationMode=equipment`、`PanelClipProjectionShell=separate`、`PanelClipProjectionModeGate=looping` 和 `DetailedAnimationTrace=true`。每次完全退出并重启游戏，按启动日志核对 `SCENEGRAPH BUILD`、三个开关和安装结果。仓库默认 INI 关闭投影，不可直接代替本次配置。
+
+**复现步骤**　左手保留法术，右手从剑换至法杖，卸下、装回、再卸下、再装回。每步等面板回到待机。最后持杖关面板，立即转身、后退并走动至少 10 秒，覆盖原 6 秒窗口。每轮重新从相同存档起步，不覆盖原档。不要把弩用例混入本轮。
+
+| 组别 | PanelClipProjection | ClipActivateWatch | WorldEquipProbe | 目的 |
+| --- | --- | --- | --- | --- |
+| A 首测 | true | false | false | 保留投影，关闭两项记录。12-14 部署记录为此配置，待启动日志确认 |
+| B | true | true | false | 对比 A，单独观察全局片段记录 |
+| C | true | false | true | 对比 A，观察世界采样和派发事件记录，片段记录关闭 |
+| D | true | true | true | 原事故配置，检查两项同时运行时的影响 |
+| E | false | false | false | 若 A 复现，对比 A 隔离投影及其钩子 |
+| F | 插件禁用 | — | — | 若 E 仍复现，用原生背包完成相同换装，记录没有面板预览这一差异 |
+
+[安装顺序](../../../src/main.cpp#L52)决定 A 和 C 仍有投影用的 Activate 钩子。`ClipActivateWatch=false` 只停止常规激活后的 [record](../../../src/animation/oar/clip_activate.cpp#L306)。C 可能报告钩子已安装，不能据此认为有片段记录。A 和 B 应有 `WORLD EQUIP probe=off`，C 和 D 需确认 `event-channel=dispatch-58377`。F 通过模块清单确认 DLL 未加载。
+
+**执行与判读**
+
+1. 先跑 A。计划每个启用的组做 3 次独立冷启动，记实测分母。若某组崩溃，立即保存该轮日志并暂停该组，避免启动覆盖现场。原 D 会话单列为历史样本。配置不符、场景缺失或观察未完成且无崩溃的轮次标为无效。
+2. 若 A 未复现，只报“本组 0/N”。有必要且能安全复测时，再做 B、C，最后视需要做 D，每次与 A 比较。只在 B 或 C 复现时优先审查对应路径，仅 D 复现时检查组合时序。修复或更换 DLL 后另建批次，重新跑 A。日常回归结束恢复 A，勿常开全局探针。
+3. 若 A 同签名复现，说明关闭两项记录仍可触发，按 E、F 继续隔离。若 F 仍复现，再逐个隔离第三方因素。任一组单次成败都不能独立归因或排除整个插件。
+4. 同签名要求同一运行时、同一动画作业调用链、同一函数内 `+02F77A6` 或 `+02F77A9`，并核对 Scrap 身份和场景。其他崩溃单独记录。保留每轮构建标识、开关实值、组号、关面板与故障时间、窗口状态、观察秒数、结果及对应 CharacterPanel 和 CrashLogger 日志。无转储时将内存损坏来源保留为未知。
 
 - **崩溃现场约束**：`CrashLogger.ini` 里 `Crash Log Write Minidump = false`，本次事故无转储可做对象级取证；若下一步仍需内存证据，开启该项后复现一次（转储 500 MB–2 GB，需用户同意）。
+
+<a id="crossbow-playback"></a>
+
+## 十二、弩卸装时重播装备动作（2026-12-14，调查中）
+
+用户确认卸下弩时人物又做了一遍装备动作。本节限定为站立、面板 `equipment` 模式、投影开启、从弩直接变为空手。替换成另一件装备会走另一条分支。v232 归档的五个投影请求都是法杖，不能用来签收弩。
+
+### 12.1 播放方向在哪一步丢失
+
+1. [双手归一化与卸装路由](../../../src/animation/behavior_graph/panel_clip_projection_policy.h#L72)把两槽同一把弩转成右手图类型 12、左手空。纯移除先以 `WeapEquip` / `WeapEquip_Out` 预置就绪态 1，再派发 `Unequip` 进入外层状态 12。预置期间采集未开启，单看预置事件不能判为又请求了一次装备。
+2. [站立装备节点](../g5-transition-probe-v5-20261119/hkx/weapequip_weap_equip_subtree.txt#L153)与[卸装节点](../g5-transition-probe-v5-20261119/hkx/0_master_default_state_subtree.txt#L304)都引用 `Animations\DLC01\CrossBow_Equip.hkx`。卸装节点进入时发出 `BeginWeaponSheathe` 和 `bowReset`，片段内的 `weaponSheathe` 在 0.533 秒，`Unequip_Out` 在 0 秒，均为绝对片段时间。若时间从末端递减，顺序正好是先收回、后退出。转储没有给出该节点的 `playbackSpeed`。
+3. [投影返回值](../../../src/animation/behavior_graph/panel_clip_projection.cpp#L2154)只保留片段名，生成器的播放速度、起点、裁剪及触发器都没有交给控制器。[投影打开时](../../../src/animation/controller.cpp#L1115)只查询该 base，修改 [legacy 候选名](../../../src/animation/action.h#L154)不会改变这条路径。
+4. [控制器接收片段](../../../src/animation/controller.cpp#L1400)后读取最终绑定动画的 [annotationTracks](../../../src/animation/event_clock.cpp#L10)，从 0 启动时钟。[当前片段](../../../src/animation/controller.cpp#L1562)与[混出片段](../../../src/animation/controller.cpp#L1578)都把递增经过时间传入[姿态采样](../../../src/animation/clip.cpp#L121)。非循环采样到末帧就停。同一绑定会沿同一方向播放，动作标签 `e_unequip` 不会改变采样方向。
+5. [挂点切换](../../../src/animation/idle_policy.h#L131)在卸装时寻找动画注释 `weaponSheathe`，找不到便取片尾。图节点触发器与 HKX 动画注释是两份数据。若只反转姿态，仍可能延迟切换，并通过[事件时钟](../../../src/animation/controller.cpp#L1515)把装备注释交给 DAC。
+
+### 12.2 离线复现与时间交叉检查
+
+在 `7f78c98` 上用 MSVC `/std:c++latest /W4 /WX` 编译临时离线程序。输入取自 [10-23 的 request 14](../CharacterPanel-animation-repair-20261023-2253.log#L16355)，Gunslicer 站立替换长 1.4667 秒，记录到 `BeginWeaponDraw`、`weaponDraw`、`FootScuffLeft`、`FootScuffRight` 四条注释，时间分别为 0、0.5333、1、1.167 秒。把同一组数据分别交给仓库的 `equipment_route`、`transition_base_candidates`、`weapon_handoff` 和 `EventClock`。从 0 开始，每次推进 0.25 秒，最后一步截到片尾。
+
+| 输入 | 路由 / 外层状态 | 传给采样器的时钟读数（秒） | 切换依据 |
+| --- | --- | --- | --- |
+| 空手 → 弩 | WeapEquip / 10 | 0 → 0.25 → 0.50 → 0.75 → 1 → 1.25 → 1.4667 | weaponDraw，0.5333 |
+| 弩 → 空手 | Unequip / 12 | 0 → 0.25 → 0.50 → 0.75 → 1 → 1.25 → 1.4667 | duration-end，1.4667 |
+
+两次回调都按上面的顺序交出四条装备注释。此试验复现了**相同绑定下时钟方向相同、卸装切换落到片尾**，未运行游戏、OAR、DAC 或骨骼采样。
+
+第 7.2 节的 v217 读数还提供了一个独立检查。按进入状态至 `weapon-state` 改变计算，装备为 1027 − 505 = **522 ms**，卸装为 4352 − 3433 = **919 ms**。卸装状态共 4895 − 3433 = **1462 ms**。若以这段时长近似片长，按单位速度反放，则到达 0.533 秒触发点约需 1462 − 533 = **929 ms**，与观测差 10 ms。正放到同一触发点只需 533 ms。用历史替换片长计算则为 933.4 ms。不同会话的绑定与计时起点没有逐帧配对，故反放是优先验证的假设，不能写死速度或毫秒数。
+
+### 12.3 最小上机验证（复用已有记录，不安装新钩子）
+
+与第 11.5 节稳定性测试分进程。两次都保持 `ClipActivateWatch=false`、`WorldEquipProbe=false`，使用相同角色、同一把弩和同一套 OAR 配置。
+
+**世界侧**　使用已有的 [F7 时间线](../../../src/animation/behavior_graph/source_timeline.cpp#L361)。单独启动一次，以下为此前该角色使用的配置。
+
+```ini
+[Experiment]
+IndependentGraph=off
+PanelClipProjection=false
+ClipActivateWatch=false
+WorldEquipProbe=false
+SamplingLiveness=off
+SourceTimeline=on
+SourceTimelineGraph=DefaultFemale
+SourceTransientWatch=false
+SourcePoseCapture=true
+```
+
+第三人称站立，弩已装备且处于收起状态。面板外按一次 F7，等基线建立，做一次游戏内拔出、收回，各等回到稳定状态，20 秒窗口内不开面板。保留 `graph-census` 选中的第三人称项目名，`DefaultFemale` 只适用于该项目。若出现 `selector-miss-fallback`，先更正选择再测。
+
+- 用本轮首条 `name='currentDefaultState'` 的索引追踪后续无名称行，分别定位 `0→10→1` 与 `1→12→0`。[两次进入状态的快照](../../../src/animation/behavior_graph/source_timeline_policy.h#L257)可读 `pose-snapshot clip name='CrossBow_Equip.hkx' time=... speed=... enforced=...`。以 `clock-sample` 中同一片段至少两个不同时间点复核方向。[已有其他装备的样本](../CharacterPanel-v135-f7-world-pose-20261128.log#L1501)展示了字段格式。
+- 若 10 的速度为正且时间递增，12 的速度为负且时间递减，支持反放。若 12 同样正向，回查实际绑定、裁剪、状态混合及事件来源，暂缓反转。快照缺失、同名片段无法区分、速度与时钟矛盾、窗口被取消或丢样，均记为证据不足。
+
+**面板侧**　重启恢复第 11.5 节 A 组，`SourceTimeline=off`、`SourcePoseCapture=false`。从空手装备弩，等进入待机后卸到空手。按 request 对照 `phase=dispatch`、`phase=unequip outcome=preferred-base`、`query-hands=previous`、`ANIMATION PANEL … accepted action=3` 的 original / bound、`ANIMATION HANDOFF`、`ANIMATION ANNOTATION`、`POSE SAMPLE profile=crossbow` 和清理后的 `source-control`。同名 base 仍需核对两个方向最终绑定。若实际请求为 action=2 或回退 idle，先调查路由与选片。
+
+**修复验收**　确认反放后按实际选中节点携带播放参数，保持事件经过时间单调，分别核对当前和混出姿态的采样方向、收回时机及 DAC 事件。卸装不能再次派发 `BeginWeaponDraw` / `weaponDraw`，模型切换一次并平滑回到空手待机。对照弓、单手武器和法杖的独立卸装片段，禁止将所有卸装统一反转。
+
+<a id="private-clip-clock"></a>
+
+### 12.4 v233 私有图播放时间取证（待上机）
+
+本轮仅记录私有图实际选到的节点，沿用 v232 的选片、三次更新和清理流程。投影仍返回文件名，面板实际显示仍使用控制器时钟。v233 的测试结果不能代替 v232 的崩溃隔离对照。
+
+**运行**　先按 §12.3 留下世界侧时间线并另存日志。退出游戏，换成面板配置，确认启动标识含 `v233-private-clip-clock-20261214`，`PANEL CLIP PROJECTION hooks=installed` 和 `WORLD EQUIP probe=off`。仅改已有 INI 的对应键，保留其余设置。
+
+```ini
+[Animation]
+PanelAnimationMode=equipment
+
+[Diagnostics]
+DetailedAnimationTrace=true
+
+[Experiment]
+PanelClipProjection=true
+PanelClipProjectionShell=separate
+PanelClipProjectionModeGate=looping
+IndependentGraph=off
+DisplayPose=false
+SourceTimeline=off
+SourcePoseCapture=false
+ClipActivateWatch=false
+WorldEquipProbe=false
+```
+
+面板内从空手装备弩，等进入待机，卸至空手，等回到待机。再用弓做一组独立卸装片段的对照。保留完整日志。按 `actor + request + slot` 分组，核对 `action`、`node-id`、`base`、原有 `phase=depth` 和最终 `ANIMATION PANEL` 的绑定。相同名称的多个 slot 需分别检查。仅在 `kept=true ambiguous=false` 且源图清理后为 `stable` 时分析选中的片段。
+
+| `phase=playback` 的 `when` | 采样范围 | 判读 |
+| --- | --- | --- |
+| `before-activate` | 事件派发时，原生 Activate 之前 | 检查 speed、start、mode、裁剪量和触发器。此时已可能同步过变量绑定，不能单凭该行认定 HKX 文件里的初值 |
+| `after-activate` | 同一次原生 Activate 返回后 | 检查速度、初始 local、control 和触发器变化 |
+| `after-update-1` / `after-update-3` | 第 1 / 3 次显式更新返回后、采样生成前 | 对比同一活跃克隆的 local 与 control-local。第 2 步也检查节点连续性 |
+
+**有效性**　每次请求仅跟踪派发当轮通过模式筛选的片段，最多 24 个。预置就绪态和后续新激活的片段不产生新追踪。每个时间点最多复制 8 个触发器。`triggers=已复制/总数`，总数为 -1 表示无法验证数组，数量不齐时不可推断缺少事件。`events` 按 `事件ID@片段秒数/相对片尾/非循环/来自注释` 排列，事件 ID 需结合所属图的事件表解释。
+
+- `control=bound` 表示看到了默认控制器、绑定和可读的动画头，仍需检查时长和时钟。它不能证明该资源等于面板最终的 OAR 替换。`absent`、`unverified`、`unbound`、`binding-unavailable` 分别表示无控制器、类型或内存未验证、无绑定、无法读取绑定或动画。此时不能用默认的 0 推断片长。
+- `phase=playback-summary` 的 `trend` 只比较激活后、第 1 步、第 3 步的 local。节点离开活跃集或再次激活后停止追踪，缺样为 `incomplete`。非有限值为 `invalid`，持平为 `held`，先升后降或先降后升为 `nonmonotonic`。缺样、持平和循环回绕均不能证明播放方向。
+- 若世界和私有图都显示装备为正速递增、卸装为负速递减，且控制器时钟同步，优先验证如何把原生时钟用于最终绑定。若仅世界侧反放，先核对私有图的模式、激活前后速度、初始时间和绑定。若私有图没有有效控制器或节点提前退出，先查激活隔离与资源生命周期，暂停延长私有图寿命。
+
+在日志目录可用以下 PowerShell 命令提取本轮关键行。
+
+```powershell
+Select-String -LiteralPath .\CharacterPanel.log -Pattern 'SCENEGRAPH BUILD|EXPERIMENT setting (PanelClipProjection|ClipActivateWatch|WorldEquipProbe)|WORLD EQUIP probe=|PANEL CLIP PROJECTION .*phase=(playback|depth|source-control|equip |unequip )|ANIMATION (PANEL|HANDOFF|ANNOTATION)'
+```
+
+<a id="crossbow-draw"></a>
+
+## 十三、弩 Equip 跳过右手（v233b，待上机）
+
+**现象与证据**　用户观察到弩从背部直接跳到左手。[历史日志 request 14](../CharacterPanel-animation-repair-20261023-2253.log#L17079)中 `weaponDraw` 后模型直接从 `WeaponBow` 切到了 `SHIELD`。同次装备的 [WEAPON 轨道](../CharacterPanel-animation-repair-20261023-2253.log#L17115)在运动。旧挂点选择只区分背部和最终持握节点，弩被归入了普通弓的路径。v216 改过背部挂点优先级，未改变取出后的目标。
+
+**改动**　[挂点策略](../../../src/animation/idle_policy.h#L101)在 `weaponDraw` 后使用副本中的 `WEAPON`。若缺少注释，沿用既有片长中点回退。进入同一请求的弩待机时，[挂点交接](../../../src/character/scene_graph.cpp#L540)使用当帧两个节点的变换，随动作一起混合到 `SHIELD`，保留原模型偏移。优先使用已有混合时长，零时长时沿用面板的 0.3 秒回退。此交接时机是本次实现选择，尚未测得独立的原生换手事件。若副本缺少右手挂点或绑定未映射该节点，则保留旧的左手路径。
+
+**复测**　沿用 §12.4 的面板 INI，确认启动标识含 `v233b-crossbow-draw-20261214`。本项只需面板侧，保留两个全局记录器关闭。
+
+1. 空手进入面板，装备弩，等动作与待机混合结束。检查背部取出、随右手移动、架到左手三段是否连续。不得闪回背部或在换手帧突跳。
+2. 对照同一模型的 `SCOPY MOUNT-SWITCH`。在 `weaponDraw` 附近从背部切到 `WEAPON`（`draw-weight=1`），在进入待机的混合结束时切到 `SHIELD`（`draw-weight=0`）。`SCOPY MOUNT-MAP` 仅记录复制时的最终挂点。若换装中重捕获，按 `capture` 分开检查。
+3. 对照普通弓仍直接进 `SHIELD`。弩取出中换成另一件装备，不得让旧模型随新动作继续交接。已持弩重开和 `mt_idle` 模式不应触发右手取出。卸装反放另按 §12 验证。
+
+[策略用例](../../../tests/animation_controller_test.cpp#L190)覆盖了事件边界、双槽、待机混合与中断。[变换用例](../../../tests/crossbow_draw_mount_test.cpp)在移动的双手上核对交接端点、模型偏移和退化缩放。
