@@ -5,9 +5,12 @@
 #include "animation/action.h"
 #include "animation/dac/event_match.h"
 #include "animation/event_clock.h"
+#include <algorithm>
 #include <array>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 PLUGIN_NAMESPACE_BEGIN
 namespace animation
 {
@@ -98,25 +101,19 @@ namespace animation
         std::string_view source;
     };
 
-    [[nodiscard]] constexpr bool crossbow_to_idle(ActionPrototype const& previous, ActionPrototype const& current)
-    {
-        return previous.kind == ActionKind::e_equip && previous.form == WeaponForm::kCrossbow &&
-            current.kind == ActionKind::e_weapon_idle && current.form == WeaponForm::kCrossbow;
-    }
-
-    // weaponDraw releases the back mount. The animated Weapon track still
-    // carries the crossbow until the held idle takes over.
+    // weaponDraw releases the back mount. The animated Weapon track then carries the weapon
+    // to the hand and its held idle keeps animating that same socket (the crossbow idleheld
+    // clip's Weapon track is the right-hand WEAPON node; 2026-12-16 run), so no intermediate
+    // hand swap is involved: the model follows `hand` at all times once the draw releases it.
     [[nodiscard]] constexpr WeaponPlacement weapon_placement_at(ActionPrototype const& current,
-        std::size_t hand, double seconds, double handoff, ActionPrototype const* outgoing, float idle_weight)
+        std::size_t hand, double seconds, double handoff, ActionPrototype const* /*outgoing*/, float /*idle_weight*/)
     {
         if (hand >= current.handoff_hands.size()) return {};
-        if (outgoing && crossbow_to_idle(*outgoing, current) && outgoing->handoff_hands[hand])
-            return { false, 1.0f - std::clamp(idle_weight, 0.0f, 1.0f) };
         if (!current.handoff_hands[hand]) return {};
         if (current.kind == ActionKind::e_unequip) return { seconds >= handoff };
         if (current.kind != ActionKind::e_equip) return {};
         if (seconds < handoff) return { true };
-        return { false, current.form == WeaponForm::kCrossbow ? 1.0f : 0.0f };
+        return { false, 0.0f };
     }
 
     [[nodiscard]] inline bool weapon_to_unarmed_handover(
@@ -162,6 +159,42 @@ namespace animation
             if (unequip) return { duration, "duration-end" };
         }
         return { duration * 0.5, "duration-midpoint" };
+    }
+
+    // A clip replayed backwards (private graph native speed < 0) fires its annotations in
+    // reverse order. Draw/sheathe annotations are named for the direction they were authored
+    // in; mirror them so an equip clip replayed as an unequip reports sheathe events.
+    [[nodiscard]] inline std::string_view reverse_annotation_event(std::string_view event)
+    {
+        if (dac::event_matches("BeginWeaponDraw", event)) return "BeginWeaponSheathe";
+        if (dac::event_matches("weaponDraw", event)) return "weaponSheathe";
+        if (dac::event_matches("BeginWeaponSheathe", event)) return "BeginWeaponDraw";
+        if (dac::event_matches("weaponSheathe", event)) return "weaponDraw";
+        return event;
+    }
+
+    // Mirror an annotation list across the clip for reverse playback: the time becomes
+    // duration - time and the event name follows reverse_annotation_event. The input is
+    // stable-sorted; the result is stable-sorted again after the mirror (equal times keep
+    // their relative order, so two events at one instant stay paired).
+    [[nodiscard]] inline std::vector<Annotation> mirror_annotations(std::vector<Annotation> annotations, double duration)
+    {
+        for (Annotation& annotation : annotations)
+        {
+            annotation.time = std::max(0.0, duration - annotation.time);
+            annotation.event = std::string(reverse_annotation_event(annotation.event));
+        }
+        std::stable_sort(annotations.begin(), annotations.end(),
+            [](Annotation const& left, Annotation const& right) { return left.time < right.time; });
+        return annotations;
+    }
+
+    // Sample time for a clip whose logical clock runs 0..duration. A reversed clip is
+    // sampled at duration - t, so the authored first frame plays last.
+    [[nodiscard]] inline double clip_sample_seconds(bool reversed, double seconds, double duration) noexcept
+    {
+        if (!reversed) return seconds;
+        return std::clamp(duration - seconds, 0.0, duration);
     }
 
     struct ShieldTransition

@@ -197,9 +197,12 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
         if (!weapon && !form->IsArmor() && !form->As<RE::TESObjectLIGH>()) continue;
         const bool two_handed = weapon && both_hands(*weapon);
         const bool same_form_dual = weapon && !two_handed && hands[1 - hand] == form;
-        const bool crossbow = weapon && weapon->GetWeaponType() == RE::WEAPON_TYPE::kCrossbow;
+        // v235: the crossbow equip and held-idle clips animate the copy's WEAPON socket
+        // (the right-hand `Weapon` track), so the held model follows that node directly.
+        // The 2026-12-16 run showed the v233b WEAPON->SHIELD blend flipping the model at
+        // the end of the equip; removing the handoff keeps one socket for both clips.
         const bool bow = weapon && weapon->GetWeaponType() == RE::WEAPON_TYPE::kBow;
-        const std::string_view target_name = bow || crossbow || hand == 1 || form->IsArmor() ? "SHIELD" : "WEAPON";
+        const std::string_view target_name = bow || hand == 1 || form->IsArmor() ? "SHIELD" : "WEAPON";
         RE::NiNode* target = mount(target_name);
         RE::NiAVObject* model = nullptr;
         RE::NiAVObject* source_model = nullptr;
@@ -303,17 +306,8 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
             }
             mount_model(*model, *target, local);
             if (mounts && (weapon || (sheath_parent && sheath_parent != target)))
-            {
-                RE::NiNode* draw_hand = crossbow ? mount("WEAPON") : nullptr;
-                for (RE::NiAVObject const* parent = draw_hand; parent; parent = parent->parent)
-                {
-                    if (parent != model) continue;
-                    draw_hand = nullptr;
-                    break;
-                }
                 mounts->push_back({ model, target, sheath_parent, local, weapon ? form->GetFormID() : 0, hand,
-                    HeldWeaponState::e_equipped, std::move(scabbard), draw_hand });
-            }
+                    HeldWeaponState::e_equipped, std::move(scabbard) });
             held.insert(model);
             ++attached;
         }

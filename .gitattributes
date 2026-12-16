@@ -93,3 +93,6 @@ docs/diagnostics/g5-clip-sweep-probe-20261120/run1-candidate/*.bin -diff
 docs/diagnostics/g5-clip-sweep-wide-20261120/run1-candidate/** -text
 docs/diagnostics/g5-clip-sweep-wide-20261120/run1-candidate/*.bin -diff
 docs/g5-transition-window.md text eol=lf
+
+# v235 in-game log: keep the archived session bytes verbatim.
+docs/diagnostics/world-crossbow-v235-20261217/** -text

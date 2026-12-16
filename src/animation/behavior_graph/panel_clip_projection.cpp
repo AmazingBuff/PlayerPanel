@@ -1025,6 +1025,9 @@ namespace animation::behavior_graph::panel_clip_projection
         void log_playback(Window const& window, std::uint32_t actor, std::uint64_t request,
             std::string_view action, bool ambiguous)
         {
+            // The trace itself is always captured now (reverse playback needs it); its
+            // diagnostic rows stay behind the detailed-trace / shadow gate.
+            if (!animation::detailed_animation_trace() && !animation::display_shadow()) return;
             for (std::size_t i = 0; i < window.dispatch_count; ++i)
             {
                 CapturedClip const& item = window.clips[i];
@@ -2118,8 +2121,11 @@ namespace animation::behavior_graph::panel_clip_projection
         // depending on when the reference target gets activated. The inputs were already written
         // just above for the dispatch log, so this only reads.
         sample_input_tables(*graph, *source_graph, "before-dispatch");
-        if (animation::detailed_animation_trace() || animation::display_shadow())
-            window.playback = std::make_unique<std::array<PlaybackTrace, Capture_Limit>>();
+        // v235: the playback trace is no longer diagnostic-only: a projected transition can
+        // carry the private graph's native playback direction (the crossbow unequip state
+        // activates the equip asset with speed -1), so the controller needs it to replay the
+        // authored move backwards. It stays request-local and bounded to Capture_Limit.
+        window.playback = std::make_unique<std::array<PlaybackTrace, Capture_Limit>>();
         window.dispatching = true;
         window.armed = true;
         dispatch_event(event_id);

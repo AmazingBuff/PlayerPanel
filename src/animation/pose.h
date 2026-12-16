@@ -43,16 +43,6 @@ PLUGIN_NAMESPACE_BEGIN
     return result;
 }
 
-// Express both animated sockets in the draw parent's space. Keep the model's
-// original offset intact so changing to the held parent at weight zero is continuous.
-[[nodiscard]] inline RE::NiTransform blend_draw_mount(RE::NiTransform const& draw,
-    RE::NiTransform const& held, RE::NiTransform const& model, float draw_weight)
-{
-    if (!(draw.scale > 0.000001f) || !std::isfinite(draw.scale)) return model;
-    RE::NiTransform const held_in_draw = draw.Invert() * held;
-    return blend_panel_pose(held_in_draw, RE::NiTransform{}, draw_weight) * model;
-}
-
 class EquipmentRefreshGate
 {
 public:

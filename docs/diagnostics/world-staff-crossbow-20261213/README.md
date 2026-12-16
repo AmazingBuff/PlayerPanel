@@ -399,4 +399,4 @@ Select-String -LiteralPath .\CharacterPanel.log -Pattern 'SCENEGRAPH BUILD|EXPER
 2. 对照同一模型的 `SCOPY MOUNT-SWITCH`。在 `weaponDraw` 附近从背部切到 `WEAPON`（`draw-weight=1`），在进入待机的混合结束时切到 `SHIELD`（`draw-weight=0`）。`SCOPY MOUNT-MAP` 仅记录复制时的最终挂点。若换装中重捕获，按 `capture` 分开检查。
 3. 对照普通弓仍直接进 `SHIELD`。弩取出中换成另一件装备，不得让旧模型随新动作继续交接。已持弩重开和 `mt_idle` 模式不应触发右手取出。卸装反放另按 §12 验证。
 
-[策略用例](../../../tests/animation_controller_test.cpp#L190)覆盖了事件边界、双槽、待机混合与中断。[变换用例](../../../tests/crossbow_draw_mount_test.cpp)在移动的双手上核对交接端点、模型偏移和退化缩放。
+[策略用例](../../../tests/animation_controller_test.cpp#L190)覆盖了事件边界、双槽、待机混合与中断。v235 移除了交接混合（`blend_draw_mount` 与 `crossbow_draw_mount_test.cpp` 一并删除）；可逆播放的镜像用例并入 `animation_controller_test.cpp` 的 `reversed_transition_mirrors_its_annotations_and_samples`。

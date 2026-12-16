@@ -43,7 +43,7 @@ namespace animation
         [[nodiscard]] bool has_animation_request() const;
         [[nodiscard]] bool ready() const;
         [[nodiscard]] std::uint64_t diagnostic_accepted_request() const;
-        [[nodiscard]] WeaponPlacement weapon_placement(std::size_t hand, RE::NiAVObject const* draw_node) const;
+        [[nodiscard]] WeaponPlacement weapon_placement(std::size_t hand) const;
         [[nodiscard]] std::array<std::uint32_t, 2> unequip_model_hands() const;
         [[nodiscard]] std::string name() const;
     private:

@@ -103,8 +103,9 @@ namespace animation
         bool loop;
         std::array<bool, 2> handoff_hands{ true, true };
         bool projection_base_only = false;
+        // Playback direction reported by the private graph for a projected transition.
+        bool reversed = false;
     };
-
     struct WeaponPlacement
     {
         bool sheathed = false;

@@ -537,16 +537,13 @@ bool SceneGraph::update_held_weapons()
     return keep_copy;
 }
 
-void SceneGraph::apply_weapon_mount(bool after_pose)
+void SceneGraph::apply_weapon_mount()
 {
     for (HeldCopyMount& mount : m_held_mounts)
     {
         if (!mount.model || !mount.hand || mount.state == HeldWeaponState::e_hidden) continue;
-        // The crossbow transfer needs both hands' transforms from this frame.
-        if ((mount.draw_hand != nullptr) != after_pose) continue;
-        animation::WeaponPlacement const placement = m_animation.weapon_placement(mount.slot, mount.draw_hand);
-        RE::NiNode* const wanted = placement.sheathed && mount.sheath_parent ? mount.sheath_parent :
-            placement.draw_weight > 0.0f ? mount.draw_hand : mount.hand;
+        animation::WeaponPlacement const placement = m_animation.weapon_placement(mount.slot);
+        RE::NiNode* const wanted = placement.sheathed && mount.sheath_parent ? mount.sheath_parent : mount.hand;
         bool const switching = mount.model->parent != wanted;
         bool const blending = placement.draw_weight > 0.0f && placement.draw_weight < 1.0f;
         if (!switching && !blending) continue;
@@ -561,16 +558,8 @@ void SceneGraph::apply_weapon_mount(bool after_pose)
             RE::NiPointer<RE::NiAVObject> retained(mount.model);
             if (mount.model->parent) mount.model->parent->DetachChild(mount.model);
             wanted->AttachChild(mount.model, true);
-            if (wanted == mount.draw_hand) wanted->SetAppCulled(false);
         }
         mount.model->local = mount.local;
-        if (blending)
-            mount.model->local = blend_draw_mount(wanted->world, mount.hand->world, mount.local, placement.draw_weight);
-        if (after_pose)
-        {
-            RE::NiUpdateData update{ 0.0f, RE::NiUpdateData::Flag::kDirty };
-            mount.model->UpdateDownwardPass(update, 0);
-        }
     }
 }
 
@@ -642,7 +631,7 @@ bool SceneGraph::draw(const RE::UI3DSceneManager* ui3d, const CommonStates& stat
     // Reparent the mapped gear before the pose cascade so the weapon parked on its sheath node
     // is carried by that node's world, and the handoff attaches it to the (animated) hand.
     bool const equipment_mode = animation::panel_animation_mode() == animation::PanelAnimationMode::e_equipment;
-    if (equipment_mode) apply_weapon_mount(false);
+    if (equipment_mode) apply_weapon_mount();
     pose();
 
     // Calibration standard (user design): the standing MT_Idle base, never whichever action is
@@ -659,7 +648,6 @@ bool SceneGraph::draw(const RE::UI3DSceneManager* ui3d, const CommonStates& stat
     // reach the display.
     (void)m_animation.advance(*p_root);
     (void)update_held_weapons();
-    if (equipment_mode) apply_weapon_mount(true);
     std::array<RE::NiAVObject*, 4> hidden_weapons{};
     std::size_t hidden_count = 0;
     for (HeldCopyMount const& mount : m_held_mounts)

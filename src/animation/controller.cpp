@@ -552,19 +552,21 @@ public:
         const std::optional<std::size_t> slot = pose_budget.sample(elapsed);
         if (!slot) { if (elapsed > 4.1) pose_profile = {}; trace_probe_limit(); return; }
         const std::size_t sample = *slot;
-        const auto trace_scale = [&](LoadedAsset const& asset, double seconds, bool loop, std::string_view role)
+        const auto trace_scale = [&](LoadedAsset const& asset, bool reversed, double seconds, bool loop, std::string_view role)
         {
+            const double duration = std::max(static_cast<double>(asset.playback().duration), 0.05);
+            const double sampled = clip_sample_seconds(reversed, seconds, duration);
             std::vector<SampledScale> scales;
-            (void)sample_animation_clip(asset.playback(), static_cast<float>(seconds), loop, &scales);
+            (void)sample_animation_clip(asset.playback(), static_cast<float>(sampled), loop, &scales);
             for (SampledScale const& raw : scales)
                 if (raw.track <= 4 || raw.track == 43 || std::ranges::find(Trace_Body_Nodes, raw.name) != Trace_Body_Nodes.end())
                     logger::info("POSE SCALE actor={:08x} request={} probe={} sample={} role={} path='{}' track={} node='{}' raw-xyz=({:.6f},{:.6f},{:.6f}) conversion=scale-x",
                         actor_id, generation, pose_probe_epoch, sample, role, asset.playback().name, raw.track, raw.name,
                         raw.xyz[0], raw.xyz[1], raw.xyz[2]);
         };
-        trace_scale(*active->asset, clock.seconds(), active->stage.action.loop, "body");
-        if (active->torch && active->torch->ready()) trace_scale(*active->torch, active->torch_seconds, true, "torch-arm");
-        if (outgoing && outgoing->asset->ready()) trace_scale(*outgoing->asset, outgoing_seconds, outgoing->stage.action.loop, "outgoing-body");
+        trace_scale(*active->asset, active->stage.action.reversed, clock.seconds(), active->stage.action.loop, "body");
+        if (active->torch && active->torch->ready()) trace_scale(*active->torch, false, active->torch_seconds, true, "torch-arm");
+        if (outgoing && outgoing->asset->ready()) trace_scale(*outgoing->asset, outgoing->stage.action.reversed, outgoing_seconds, outgoing->stage.action.loop, "outgoing-body");
         const double weight = outgoing ? std::min(blend_seconds / blend_duration, 1.0) : 1.0;
         logger::info("POSE SAMPLE actor={:08x} request={} accepted-request={} probe={} profile={} sample={} graph={} elapsed-wall={:.4f} clip-time={:.4f} loop={} wraps={} path='{}' outgoing='{}' outgoing-time={:.4f} blend-time={:.4f} blend-duration={:.4f} incoming-weight={:.4f}",
             actor_id, generation, active->generation, pose_probe_epoch, pose_profile, sample, static_cast<void*>(root), elapsed, clock.seconds(),
@@ -1215,7 +1217,8 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
                 preview.hand_override ? "previous" : "current", previous_hands[0], previous_hands[1], observation.hands[0], observation.hands[1]);
             const ActionKind kind = unequip ? ActionKind::e_unequip : ActionKind::e_equip;
             const auto handoff_hands = transition_handoff_hands(kind, previous_hands, observation.hands);
-            state.queue(source, bases, { kind, form, false, handoff_hands, projection_required },
+            const bool reversed = behavior_graph::panel_clip_projection::reversed_playback(projection.playback);
+            state.queue(source, bases, { kind, form, false, handoff_hands, projection_required, reversed },
                 std::move(preview), ChoiceReason::e_request, false, false, loading.get(), &projection);
             return;
         }
@@ -1418,10 +1421,8 @@ void AnimationController::poll()
                 (state.active->stage.action.form == WeaponForm::kTorch));
     const bool returning_to_unarmed = state.active && weapon_to_unarmed_handover(
         state.active->stage.action.form, proposal.stage.action.kind, state.target);
-    const bool transferring_crossbow = state.active && state.active->generation == proposal.generation &&
-        crossbow_to_idle(state.active->stage.action, proposal.stage.action);
     state.blend_duration = handover_blend_seconds(static_cast<float>(state.blend_duration),
-        arm_pose_changed || returning_to_unarmed || transferring_crossbow);
+        arm_pose_changed || returning_to_unarmed);
     state.outgoing_seconds = state.clock.seconds();
     state.outgoing = std::move(state.active);
     state.active = std::move(state.pending);
@@ -1445,6 +1446,8 @@ void AnimationController::poll()
     const ClipPlayback& clip = state.active->asset->playback();
     auto annotations = mt_idle_mode ? std::vector<Annotation>{} : clip_annotations(*clip.animation);
     const double duration = std::max(static_cast<double>(clip.duration), 0.05);
+    if (state.active->stage.action.reversed)
+        annotations = mirror_annotations(std::move(annotations), duration);
     const WeaponHandoff handoff = weapon_handoff(state.active->stage.action.kind, annotations, duration);
     state.handoff_seconds = handoff.seconds;
     if (!retain_body_clock)
@@ -1460,9 +1463,9 @@ void AnimationController::poll()
             state.actor_id, state.generation, state.active->stage.clip.name, state.active->torch_clip->name,
             state.active->torch_clip->index, state.active->torch_seconds);
     if (detailed_animation_trace())
-        logger::info("ANIMATION HANDOFF actor={:08x} request={} accepted-request={} action={} index={} path='{}' handoff-seconds={:.4f} source={} duration={:.4f}",
+        logger::info("ANIMATION HANDOFF actor={:08x} request={} accepted-request={} action={} index={} path='{}' handoff-seconds={:.4f} source={} duration={:.4f} reversed={}",
             state.actor_id, state.generation, state.active->generation, action_name(state.active->stage.action.kind), selection.index,
-            selection.name, state.handoff_seconds, handoff.source, clip.duration);
+            selection.name, state.handoff_seconds, handoff.source, clip.duration, state.active->stage.action.reversed);
     state.publish_mapping();
     state.begin_pose_probe("handover");
 }
@@ -1480,33 +1483,16 @@ bool AnimationController::ready() const
 std::uint64_t AnimationController::diagnostic_accepted_request() const { return m_state->active ? m_state->active->generation : 0; }
 std::string AnimationController::name() const { return ready() ? m_state->active->stage.clip.name : "animation-loading"; }
 
-WeaponPlacement AnimationController::weapon_placement(std::size_t hand, RE::NiAVObject const* draw_node) const
+WeaponPlacement AnimationController::weapon_placement(std::size_t hand) const
 {
     State const& state = *m_state;
     if (!state.active) return {};
-    if (draw_node && state.active->generation != state.generation)
-    {
-        // A fresh copy can arrive before its equip clip finishes loading.
-        return { state.pending && state.pending->generation == state.generation &&
-            state.pending->stage.action.kind == ActionKind::e_equip &&
-            state.pending->stage.action.form == WeaponForm::kCrossbow };
-    }
     Proposal const* const previous = state.outgoing && state.outgoing->generation == state.active->generation ?
         state.outgoing.get() : nullptr;
     float const weight = previous && state.blend_duration > 0.0 ?
         static_cast<float>(state.blend_seconds / state.blend_duration) : 1.0f;
-    WeaponPlacement placement = weapon_placement_at(state.active->stage.action, hand, state.clock.seconds(),
+    return weapon_placement_at(state.active->stage.action, hand, state.clock.seconds(),
         state.handoff_seconds, previous ? &previous->stage.action : nullptr, weight);
-    if (placement.draw_weight > 0.0f)
-    {
-        // Only follow the actual track mapped on this copy. A skeleton may have
-        // a WEAPON node even when the selected replacement never animates it.
-        Proposal const& draw = previous && crossbow_to_idle(previous->stage.action, state.active->stage.action) ?
-            *previous : *state.active;
-        if (!draw_node || !draw.asset->ready() || !std::ranges::contains(draw.asset->playback().nodes, draw_node))
-            placement.draw_weight = 0.0f;
-    }
-    return placement;
 }
 
 std::array<std::uint32_t, 2> AnimationController::unequip_model_hands() const
@@ -1623,7 +1609,10 @@ std::size_t AnimationController::advance(RE::NiAVObject& root)
         const PoseBuffer base = sample_animation_clip(state.active->standing->playback(), base_time, true);
         compose_contributor(state.pose, std::span(base), BoneMask::e_full_body);
     }
-    const PoseBuffer current = sample_animation_clip(state.active->asset->playback(), static_cast<float>(state.clock.seconds()), state.active->stage.action.loop);
+    const double current_duration = std::max(static_cast<double>(state.active->asset->playback().duration), 0.05);
+    const double current_seconds = clip_sample_seconds(state.active->stage.action.reversed,
+        state.clock.seconds(), current_duration);
+    const PoseBuffer current = sample_animation_clip(state.active->asset->playback(), static_cast<float>(current_seconds), state.active->stage.action.loop);
     compose_contributor(state.pose, std::span(current), BoneMask::e_full_body);
     state.active->torch_seconds += delta;
     if (state.active->torch && state.active->torch->ready())
@@ -1639,7 +1628,10 @@ std::size_t AnimationController::advance(RE::NiAVObject& root)
         std::unordered_map<std::string, RE::NiTransform> before;
         const PoseBuffer previous_base = sample_animation_clip(state.outgoing->standing->playback(), static_cast<float>(state.base_seconds), true);
         compose_contributor(before, std::span(previous_base), BoneMask::e_full_body);
-        const PoseBuffer previous_body = sample_animation_clip(state.outgoing->asset->playback(), static_cast<float>(state.outgoing_seconds), state.outgoing->stage.action.loop);
+        const double outgoing_duration = std::max(static_cast<double>(state.outgoing->asset->playback().duration), 0.05);
+        const double outgoing_sample = clip_sample_seconds(state.outgoing->stage.action.reversed,
+            state.outgoing_seconds, outgoing_duration);
+        const PoseBuffer previous_body = sample_animation_clip(state.outgoing->asset->playback(), static_cast<float>(outgoing_sample), state.outgoing->stage.action.loop);
         compose_contributor(before, std::span(previous_body), BoneMask::e_full_body);
         state.outgoing->torch_seconds += delta;
         if (state.outgoing->torch && state.outgoing->torch->ready())

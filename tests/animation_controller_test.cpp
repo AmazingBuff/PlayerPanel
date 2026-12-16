@@ -199,15 +199,15 @@ void crossbow_draw_follows_the_weapon_track_until_held_idle()
         const auto before = weapon_placement_at(draw, hand, 0.36, handoff.seconds, nullptr, 1.0f);
         assert(before.sheathed && before.draw_weight == 0.0f);
         const auto released = weapon_placement_at(draw, hand, 0.37, handoff.seconds, nullptr, 1.0f);
-        assert(!released.sheathed && released.draw_weight == 1.0f);
-        assert(weapon_placement_at(draw, hand, 1.6, handoff.seconds, nullptr, 1.0f).draw_weight == 1.0f);
-        assert(weapon_placement_at(held, hand, 0, 0, &draw, 0.0f).draw_weight == 1.0f);
-        assert(weapon_placement_at(held, hand, 0, 0, &draw, 0.25f).draw_weight == 0.75f);
+        assert(!released.sheathed && released.draw_weight == 0.0f);
+        assert(weapon_placement_at(draw, hand, 1.6, handoff.seconds, nullptr, 1.0f).draw_weight == 0.0f);
+        // v235: the held idle keeps the same hand node as the equip; the v233b WEAPON->SHIELD
+        // handoff blend is gone because it flipped the model at the end of the equip.
+        assert(weapon_placement_at(held, hand, 0, 0, &draw, 0.0f).draw_weight == 0.0f);
+        assert(weapon_placement_at(held, hand, 0, 0, &draw, 0.25f).draw_weight == 0.0f);
         assert(weapon_placement_at(held, hand, 0, 0, &draw, 1.0f).draw_weight == 0.0f);
         assert(weapon_placement_at(held, hand, 0, 0, nullptr, 1.0f).draw_weight == 0.0f);
     }
-    assert(handover_blend_seconds(0.0f, crossbow_to_idle(draw, held)) == Default_Handover_Blend_Seconds);
-    assert(handover_blend_seconds(0.17f, crossbow_to_idle(draw, held)) == 0.17f);
 }
 
 void draw_transfer_excludes_bows_interrupts_and_unequips()
@@ -217,7 +217,6 @@ void draw_transfer_excludes_bows_interrupts_and_unequips()
     constexpr ActionPrototype bow{ ActionKind::e_equip, WeaponForm::kBow, false };
     constexpr ActionPrototype remove{ ActionKind::e_unequip, WeaponForm::kCrossbow, false };
     constexpr ActionPrototype held{ ActionKind::e_weapon_idle, WeaponForm::kCrossbow, true };
-    assert(!crossbow_to_idle(bow, held) && !crossbow_to_idle(draw, remove));
     assert(weapon_placement_at(draw, 1, 0.9, 0.5, nullptr, 1).draw_weight == 0);
     assert(weapon_placement_at(held, 1, 0, 0, &draw, 0.1f).draw_weight == 0);
     assert(weapon_placement_at(bow, 0, 0.1, 0.5, &draw, 0.2f).sheathed);
@@ -228,8 +227,43 @@ void draw_transfer_excludes_bows_interrupts_and_unequips()
     assert(weapon_placement_at(remove, 0, 0.7, 0.7, &draw, 0.5f).sheathed);
 }
 
-void weapon_removal_uses_a_short_blend_into_unarmed_idle()
+void reversed_transition_mirrors_its_annotations_and_samples()
 {
+    using namespace animation;
+    // 2026-12-16 run: CrossBow_Unequip activates CrossBow_Equip.hkx with native speed -1.
+    // The authored equip clip carries BeginWeaponDraw@0.000 and weaponDraw@0.533; replayed
+    // backwards the same annotations fire as sheathe events at mirrored times.
+    const std::array markers{ Annotation{ 0.0, "BeginWeaponDraw" }, Annotation{ 0.533, "weaponDraw" },
+        Annotation{ 1.0, "FootScuffLeft" }, Annotation{ 1.167, "FootScuffRight" } };
+    const double duration = 1.4667;
+    const auto mirrored = mirror_annotations(std::vector<Annotation>{ markers.begin(), markers.end() }, duration);
+    assert(mirrored.size() == 4);
+    assert(mirrored[0].event == "FootScuffRight" && std::abs(mirrored[0].time - (duration - 1.167)) < 1e-9);
+    assert(mirrored[1].event == "FootScuffLeft" && std::abs(mirrored[1].time - (duration - 1.0)) < 1e-9);
+    assert(mirrored[2].event == "weaponSheathe" && std::abs(mirrored[2].time - (duration - 0.533)) < 1e-9);
+    assert(mirrored[3].event == "BeginWeaponSheathe" && std::abs(mirrored[3].time - duration) < 1e-9);
+    const WeaponHandoff handoff = weapon_handoff(ActionKind::e_unequip, mirrored, duration);
+    assert(handoff.source == "weaponSheathe" && std::abs(handoff.seconds - (duration - 0.533)) < 1e-9);
+    // The equip direction is unchanged.
+    const WeaponHandoff equip = weapon_handoff(ActionKind::e_equip, markers, duration);
+    assert(equip.source == "weaponDraw" && std::abs(equip.seconds - 0.533) < 1e-9);
+    // Sampling: a reversed clip starts at the authored end and runs to its start.
+    assert(clip_sample_seconds(false, 0.25, duration) == 0.25);
+    assert(std::abs(clip_sample_seconds(true, 0.25, duration) - (duration - 0.25)) < 1e-9);
+    assert(clip_sample_seconds(true, 0.0, duration) == duration);
+    assert(clip_sample_seconds(true, duration, duration) == 0.0);
+    // A reversed equip/unequip placement still releases the sheath at the mirrored handoff.
+    // (unequip: sheathed once the mirrored weaponSheathe time is reached)
+    constexpr ActionPrototype remove{ ActionKind::e_unequip, WeaponForm::kCrossbow, false };
+    assert(!weapon_placement_at(remove, 0, handoff.seconds - 0.01, handoff.seconds, nullptr, 1.0f).sheathed);
+    assert(weapon_placement_at(remove, 0, handoff.seconds + 0.01, handoff.seconds, nullptr, 1.0f).sheathed);
+    assert(reverse_annotation_event("weaponDraw") == "weaponSheathe");
+    assert(reverse_annotation_event("BeginWeaponDraw") == "BeginWeaponSheathe");
+    assert(reverse_annotation_event("WeaponSheathe") == "weaponDraw");
+    assert(reverse_annotation_event("FootScuffLeft") == "FootScuffLeft");
+}
+
+void weapon_removal_uses_a_short_blend_into_unarmed_idle(){
     using namespace animation;
     const auto unarmed = idle_target(WeaponForm::kNone, false, UnarmedIdle::e_non_combat_loop);
     const auto direct_unarmed = idle_target(WeaponForm::kNone, false, UnarmedIdle::e_mt_idle);
@@ -266,7 +300,8 @@ int main()
     sheathed_weapon_nodes_follow_the_weapon_type_and_its_hand();
     crossbow_draw_follows_the_weapon_track_until_held_idle();
     draw_transfer_excludes_bows_interrupts_and_unequips();
+    reversed_transition_mirrors_its_annotations_and_samples();
     weapon_removal_uses_a_short_blend_into_unarmed_idle();
     scabbard_mounting_uses_the_matching_variant();
-    std::cout << "10 panel idle policy/native preparation cases passed\n";
+    std::cout << "11 panel idle policy/native preparation cases passed\n";
 }

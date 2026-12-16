@@ -39,6 +39,12 @@ namespace animation::behavior_graph::panel_clip_projection
         }
     };
 
+    // A selected node whose native playback speed is negative plays its asset backwards.
+    [[nodiscard]] inline bool reversed_playback(std::optional<ProjectedPlayback> const& reading) noexcept
+    {
+        return reading && std::isfinite(reading->activated.speed) && reading->activated.speed < 0.0f;
+    }
+
     struct ProjectedClip
     {
         std::string base;

@@ -7,6 +7,10 @@
 - [新增探针与崩溃隔离](world-staff-crossbow-20261213/README.md#probe-isolation)　新增探针后发生崩溃时先做关闭记录、保留功能的对照。按组记录构建、实测开关、复现次数和故障签名，单次未复现不能排除关联。
 - [弩卸装重播装备动作](world-staff-crossbow-20261213/README.md#crossbow-playback)　撤回“同名即动作一致”的结论。已有离线时钟复现，待关闭两个全局记录器后用 F7 核实状态 12 的播放方向。
 
+## 弩挂点与反向播放修复（2026-12-17，v235，已上机验证）
+
+**[v235 验证记录](world-crossbow-v235-20261217/README.md)**：2026-12-16 会话留下的两处弩缺陷——Equip 末尾翻转（v233b 的 `WEAPON→SHIELD` 交接混合）与 Unequip 正向重播（`CrossBow_Unequip` 原生 `speed=-1`）——已在 v235 修复。2026-12-17 01:05–01:08 会话日志 `43e5cf73…d30cc2` 确认：挂点只有 `WEAPON→WeaponBow→WEAPON`、无 `SHIELD`；`request 11/12` 卸装 `reversed=true`、镜像注释 `weaponSheathe@0.933`/`BeginWeaponSheathe@1.467`、`SCOPY WEAPON state=hidden`；剑/弓/法杖/斧回归正常，0 `[E]`。
+
 ## 左手域投影结论（2026-12-11，取证完成、路由已按此修改）
 
 **[结论](left-hand-projection-20261211/README.md)**：左手段/盾/火把的世界侧事件已全部实测。v213 的完整读数：
