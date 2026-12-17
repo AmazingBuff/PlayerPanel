@@ -57,11 +57,10 @@ SCENEGRAPH BUILD CharacterPanel-scenegraph-v235-crossbow-reverse-20261217-37e44d
   随后 `SCOPY WEAPON ... state=hidden`（模型在 0.933 s 收起）。
 - 与前一轮对照：之前同请求是 `BeginWeaponDraw@0.000` → `weaponDraw@0.533` 的正向序列。
 
-### 3.3 其它武器回归（未发现问题）
+### 3.3 其它武器回归（v236 复核更正）
 
-- 单手剑（req 3/5/8 装备、4/6 卸装、9 卸装）、弓（req 13 装备、14/15 卸装）、
-  法杖（req 16/19 装备、17/22 卸装，`mrh_and_mlh_unequip.hkx`）、斧（req 23/24）
-  均正常接受并回到待机；`1hm` / `bow` / `staff` / `axe` 的 `trend` 与 `MOUNT-SWITCH` 未见异常。
+- 左手保留同一法术时，卸剑（请求 [4](CharacterPanel-v235-crossbow-20261217-0105.log#L2214)、[6](CharacterPanel-v235-crossbow-20261217-0105.log#L2923)）和卸斧（请求 [24](CharacterPanel-v235-crossbow-20261217-0105.log#L11684)）都正向播放了装备片段，触发 `weaponDraw`。此前按回到待机判定通过，漏检了过渡方向。见 [v236 复测步骤](../v236-retained-spell/README.md)。
+- 左手为空时卸剑（请求 [9](CharacterPanel-v235-crossbow-20261217-0105.log#L3850)）选中 `1HM_Unequip.hkx`。弓（13–15）和法杖（16/17、19/22）未见同类问题。
 - 全程无崩溃，末尾 `ANIMATION ... lifetime reset` 正常收尾。
 
 ## 四、结论
@@ -70,7 +69,7 @@ SCENEGRAPH BUILD CharacterPanel-scenegraph-v235-crossbow-reverse-20261217-37e44d
 | --- | --- | --- |
 | Equip 末尾翻转 | **已修复** | 挂点不再出现 `WEAPON → SHIELD`；`reversed=false`；两段均跟随 `WEAPON` |
 | Unequip 正向重播 | **已修复** | 私有图 `speed=-1` 被采用，`reversed=true`，镜像注释与 `weaponSheathe@0.933` 生效 |
-| 其它武器族 | 无回归 | 剑/弓/法杖/斧的接受与挂点切换正常 |
+| 左手保留法术时卸剑或斧 | **失败** | 三次卸装都选中正向装备片段 |
 
 ## 五、边界
 

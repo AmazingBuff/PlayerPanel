@@ -638,7 +638,7 @@ namespace animation::behavior_graph::panel_clip_projection
                     else if (const RE::TESObjectARMO* const armor = form->As<RE::TESObjectARMO>(); armor && armor->IsShield())
                         type = Type::e_shield;
                 }
-                hands[hand] = { id, type };
+                hands[hand] = { id, type, form && form->Is(RE::FormType::Scroll) };
             }
             return graph_hands(hands);
         }

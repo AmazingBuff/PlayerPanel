@@ -221,6 +221,34 @@ namespace
         assert(reverse_swap && reverse_swap->event == "WeapOutLeftReplaceForceEquip");
     }
 
+    void removing_one_handed_weapons_keeps_the_left_spell_for_idle()
+    {
+        constexpr EquippedHand empty{};
+        constexpr EquippedHand spell{ 0x00043324, Type::e_magic };
+        constexpr EquippedHand sword{ 0x560C2A4C, Type::e_sword };
+        constexpr EquippedHand axe{ 0x000E3C16, Type::e_axe };
+        for (const auto weapon : { sword, axe, EquippedHand{ 3, Type::e_dagger }, EquippedHand{ 4, Type::e_mace } })
+        {
+            const auto route = projection::equipment_route({ weapon, spell }, { empty, spell }, true);
+            assert(route && route->event == "Unequip" && route->outer_state == 12);
+            assert(route->readied && !route->left_state && !route->keep_observed_off_hand);
+            assert(route->readied->enter == "WeapEquip" && route->readied->finish == "WeapEquip_Out");
+            assert(route->readied->equip_state == 10 && route->readied->ready_state == 1);
+        }
+
+        constexpr EquippedHand staff{ 5, Type::e_staff };
+        const auto remove_staff = projection::equipment_route({ staff, spell }, { empty, spell }, true);
+        assert(remove_staff && remove_staff->outer_state == 13 && remove_staff->readied);
+        assert(remove_staff->readied->ready_state == 2);
+        const auto retain_staff = projection::equipment_route({ sword, staff }, { empty, staff }, true);
+        assert(retain_staff && retain_staff->event == "WeapEquip" && !retain_staff->readied);
+        constexpr EquippedHand scroll{ 7, Type::e_magic, true };
+        const auto retain_scroll = projection::equipment_route({ sword, scroll }, { empty, scroll }, true);
+        assert(retain_scroll && retain_scroll->event == "WeapEquip" && !retain_scroll->readied);
+        constexpr EquippedHand other_spell{ 6, Type::e_magic };
+        assert(!projection::equipment_route({ sword, spell }, { empty, other_spell }, true));
+    }
+
     void unequip_routes_use_the_outgoing_hands_and_the_matching_readied_state()
     {
         constexpr EquippedHand empty{};
@@ -230,12 +258,8 @@ namespace
         constexpr EquippedHand dagger{ 4, Type::e_dagger };
         constexpr EquippedHand crossbow{ 5, Type::e_crossbow };
 
-        // v216: the right weapon leaving while the left hand keeps an item is the world's
-        // "drop the right model, present the retained left item" case, so it routes through
-        // WeapEquip rather than Unequip (Unequip would pick the outgoing right sheathe clip).
-        const auto weapon = projection::equipment_route({ sword, spell }, { empty, spell }, true);
-        assert(weapon && weapon->event == "WeapEquip" && weapon->outer_state == 10);
-        assert(!weapon->readied);
+        const auto weapon = projection::equipment_route({ sword, empty }, {}, true);
+        assert(weapon && weapon->event == "Unequip" && weapon->outer_state == 12 && weapon->readied);
         const auto left_weapon = projection::equipment_route({ empty, dagger }, {}, true);
         assert(left_weapon && left_weapon->outer_state == 12);
         const auto two_handed = projection::equipment_route(projection::graph_hands({ crossbow, crossbow }), {}, true);
@@ -256,8 +280,7 @@ namespace
         assert(!projection::equipment_route({ sword, spell }, { sword, empty }, true));
         assert(!projection::equipment_route({ sword, empty }, { dagger, empty }, true));
 
-        // A right-hand removal that leaves a left item behind is a WeapEquip in every measured
-        // pairing, including a right spell leaving a left one.
+        // Dual wielding keeps the existing retained-weapon route.
         const auto right_weapon_left_dagger = projection::equipment_route({ sword, dagger }, { empty, dagger }, true);
         assert(right_weapon_left_dagger && right_weapon_left_dagger->event == "WeapEquip");
         const auto dual_swords = projection::equipment_route({ sword, sword }, { empty, sword }, true);
@@ -284,8 +307,9 @@ int main()
     staffs_use_the_magic_domain();
     sheathed_accessories_use_the_left_child_that_holds_their_clips();
     mixed_accessory_changes_only_project_an_actual_weapon_change();
+    removing_one_handed_weapons_keeps_the_left_spell_for_idle();
     unequip_routes_use_the_outgoing_hands_and_the_matching_readied_state();
     selected_playback_survives_cleanup_and_proposal_copy();
     same_name_never_chooses_a_clock_by_iteration_order();
-    std::puts("9 panel clip projection cases passed (engine-free)");
+    std::puts("10 panel clip projection cases passed (engine-free)");
 }

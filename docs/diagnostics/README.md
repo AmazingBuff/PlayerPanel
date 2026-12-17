@@ -9,7 +9,9 @@
 
 ## 弩挂点与反向播放修复（2026-12-17，v235，已上机验证）
 
-**[v235 验证记录](world-crossbow-v235-20261217/README.md)**：2026-12-16 会话留下的两处弩缺陷——Equip 末尾翻转（v233b 的 `WEAPON→SHIELD` 交接混合）与 Unequip 正向重播（`CrossBow_Unequip` 原生 `speed=-1`）——已在 v235 修复。2026-12-17 01:05–01:08 会话日志 `43e5cf73…d30cc2` 确认：挂点只有 `WEAPON→WeaponBow→WEAPON`、无 `SHIELD`；`request 11/12` 卸装 `reversed=true`、镜像注释 `weaponSheathe@0.933`/`BeginWeaponSheathe@1.467`、`SCOPY WEAPON state=hidden`；剑/弓/法杖/斧回归正常，0 `[E]`。
+**[v235 验证记录](world-crossbow-v235-20261217/README.md)**：2026-12-16 会话留下的两处弩缺陷——Equip 末尾翻转（v233b 的 `WEAPON→SHIELD` 交接混合）与 Unequip 正向重播（`CrossBow_Unequip` 原生 `speed=-1`）——已在 v235 修复。2026-12-17 01:05–01:08 会话日志 `43e5cf73…d30cc2` 确认：挂点只有 `WEAPON→WeaponBow→WEAPON`、无 `SHIELD`；`request 11/12` 卸装 `reversed=true`、镜像注释 `weaponSheathe@0.933`/`BeginWeaponSheathe@1.467`、`SCOPY WEAPON state=hidden`；0 条 `[E]`。复核发现左手保留法术时卸剑和卸斧误播装备片段。
+
+**[v236 左手保留法术时卸下单手武器](v236-retained-spell/README.md)**　路由与控制器离线测试通过，待上机验证收回武器后直接进入左手法术待机。
 
 ## 左手域投影结论（2026-12-11，取证完成、路由已按此修改）
 

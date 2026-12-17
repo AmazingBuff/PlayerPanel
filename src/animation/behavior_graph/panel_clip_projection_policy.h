@@ -35,6 +35,7 @@ namespace animation::behavior_graph::panel_clip_projection
     {
         std::uint32_t form;
         GraphHandType type;
+        bool is_scroll = false;  // Spells and scrolls share graph type 9.
         bool operator==(EquippedHand const&) const = default;
     };
 
@@ -123,14 +124,12 @@ namespace animation::behavior_graph::panel_clip_projection
             return EquipmentRoute{ "Unequip", Magic_Unequip_State_Id, {}, false,
                 ReadiedRoute{ "Magic_Equip", "Magic_Equip_Out", Magic_Equip_State_Id, 2 } };
 
-        // v216: removing the right weapon while the left hand keeps something is not a sheathe.
-        // The world drops the right model and plays the left hand's equip (the retained item is
-        // the only thing left to present), which is the WeapEquip route, not Unequip: Unequip
-        // would pick the outgoing right hand's sheathe clip and play it for the retained left
-        // item. Measured pairs: (sword, spell) -> (empty, spell), (sword, shield) -> (empty,
-        // shield), dual swords -> (empty, sword). Removing the left hand while the right stays
-        // keeps the idle fallback above, which already matches the world.
-        if (remove_right && next_left.form)
+        // With the same spell in the left hand, sheathe the outgoing one-handed weapon.
+        // The controller selects the left spell idle from the new hands at the boundary.
+        // Keep the existing equip route for other retained items.
+        const bool sheathe_with_spell = one_hand_weapon(right.type) && next_left.type == Type::e_magic &&
+            !next_left.is_scroll && next_left == left;
+        if (remove_right && next_left.form && !sheathe_with_spell)
             return EquipmentRoute{ "WeapEquip", Weap_Equip_State_Id, {}, false };
         if ((remove_right && (weapon_hand(right.type) || right.type == Type::e_empty)) ||
             (remove_left && weapon_hand(left.type)))
