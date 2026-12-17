@@ -148,6 +148,26 @@ void sword_removal_hands_off_only_the_right_model_then_selects_left_magic_idle()
     assert(needs_idle_preparation(target, kind));
     assert(target.bases().front() == "Animations\\MLh_Idle.hkx");
 }
+void retained_left_items_select_their_own_idle_after_the_right_weapon_is_removed()
+{
+    using namespace animation;
+    const auto shield = idle_target(weapon_form_from_hands(HandKind::kEmpty, HandKind::kShield),
+        false, Default_Unarmed_Idle);
+    assert(shield.form == WeaponForm::kShield);
+    assert(shield.bases().front() == "Animations\\1hm_idle.hkx");
+    const auto torch = idle_target(weapon_form_from_hands(HandKind::kEmpty, HandKind::kTorch),
+        false, Default_Unarmed_Idle);
+    assert(torch.form == WeaponForm::kTorch);
+    assert(torch.bases().front() == "Animations\\TOR_Idle.hkx");
+    const auto dagger = idle_target(weapon_form_from_hands(HandKind::kEmpty, HandKind::kOneHandedWeapon),
+        false, Default_Unarmed_Idle);
+    assert(dagger.form == WeaponForm::kOneHanded);
+    assert(dagger.bases().front() == "Animations\\1hm_idle.hkx");
+    const auto staff = idle_target(weapon_form_from_hands(HandKind::kEmpty, HandKind::kStaff),
+        true, Default_Unarmed_Idle);
+    assert(staff.form == WeaponForm::kStaff);
+    assert(staff.bases().front() == "Animations\\StaffLeft_Idle.hkx");
+}
 void projected_transitions_never_query_legacy_candidates()
 {
     using animation::transition_base_candidates;
@@ -316,6 +336,7 @@ int main()
     direct_empty_idle_rejects_old_preparation_after_request_and_close();
     idle_preparation_follows_the_completed_transition();
     sword_removal_hands_off_only_the_right_model_then_selects_left_magic_idle();
+    retained_left_items_select_their_own_idle_after_the_right_weapon_is_removed();
     projected_transitions_never_query_legacy_candidates();
     mt_idle_mode_keeps_the_same_standing_loop_for_equipment_changes();
     sheathed_weapon_nodes_follow_the_weapon_type_and_its_hand();
@@ -324,5 +345,5 @@ int main()
     reversed_transition_mirrors_its_annotations_and_samples();
     weapon_removal_uses_a_short_blend_into_unarmed_idle();
     scabbard_mounting_uses_the_matching_variant();
-    std::cout << "12 panel idle policy/native preparation cases passed\n";
+    std::cout << "13 panel idle policy/native preparation cases passed\n";
 }

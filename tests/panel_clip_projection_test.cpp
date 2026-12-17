@@ -209,10 +209,11 @@ namespace
 
             const auto equip_weapon = projection::equipment_route({}, { sword, accessory });
             assert(equip_weapon && equip_weapon->event == "WeapEquip");
-            // v216: removing the right weapon while the accessory stays is the retained-left
-            // case, so it presents the accessory through WeapEquip.
+            // Removing the right weapon while the accessory stays sheathes the outgoing weapon,
+            // then hands over to the retained accessory's idle.
             const auto remove_weapon = projection::equipment_route({ sword, accessory }, { empty, accessory }, true);
-            assert(remove_weapon && remove_weapon->event == "WeapEquip" && remove_weapon->outer_state == 10);
+            assert(remove_weapon && remove_weapon->event == "Unequip" && remove_weapon->outer_state == 12);
+            assert(remove_weapon->readied && !remove_weapon->left_state);
         }
         // Swapping one accessory for the other keeps the right weapon and is still a left equip.
         const auto swap = projection::equipment_route({ sword, torch }, { sword, shield });
@@ -240,11 +241,14 @@ namespace
         const auto remove_staff = projection::equipment_route({ staff, spell }, { empty, spell }, true);
         assert(remove_staff && remove_staff->outer_state == 13 && remove_staff->readied);
         assert(remove_staff->readied->ready_state == 2);
+        // A retained staff or scroll is still a retained left item: sheathe the right weapon.
         const auto retain_staff = projection::equipment_route({ sword, staff }, { empty, staff }, true);
-        assert(retain_staff && retain_staff->event == "WeapEquip" && !retain_staff->readied);
-        constexpr EquippedHand scroll{ 7, Type::e_magic, true };
+        assert(retain_staff && retain_staff->event == "Unequip" && retain_staff->outer_state == 12);
+        assert(retain_staff->readied);
+        constexpr EquippedHand scroll{ 7, Type::e_magic };
         const auto retain_scroll = projection::equipment_route({ sword, scroll }, { empty, scroll }, true);
-        assert(retain_scroll && retain_scroll->event == "WeapEquip" && !retain_scroll->readied);
+        assert(retain_scroll && retain_scroll->event == "Unequip" && retain_scroll->outer_state == 12);
+        assert(retain_scroll->readied);
         constexpr EquippedHand other_spell{ 6, Type::e_magic };
         assert(!projection::equipment_route({ sword, spell }, { empty, other_spell }, true));
     }
@@ -280,11 +284,12 @@ namespace
         assert(!projection::equipment_route({ sword, spell }, { sword, empty }, true));
         assert(!projection::equipment_route({ sword, empty }, { dagger, empty }, true));
 
-        // Dual wielding keeps the existing retained-weapon route.
+        // Removing the right weapon of a dual wield still sheathes the outgoing right weapon.
         const auto right_weapon_left_dagger = projection::equipment_route({ sword, dagger }, { empty, dagger }, true);
-        assert(right_weapon_left_dagger && right_weapon_left_dagger->event == "WeapEquip");
+        assert(right_weapon_left_dagger && right_weapon_left_dagger->event == "Unequip");
+        assert(right_weapon_left_dagger->outer_state == 12 && right_weapon_left_dagger->readied);
         const auto dual_swords = projection::equipment_route({ sword, sword }, { empty, sword }, true);
-        assert(dual_swords && dual_swords->event == "WeapEquip");
+        assert(dual_swords && dual_swords->event == "Unequip" && dual_swords->outer_state == 12);
     }
 }
 

@@ -19,6 +19,8 @@
 
 **[v236 左手保留法术时卸下单手武器](v236-retained-spell/README.md)**　路由与控制器离线测试通过，待上机验证收回武器后直接进入左手法术待机。
 
+**[v237 左手保留任意装备时卸下右手武器](v237-retained-left-unequip/README.md)**　v236 上机确认法术分支通过，但盾牌、火把、双持、卷轴仍走 `WeapEquip` 重播拔武器（`request=41/43`）。`unequip_route` 删除 `sheathe_with_spell` 特判和 `WeapEquip` 回退，所有保留左手装备统一走 `Unequip`(12)；离线测试通过。**已上机（2026-12-18，日志随附）**：各保留左手装备均正确走 `Unequip` 并进入对应待机；遗留两处——左手有装备时右手单手剑 Unequip 未选 Smooth（`IsWeaponDrawn` 在卸装查询为 false）、右手法杖 idle 未叠加左手层（`StaffLeft_Idle.hkx` 不存在，世界图为 `Staff_Idle.hkx`）。
+
 ## 左手域投影结论（2026-12-11，取证完成、路由已按此修改）
 
 **[结论](left-hand-projection-20261211/README.md)**：左手段/盾/火把的世界侧事件已全部实测。v213 的完整读数：

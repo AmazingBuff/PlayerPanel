@@ -35,7 +35,6 @@ namespace animation::behavior_graph::panel_clip_projection
     {
         std::uint32_t form;
         GraphHandType type;
-        bool is_scroll = false;  // Spells and scrolls share graph type 9.
         bool operator==(EquippedHand const&) const = default;
     };
 
@@ -124,13 +123,11 @@ namespace animation::behavior_graph::panel_clip_projection
             return EquipmentRoute{ "Unequip", Magic_Unequip_State_Id, {}, false,
                 ReadiedRoute{ "Magic_Equip", "Magic_Equip_Out", Magic_Equip_State_Id, 2 } };
 
-        // With the same spell in the left hand, sheathe the outgoing one-handed weapon.
-        // The controller selects the left spell idle from the new hands at the boundary.
-        // Keep the existing equip route for other retained items.
-        const bool sheathe_with_spell = one_hand_weapon(right.type) && next_left.type == Type::e_magic &&
-            !next_left.is_scroll && next_left == left;
-        if (remove_right && next_left.form && !sheathe_with_spell)
-            return EquipmentRoute{ "WeapEquip", Weap_Equip_State_Id, {}, false };
+        // Removing the right-hand weapon while the left hand keeps any item (spell, shield,
+        // torch, another weapon, scroll) still sheathes the outgoing weapon. The private graph
+        // starts sheathed, so the Unequip state needs the readied prime; the controller then
+        // selects the retained left item's idle from the new hands. The earlier WeapEquip
+        // fallback for retained left items played the equip clip instead.
         if ((remove_right && (weapon_hand(right.type) || right.type == Type::e_empty)) ||
             (remove_left && weapon_hand(left.type)))
             return EquipmentRoute{ "Unequip", Weap_Unequip_State_Id, {}, false,
