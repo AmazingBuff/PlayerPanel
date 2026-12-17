@@ -1,5 +1,11 @@
 # 诊断证据保留与恢复
 
+## 原生动作驱动层（AE 1.6.1170，v236 后静态调查）
+
+[原生动画查询可行性与分阶段验收](../native-animation-query-feasibility.md)　直接查询资源与利用已有图预测片段两条路线，含阶段判据、十组用例、独立播放与回退要求。尚未上机验证。
+
+[从装备变化到行为图事件](native-action-driver-ae1170/README.md) · [调用点清单](native-action-driver-ae1170/sites.tsv)。已找到引擎查询动作事件名的独立路径。尚待核对实际加载的 IDLE 条件与暂停时的历史装备状态。未改变插件行为。
+
 ## 上机测试条例与当前调查（2026-12-14）
 
 - [上机测试任务归档](game-tests-20261214/README.md)　[Markdown 清单](game-tests-20261214/CHECKLIST.md) · [离线交互清单](game-tests-20261214/CHECKLIST.html) · 6 份 INI 样例及测试包校验值。7 组 27 项，待上机。
