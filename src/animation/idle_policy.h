@@ -50,7 +50,7 @@ namespace animation
         {
             if (uses_standing_base()) return { "Animations\\MT_Idle.hkx" };
             std::vector<std::string_view> result = panel_idle_bases(form);
-            if (left_primary && result.size() > 1) std::swap(result[0], result[1]);
+            if (left_primary && result.size() > 1) std::rotate(result.begin(), result.begin() + 1, result.end());
             return result;
         }
     };

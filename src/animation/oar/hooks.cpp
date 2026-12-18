@@ -214,45 +214,53 @@ namespace oar
             return s_ied_equipped_placement(instance, source, left);
         }
 
-        bool install_ied_placement_hook()
+        std::string_view install_ied_placement_hook(LONG& detour_result)
         {
             HMODULE const module = GetModuleHandleW(L"ImmersiveEquipmentDisplays.dll");
-            if (!module) return false;
+            if (!module) return "module-missing";
             const auto get_interface = reinterpret_cast<void const* (*)()>(
                 GetProcAddress(module, "SKMP_GetPluginInterface"));
-            if (!get_interface) return false;
+            if (!get_interface) return "export-missing";
             void const* const instance = get_interface();
-            if (!readable(instance, sizeof(void*))) return false;
+            if (!instance) return "interface-not-ready";
+            if (!readable(instance, sizeof(void*))) return "interface-unreadable";
             void const* const table = read_at<void const*>(instance, 0);
             // The public PluginInterfaceBase has five entries and no virtual destructor.
             // IED interface v1 appends the node and equipped readers in that order.
-            if (!readable(table, 7 * sizeof(void*))) return false;
+            if (!readable(table, 7 * sizeof(void*))) return "vtable-unreadable";
+            const auto valid_method = [module](void const* method)
+            {
+                MEMORY_BASIC_INFORMATION entry{};
+                return method && VirtualQuery(method, &entry, sizeof(entry)) &&
+                    entry.AllocationBase == module && entry.State == MEM_COMMIT &&
+                    !(entry.Protect & PAGE_GUARD) &&
+                    (entry.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+            };
             const auto version = read_at<std::uint32_t (*)(void const*)>(table, 2 * sizeof(void*));
             const auto unique_id = read_at<std::uint64_t (*)(void const*)>(table, 4 * sizeof(void*));
-            if (!unique_id || !version || unique_id(instance) != 0xBD869D3E87EF7D51ULL || version(instance) != 1)
-                return false;
+            if (!valid_method(reinterpret_cast<void const*>(unique_id)) ||
+                !valid_method(reinterpret_cast<void const*>(version))) return "identity-method-invalid";
+            if (unique_id(instance) != 0xBD869D3E87EF7D51ULL) return "interface-id-mismatch";
+            if (version(instance) != 1) return "interface-version-mismatch";
             const auto placement = read_at<IedEquippedPlacement>(table, 6 * sizeof(void*));
-            MEMORY_BASIC_INFORMATION entry{};
-            if (!placement || !VirtualQuery(reinterpret_cast<void const*>(placement), &entry, sizeof(entry)) ||
-                entry.AllocationBase != module)
-                return false;
+            if (!valid_method(reinterpret_cast<void const*>(placement))) return "placement-method-invalid";
 
-            LONG result = DetourTransactionBegin();
-            if (result != NO_ERROR) return false;
+            detour_result = DetourTransactionBegin();
+            if (detour_result != NO_ERROR) return "detour-begin";
             s_ied_interface = instance;
             s_ied_equipped_placement = placement;
-            result = DetourUpdateThread(GetCurrentThread());
-            if (result == NO_ERROR)
-                result = DetourAttach(reinterpret_cast<PVOID*>(&s_ied_equipped_placement),
+            detour_result = DetourUpdateThread(GetCurrentThread());
+            if (detour_result == NO_ERROR)
+                detour_result = DetourAttach(reinterpret_cast<PVOID*>(&s_ied_equipped_placement),
                     reinterpret_cast<PVOID>(&ied_equipped_placement_thunk));
-            if (result == NO_ERROR)
-                result = DetourTransactionCommit();
+            if (detour_result == NO_ERROR)
+                detour_result = DetourTransactionCommit();
             else
                 DetourTransactionAbort();
-            if (result == NO_ERROR) return true;
+            if (detour_result == NO_ERROR) return {};
             s_ied_interface = nullptr;
             s_ied_equipped_placement = nullptr;
-            return false;
+            return "detour-install";
         }
 
         template <class T>
@@ -1103,6 +1111,26 @@ namespace oar
 
     bool query_supported() { return s_query_ready.load(std::memory_order_acquire); }
 
+    void install_ied_placement()
+    {
+        if (s_ied_equipped_placement) return;
+        const auto provider = ied_provider_version();
+        if (!provider || *provider != Ied_Provider_Version || !query_supported())
+        {
+            logger::info("OAR IED historical placement unavailable phase=data-loaded reason={} provider={:08X}",
+                !provider ? "provider-missing" : *provider != Ied_Provider_Version ?
+                    "provider-version-mismatch" : "query-unavailable", provider.value_or(0));
+            return;
+        }
+        logger::info("OAR IED placement adapter available: three native placement/shield predicates, current source equipment/configuration; native registration unverified");
+        LONG result = NO_ERROR;
+        const auto reason = install_ied_placement_hook(result);
+        if (reason.empty())
+            logger::info("OAR IED historical placement available phase=data-loaded");
+        else
+            logger::info("OAR IED historical placement unavailable phase=data-loaded reason={} error={}", reason, result);
+    }
+
     IedWeaponPlacements capture_ied_placements(RE::Actor& source, std::array<std::uint32_t, 2> const& hands)
     {
         IedWeaponPlacements placements{};
@@ -1441,17 +1469,6 @@ namespace oar
         if (request_animations)
             s_animations = request_animations(OAR_API::Animations::InterfaceVersion::V1, Plugin::Plugin_Name.data(), Plugin::Plugin_Version);
         logger::info("OAR Animations V1 mapping API {}", s_animations ? "available" : "unavailable; world replacement identity remains unknown");
-        const std::optional<uint32_t> ied_version = ied_provider_version();
-        if (!ied_version)
-            logger::info("OAR IED placement adapter: provider unavailable; native registration unverified");
-        else if (*ied_version != Ied_Provider_Version)
-            logger::info("OAR IED placement adapter: provider version mismatch ({:08X}); requires embedded 1.0.2.0", *ied_version);
-        else
-        {
-            logger::info("OAR IED placement adapter available: three native placement/shield predicates, current source equipment/configuration; native registration unverified");
-            if (query_verified)
-                logger::info("OAR IED historical placement {}", install_ied_placement_hook() ? "available" : "unavailable");
-        }
         s_ready.store(true, std::memory_order_release);
         s_query_ready.store(query_verified, std::memory_order_release);
         logger::info("OAR {}.{}.{} hooks installed: ConditionBase::Evaluate + NumericValue::GetValue; preview scopes only; active query {}",

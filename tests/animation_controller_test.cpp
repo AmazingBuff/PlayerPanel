@@ -166,7 +166,13 @@ void retained_left_items_select_their_own_idle_after_the_right_weapon_is_removed
     const auto staff = idle_target(weapon_form_from_hands(HandKind::kEmpty, HandKind::kStaff),
         true, Default_Unarmed_Idle);
     assert(staff.form == WeaponForm::kStaff);
-    assert(staff.bases().front() == "Animations\\StaffLeft_Idle.hkx");
+    const auto left_bases = staff.bases();
+    assert(left_bases.front() == "Animations\\Staff_Idle.hkx");
+    assert(left_bases.at(1) == "Animations\\StaffLeft_Idle.hkx");
+    assert(left_bases.back() == "Animations\\StaffRight_Idle.hkx");
+    assert(std::ranges::contains(panel_base_animation_names(), left_bases.front()));
+    const auto right_staff = idle_target(WeaponForm::kStaff, false, Default_Unarmed_Idle);
+    assert(right_staff.bases().front() == "Animations\\StaffRight_Idle.hkx");
 }
 void projected_transitions_never_query_legacy_candidates()
 {

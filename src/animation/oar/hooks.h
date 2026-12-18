@@ -28,6 +28,7 @@ namespace oar
     };
 
     bool install_hooks();
+    void install_ied_placement();
     [[nodiscard]] bool hooks_ready();
 
     struct AnimationSelection

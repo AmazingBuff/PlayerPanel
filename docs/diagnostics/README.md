@@ -2,7 +2,7 @@
 
 ## 原生动作驱动层（AE 1.6.1170，v236 后静态调查）
 
-[原生动画查询可行性与分阶段验收](../native-animation-query-feasibility.md)　直接查询资源与利用已有图预测片段两条路线，含阶段判据、十组用例、独立播放与回退要求。尚未上机验证。
+[面板动作编排与原生动画查询可行性](../native-animation-query-feasibility.md)　面板决定顺序，每段按指定装备上下文与世界侧同意图动作配对。[M2 卸剑](../native-animation-query-feasibility.md#m2)验证真实右手已空时能否先收剑再接左手法术待机。A、B 与保留私有图的方案分开判定，尚待上机。
 
 [从装备变化到行为图事件](native-action-driver-ae1170/README.md) · [调用点清单](native-action-driver-ae1170/sites.tsv)。已找到引擎查询动作事件名的独立路径。尚待核对实际加载的 IDLE 条件与暂停时的历史装备状态。未改变插件行为。
 
@@ -17,9 +17,11 @@
 
 **[v235 验证记录](world-crossbow-v235-20261217/README.md)**：2026-12-16 会话留下的两处弩缺陷——Equip 末尾翻转（v233b 的 `WEAPON→SHIELD` 交接混合）与 Unequip 正向重播（`CrossBow_Unequip` 原生 `speed=-1`）——已在 v235 修复。2026-12-17 01:05–01:08 会话日志 `43e5cf73…d30cc2` 确认：挂点只有 `WEAPON→WeaponBow→WEAPON`、无 `SHIELD`；`request 11/12` 卸装 `reversed=true`、镜像注释 `weaponSheathe@0.933`/`BeginWeaponSheathe@1.467`、`SCOPY WEAPON state=hidden`；0 条 `[E]`。复核发现左手保留法术时卸剑和卸斧误播装备片段。
 
-**[v236 左手保留法术时卸下单手武器](v236-retained-spell/README.md)**　路由与控制器离线测试通过，待上机验证收回武器后直接进入左手法术待机。
+**[v236 左手保留法术时卸下单手武器](v236-retained-spell/README.md)**　左手法术分支在 v237 日志中有卸剑和卸钉锤的记录。
 
-**[v237 左手保留任意装备时卸下右手武器](v237-retained-left-unequip/README.md)**　v236 上机确认法术分支通过，但盾牌、火把、双持、卷轴仍走 `WeapEquip` 重播拔武器（`request=41/43`）。`unequip_route` 删除 `sheathe_with_spell` 特判和 `WeapEquip` 回退，所有保留左手装备统一走 `Unequip`(12)；离线测试通过。**已上机（2026-12-18，日志随附）**：各保留左手装备均正确走 `Unequip` 并进入对应待机；遗留两处——左手有装备时右手单手剑 Unequip 未选 Smooth（`IsWeaponDrawn` 在卸装查询为 false）、右手法杖 idle 未叠加左手层（`StaffLeft_Idle.hkx` 不存在，世界图为 `Staff_Idle.hkx`）。
+**[v237 左手保留物品时卸下右手武器](v237-retained-left-unequip/README.md)**　上机记录覆盖法术、盾牌、火把。剑和钉锤 11 次进入状态 12，右手法杖 1 次进入状态 13。发现盾剑卸装替换、历史挂点和法杖配火把姿态问题。
+
+**[v238 卸装查询与法杖持火把复测](v238-unequip-staff-torch/README.md)**　校正收鞘阶段、延后 IED 接口初始化、区分火把左臂片段并调整左手杖待机候选。离线测试通过，待上机。
 
 ## 左手域投影结论（2026-12-11，取证完成、路由已按此修改）
 

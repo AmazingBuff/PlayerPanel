@@ -10,6 +10,29 @@
 PLUGIN_NAMESPACE_BEGIN
 namespace animation
 {
+    [[nodiscard]] inline oar::PreviewState preview_state(bool drawn)
+    {
+        oar::PreviewState state;
+        state.weapon_drawn = drawn;
+        for (char const* name : { "Speed", "SpeedSampled", "Direction", "TurnDelta", "IsSneaking",
+                 "IsSprinting", "IsSwimming", "bInJumpState", "IsInAir", "IsAttacking", "IsBlocking" })
+            state.graph_variables.emplace(name, 0.0f);
+        state.graph_variables.emplace("WeaponDrawn", drawn ? 1.0f : 0.0f);
+        state.graph_variables.emplace("IsEquipping", 0.0f);
+        state.graph_variables.emplace("IsUnequipping", 0.0f);
+        return state;
+    }
+
+    [[nodiscard]] inline oar::PreviewState transition_preview_state(ActionKind kind, bool removed_weapon)
+    {
+        // ActorState::IsWeaponDrawn stays true through kSheathing. A query for
+        // the outgoing weapon precedes the handoff to the new equipment idle.
+        const bool sheathing = kind == ActionKind::e_unequip && removed_weapon;
+        auto state = preview_state(kind == ActionKind::e_equip || sheathing);
+        if (sheathing) state.graph_variables.at("IsUnequipping") = 1.0f;
+        return state;
+    }
+
     struct Stage
     {
         ActionPrototype action;

@@ -70,14 +70,46 @@ namespace
         assert(panel_transition_bases(animation::WeaponForm::kOneHanded, true).front() == "Animations\\1HM_Unequip.hkx");
     }
 
-    void one_handed_torch_composes_complete_left_arm_and_removes_cleanly()
+    void weapon_removal_projects_the_sheathing_phase_only_during_the_transition()
     {
-        const animation::WeaponForm form = animation::weapon_form_from_hands(
-            animation::HandKind::kOneHandedWeapon, animation::HandKind::kTorch);
-        assert(form == animation::WeaponForm::kOneHanded);
+        using namespace animation;
+        const auto removal = transition_preview_state(ActionKind::e_unequip, true);
+        assert(oar::standing_predicate("IsWeaponDrawn", removal) == true);
+        assert(removal.graph_variables.at("WeaponDrawn") == 1.0f);
+        assert(removal.graph_variables.at("IsUnequipping") == 1.0f);
+        assert(removal.graph_variables.at("IsEquipping") == 0.0f);
+
+        const auto accessory = transition_preview_state(ActionKind::e_unequip, false);
+        assert(!accessory.weapon_drawn && accessory.graph_variables.at("IsUnequipping") == 0.0f);
+        const auto equip = transition_preview_state(ActionKind::e_equip, false);
+        assert(equip.weapon_drawn && equip.graph_variables.at("IsUnequipping") == 0.0f);
+        for (const bool drawn : { false, true })
+        {
+            const auto idle = preview_state(drawn);
+            assert(idle.weapon_drawn == drawn && idle.graph_variables.at("IsUnequipping") == 0.0f);
+            assert(!idle.hand_override);
+        }
+    }
+
+    void torch_layers_follow_the_body_family()
+    {
+        using namespace animation;
+        const auto form = weapon_form_from_hands(HandKind::kOneHandedWeapon, HandKind::kTorch);
+        assert(form == WeaponForm::kOneHanded);
         assert(panel_idle_bases(form).front() == "Animations\\1hm_idle.hkx");
-        assert(panel_torch_arm_bases().front() == "Animations\\Tor_1HMPose.hkx");
-        assert(std::ranges::find(panel_base_animation_names(), panel_torch_arm_bases().front()) != panel_base_animation_names().end());
+        const auto staff = weapon_form_from_hands(HandKind::kStaff, HandKind::kTorch);
+        assert(staff == WeaponForm::kStaff);
+        assert(panel_torch_arm_bases(form).front() == "Animations\\Tor_1HMPose.hkx");
+        assert(panel_torch_arm_bases(staff).front() == "Animations\\TOR_Idle.hkx");
+        for (auto supported : { form, staff })
+            assert(std::ranges::count(panel_base_animation_names(), panel_torch_arm_bases(supported).front()) == 1);
+        for (auto other : { WeaponForm::kNone, WeaponForm::kTorch, WeaponForm::kMagic, WeaponForm::kShield,
+                 WeaponForm::kBow, WeaponForm::kCrossbow, WeaponForm::kTwoHanded, WeaponForm::kDualWield })
+            assert(panel_torch_arm_bases(other).empty());
+    }
+
+    void torch_composes_complete_left_arm_and_removes_cleanly()
+    {
         const std::vector<std::pair<std::string, int>> body{
             { "NPC Root [Root]", 1 }, { "NPC Spine1 [Spn1]", 1 }, { "NPC L Thigh [LThg]", 1 },
             { "NPC R Hand [RHnd]", 1 }, { "NPC L Clavicle [LClv]", 1 }, { "NPC L UpperArm [LUar]", 1 },
@@ -100,6 +132,8 @@ namespace
 int main()
 {
     equipment_removal_preserves_query_hands_and_native_ied_boundary();
-    one_handed_torch_composes_complete_left_arm_and_removes_cleanly();
-    std::cout << "2 animation repair scenarios passed (engine-free policies and composition)\n";
+    weapon_removal_projects_the_sheathing_phase_only_during_the_transition();
+    torch_layers_follow_the_body_family();
+    torch_composes_complete_left_arm_and_removes_cleanly();
+    std::cout << "4 animation repair scenarios passed (engine-free policies and composition)\n";
 }

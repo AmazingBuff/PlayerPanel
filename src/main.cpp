@@ -51,6 +51,8 @@ namespace
             break;
         case SKSE::MessagingInterface::kDataLoaded:
             PLUGIN_NAMESPACE::animation::load_settings();
+            // IED publishes its interface during PostPostLoad, possibly after our listener.
+            PLUGIN_NAMESPACE::oar::install_ied_placement();
             PLUGIN_NAMESPACE::animation::behavior_graph::install_probe_liveness();
             PLUGIN_NAMESPACE::animation::behavior_graph::install_variable_write_probe();
             PLUGIN_NAMESPACE::animation::behavior_graph::install_child_sync_probe();

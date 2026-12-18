@@ -140,19 +140,6 @@ namespace
         return fallback;
     }
 
-    oar::PreviewState preview_state(bool drawn)
-    {
-        oar::PreviewState state;
-        state.weapon_drawn = drawn;
-        for (char const* name : { "Speed", "SpeedSampled", "Direction", "TurnDelta", "IsSneaking",
-                 "IsSprinting", "IsSwimming", "bInJumpState", "IsInAir", "IsAttacking", "IsBlocking" })
-            state.graph_variables.emplace(name, 0.0f);
-        state.graph_variables.emplace("WeaponDrawn", drawn ? 1.0f : 0.0f);
-        state.graph_variables.emplace("IsEquipping", 0.0f);
-        state.graph_variables.emplace("IsUnequipping", 0.0f);
-        return state;
-    }
-
     class LoadedAsset
     {
     public:
@@ -759,9 +746,10 @@ public:
             return;
         }
         proposal->stage = { action, selected };
-        if (observed.left_torch && action.form == WeaponForm::kOneHanded)
+        const auto torch_bases = panel_torch_arm_bases(action.form);
+        if (observed.left_torch && !torch_bases.empty())
         {
-            oar::AnimationSelection torch = select(source, panel_torch_arm_bases(), preview_state(true), *proposal, 3, activation);
+            oar::AnimationSelection torch = select(source, torch_bases, preview_state(true), *proposal, 3, activation);
             if (torch.found) proposal->torch_clip = std::move(torch);
             else logger::warn("ANIMATION TORCH actor={:08x} request={} outcome=body-only reason=arm-base-unavailable diagnostic='{}'",
                 actor_id, generation, torch.diagnostic);
@@ -1203,8 +1191,9 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
         });
         if (!bases.empty() && (projection_required || oar::base_animation(state.graph->characterInstance, bases).has_value()))
         {
-            oar::PreviewState preview = preview_state(!unequip);
-            preview.hand_override = transition_hands(unequip ? ActionKind::e_unequip : ActionKind::e_equip, previous_hands);
+            const ActionKind kind = unequip ? ActionKind::e_unequip : ActionKind::e_equip;
+            oar::PreviewState preview = transition_preview_state(kind, removed_weapon);
+            preview.hand_override = transition_hands(kind, previous_hands);
             if (unequip && !equipped_weapon)
             {
                 state.unequip_hands = previous_hands;
@@ -1215,7 +1204,6 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
             logger::info("ANIMATION actor={:08x} request={} transition={} form={} query-hands={} previous=({:08x},{:08x}) current=({:08x},{:08x})",
                 state.actor_id, state.generation, unequip ? "unequip" : "equip", weapon_form_name(form),
                 preview.hand_override ? "previous" : "current", previous_hands[0], previous_hands[1], observation.hands[0], observation.hands[1]);
-            const ActionKind kind = unequip ? ActionKind::e_unequip : ActionKind::e_equip;
             const auto handoff_hands = transition_handoff_hands(kind, previous_hands, observation.hands);
             const bool reversed = behavior_graph::panel_clip_projection::reversed_playback(projection.playback);
             state.queue(source, bases, { kind, form, false, handoff_hands, projection_required, reversed },

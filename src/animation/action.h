@@ -128,7 +128,9 @@ namespace animation
     case Form::kCrossbow: return { "Animations\\DLC01\\CrossBow_IdleHeld.hkx", "Animations\\Bow_IdleHeld.hkx" };
     case Form::kDualWield: return { "Animations\\DW1HM1HMIdle.hkx", "Animations\\1hm_idle.hkx" };
     case Form::kMagic: return { "Animations\\MRh_Idle.hkx", "Animations\\MLh_Idle.hkx" };
-    case Form::kStaff: return { "Animations\\StaffRight_Idle.hkx", "Animations\\StaffLeft_Idle.hkx" };
+    // The left staff branch in 0_Master uses Staff_Idle. Keep the explicit
+    // left-hand name as a fallback for projects which register that alias.
+    case Form::kStaff: return { "Animations\\StaffRight_Idle.hkx", "Animations\\Staff_Idle.hkx", "Animations\\StaffLeft_Idle.hkx" };
     case Form::kTorch:
         // The world's standing graph routes a held torch to the TOR_Idle clip, and the torch-aware
         // packs branch there (Malignis/Ashe Idle_Torch under their torch conditions); the idle
@@ -204,10 +206,14 @@ namespace animation
     }
 }
 
-[[nodiscard]] inline std::span<std::string_view const> panel_torch_arm_bases()
+[[nodiscard]] inline std::span<std::string_view const> panel_torch_arm_bases(animation::WeaponForm form)
 {
-    static constexpr std::string_view s_names[]{ "Animations\\Tor_1HMPose.hkx" };
-    return s_names;
+    // v237 world snapshots 24 and 29 show distinct torch contributors.
+    static constexpr std::string_view s_one_handed[]{ "Animations\\Tor_1HMPose.hkx" };
+    static constexpr std::string_view s_staff[]{ "Animations\\TOR_Idle.hkx" };
+    if (form == animation::WeaponForm::kOneHanded) return s_one_handed;
+    if (form == animation::WeaponForm::kStaff) return s_staff;
+    return {};
 }
 
 [[nodiscard]] inline std::span<std::string_view const> panel_base_animation_names()
@@ -233,7 +239,8 @@ namespace animation
             for (const bool unequip : { false, true })
                 if (const auto typed = one_handed_typed_base(weapon_type, unequip))
                     if (std::ranges::find(names, *typed) == names.end()) names.push_back(*typed);
-        for (std::string_view base : panel_torch_arm_bases()) names.push_back(base);
+        // TOR_Idle is already present through the torch idle family.
+        for (std::string_view base : panel_torch_arm_bases(animation::WeaponForm::kOneHanded)) names.push_back(base);
         return names;
     }();
     return s_names;
