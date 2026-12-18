@@ -59,7 +59,7 @@ SCENEGRAPH BUILD CharacterPanel-scenegraph-v235-crossbow-reverse-20261217-37e44d
 
 ### 3.3 其它武器回归（v236 复核更正）
 
-- 左手保留同一法术时，卸剑（请求 [4](CharacterPanel-v235-crossbow-20261217-0105.log#L2214)、[6](CharacterPanel-v235-crossbow-20261217-0105.log#L2923)）和卸斧（请求 [24](CharacterPanel-v235-crossbow-20261217-0105.log#L11684)）都正向播放了装备片段，触发 `weaponDraw`。此前按回到待机判定通过，漏检了过渡方向。见 [v236 复测步骤](../v236-retained-spell/README.md)。
+- 左手保留同一法术时，卸剑（请求 [4](CharacterPanel-v235-crossbow-20261217-0105.log#L2214)、[6](CharacterPanel-v235-crossbow-20261217-0105.log#L2923)）和卸斧（请求 [24](CharacterPanel-v235-crossbow-20261217-0105.log#L11684)）都正向播放了装备片段，触发 `weaponDraw`。此前按回到待机判定通过，漏检了过渡方向。见 [当前复测步骤](../v238-unequip-staff-torch/README.md)。
 - 左手为空时卸剑（请求 [9](CharacterPanel-v235-crossbow-20261217-0105.log#L3850)）选中 `1HM_Unequip.hkx`。弓（13–15）和法杖（16/17、19/22）未见同类问题。
 - 全程无崩溃，末尾 `ANIMATION ... lifetime reset` 正常收尾。
 
@@ -77,3 +77,6 @@ SCENEGRAPH BUILD CharacterPanel-scenegraph-v235-crossbow-reverse-20261217-37e44d
   未覆盖 `mt_idle` 模式、双持/盾/火把及中途换装。
 - `reversed` 仅由投影捕获的 `speed < 0` 决定；若某个武器族的卸载资产本身以 `speed > 0`
   正向播放，则仍按原方向处理（与 v235 之前一致）。
+
+
+进入时机仍待核对。[作者图](../g5-transition-probe-v5-20261119/hkx/0_master_default_state_subtree.txt#L304) 在进入卸装状态时给出 BeginWeaponSheathe 和 bowReset，面板在片尾才记录 BeginWeaponSheathe。方向通过不能推出完整事件语义一致。

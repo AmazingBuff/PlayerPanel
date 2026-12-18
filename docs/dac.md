@@ -1,16 +1,6 @@
-# Native DAC inventory sessions
+# DAC 临时效果与恢复
 
-## Purpose
-
-Let the actual Dynamic Animation Casting plugin prepare an equipment-driven non-combat idle and process accepted preview annotation events against the source Actor during InventoryMenu, then restore the captured animation-marker effect state when the inventory closes. SceneGraph remains the sole preview display owner. CharacterPanel no longer parses DAC TOML or emulates magic effects.
-
-The integration and offline inspector live under [src/animation/dac](../src/animation/dac/session.h), alongside the [OAR integration](oar-hooks.md) within animation. The `dac` namespace, native profile and external plugin installation remain unchanged.
-
-## Scope and non-goals
-
-This transaction covers bounded, self-targeted inert marker spells. It does not roll back inventory, equipment, Actor values, arbitrary scripts, projectiles or general magic gameplay. It does not create an Actor, advance the original behavior graph, send synthetic draw/sheathe events, or change rendering/calibration/graph retirement.
-
-Native DAC remains responsible for matching events, filters, exclusive groups and casting. CharacterPanel reads its loaded metadata only to decide whether the entire emitted event is safe to borrow and restore. It never edits DAC's configuration, rule vector, custom spells or cooldown/RNG state.
+原生 DAC 对真实来源 Actor 施加受控标记。只有当前会话的有效动作才允许消费注释。预览无法恢复的规则应拒绝整个事件。下列限制与签名来自已核验版本，旧数据和验证命令见[原始记录](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/dac.md)。
 
 ## Architecture and lifecycle ordering
 
@@ -39,46 +29,7 @@ cl /nologo /std:c++latest /EHsc /W4 /WX /I src tests/dac_event_match_test.cpp /F
 ./build/investigation-20261022/dac_event_match_test.exe
 ```
 
-No test framework, CMake target or runtime dependency is added. Game verification must show the original mixed-case event in `native call completed`, an observed marker revision and a subsequent actual Loop selection. The [axe pose/projection probe](animation.md#bounded-axe-pose-and-projection-evidence-2026-10-22) separately investigates the immediate equip size report; the matching fix is not evidence of a visual correction.
-
-## Opt-in annotation and marker evidence
-
-The existing default-false `[Diagnostics] DetailedAnimationTrace` setting enables a correlated chain without changing the event transaction. Restart after changing [CharacterPanel.ini](../config/CharacterPanel.ini). [ANIMATION ANNOTATION](animation.md#correlating-reported-issues) identifies latest request versus accepted request, action/index/path, event/clip time/loop and queue-native-DAC versus direct-no-dispatch. `DAC TRACE ... queued` records the actual existing annotation/preparation UI-task enqueue; it does not prove that the task ran or cast.
-
-`dispatch_now` adds `skipped` outcomes at its existing early returns: combined menu/world/retired/session-begin gate, source/rules unavailable, whole-event safety/no-match, missing instant caster, or final menu/world/retired/epoch/request-ticket gate. Preparation also records no-new-work, stale queued preparation and observe-only missing-source outcomes where known. Combined labels deliberately do not pretend to identify a narrower cause than the existing check supports. `request` is the queued/accepted event generation; `current-request` is diagnostic metadata for the latest requested generation. A retained old clip may enqueue an old ticket that correctly skips after a newer request. No gate, ticket, snapshot, restoration or dispatch spelling changes.
-
-Existing native-completed and restore records retain their meaning. In detailed mode, `DAC OBSERVED` reports non-dispelled Smooth markers when the effect signature or preview correction changes, or after a native dispatch with no revision change. Each dispatch produces at most one of these marker records. Queue, completion, observed revision, and OAR choice are distinct observations. Use the marker and choice records to verify paused activation and Loop readiness.
-
-Diagnostic formatting and marker reads stay behind the flag. New skip records use value/atomic metadata only, including inside existing ticket-lock branches; they do not call `session_epoch`, `smooth_markers` or engine marker enumeration while holding the session mutex. Marker enumeration happens on the actual existing operation thread, not the sink-flush timer. Routine coalesced `observe()` failures remain quiet to avoid per-poll spam. No extra UI tasks, casts, Evaluate calls or source graph events are introduced.
-
-For Smooth Start-to-Loop evidence, follow `ANIMATION ANNOTATION` → `DAC TRACE queued` → skipped or existing native-completed → `DAC OBSERVED` → `ANIMATION EFFECT-REV/PENDING-REV` → next query → authoritative `ANIMATION PANEL ... accepted`. Missing or exhausted detail is not evidence of success. Actual UI scheduling, paused markers/restoration and visuals remain **UNVERIFIED**. The [single budget case](../tests/diagnostic_trace_test.cpp) does not execute DAC; use the [dated in-game procedure](diagnostics/display-issues-2026-10-22.md#10-2026-10-23-装备上下文与火把分层修复待上机). The axe Start→Loop handover is still an open item there: the `Smooth_loop` annotation is cast and the loop marker is observed, yet boundary re-queries keep returning `accepted-same-asset`.
-
-## Dispelled effects in preview queries
-
-While the world is paused, Skyrim can leave a dispelled effect in the source Actor's list until the world updates. Native `HasMagicEffect` can still count that entry. The DAC UI observation records the full runtime effect ID for each instance and publishes a correction when a matching entry from a managed spell is dispelled and no non-dispelled instance qualifies. A qualifying instance from any spell still counts. **Active effects only** excludes inactive entries. Ordinary queries include inactive entries that are still present and not dispelled. [Source observation](../src/animation/dac/effects.cpp) · [Correction policy](../src/animation/dac/effect_presence.h)
-
-The current inventory session pairs the copied corrections with its effect revision. The animation controller reads that pair for each preview query, including refreshes of a saved transition intent. Closing inventory or resetting the world invalidates the corrections. The existing OAR adapter applies them only to core `HasMagicEffect` conditions for the same source Actor and preview clip, then applies OAR's negation rules. World queries and queries without a matching current correction use the original evaluator. [Session](../src/animation/dac/session.cpp) · [Preview query](../src/animation/controller.cpp) · [OAR evaluation](../src/animation/oar/hooks.cpp)
-
-The [two direct-compiled cases](../tests/dac_effect_presence_test.cpp) passed locally, and the preview exclusion is **game-verified on v128** (2026-11-26): 8 of 8 determinable weapon families reached idle Loop inside the panel, including the families v127 recorded as stuck on Start. The verdict records what this does and does not prove - chiefly that the exclusion branch has no log point, so the causal link rests on the selection sequence rather than a directly observed exclusion, and that `cause=effect-correction-change` cannot serve as that evidence because a dispelled managed effect leaves the signature as it enters the corrections. They cover the dispelled managed entry and the live entry with the same effect ID from another spell. Run from a Windows x64 developer prompt at the repository root with an existing `build` directory.
-
-```powershell
-cl /nologo /EHsc /std:c++latest /W4 /WX /I src tests/dac_effect_presence_test.cpp /Fo:build/dac_effect_presence_test.obj /Fe:build/dac_effect_presence_test.exe
-build/dac_effect_presence_test.exe
-```
-
-Smooth Moveset's in-game switch to Loop is pending.
-
-## Non-combat idle goal preparation
-
-`Session::prepare_idle` supports the supplied Smooth package's literal `Smooth_loop` protocol: loop-on, combat-off and combat-loop-off spells pass through the original native handler and the same whole-tag safety preflight as annotations. This explicit package goal is not generic phase inference or a reimplemented cast. Native filters still decide what applies.
-
-The transaction captures entry effects first. `smooth_idle_goal` derives expected persistent on-effect identities from native-loaded literal Spell/Ability records' constant casting types and off-keywords from instantaneous dispel records. No form IDs, TOML parser or virtual markers are introduced. `idle_goal_ready` observes actual non-dispelled effects: required on-markers must be active, matching OAR's on-marker question. Off-keyword holders are diagnostic context, not a separate readiness requirement. Call completion alone cannot publish a candidate.
-
-`IdlePreparation` exposes current-request pending/ready/failed progress. Each preparation request queues at most one native cast. An unchanged compatible refresh of a ready goal queues observation only. Refresh while preparation is pending starts one attempt for the newer generation; stale queued work is rejected. Retained compatible clip leases wait behind this gate, then pass the current query/generation/revision checks before acceptance. A failed goal not yet consumed by the controller may likewise receive a new attempt on a newer request; once the controller retains its direct fallback, compatible refresh skips preparation until equipment changes or its graph/controller lifetime resets.
-
-Coalesced UI observation invalidates readiness if markers disappear. Missing session/tag support, unsafe rules or a two-second observation timeout yields the stable base fallback rather than an automatic preparation/query/recast loop. Direct empty-hand MT_Idle bypasses preparation and annotation dispatch. These choices never replace the original entry snapshot; only the controlled effect groups actually touched are restored at UI close.
-
-Existing world/menu/request checks immediately before mutation reject obsolete work. UI close still restores original groups synchronously. Paused goal application/cleanup and restore visibility remain game-only evidence.
+No test framework, CMake target or runtime dependency is added. Game verification must show the original mixed-case event in `native call completed`, an observed marker revision and a subsequent actual Loop selection. The [axe pose/projection probe](world-equip-behavior.md) separately investigates the immediate equip size report; the matching fix is not evidence of a visual correction.
 
 ## Original binary compatibility and provenance
 
@@ -104,21 +55,6 @@ This binary lacks the later source's `isSprinting` field. Its small spell/custom
 
 Missing or mismatched original DAC disables native phase events with one diagnostic; detached preview playback remains available. Users keep their original DAC installation untouched and replace only CharacterPanel.dll. The plugin is not renamed, patched, rebuilt or deployed by this project.
 
-## Smooth Moveset compatibility boundary
-
-For the core equipment-driven non-combat idle goal, install the project's existing Skyrim/SKSE prerequisites, OAR, the supported original DAC binary above, and Smooth Moveset's own `Smooth Moveset.esp`, `SmoothMoveset.toml`, HKX files and OAR configs. No additional sequence-control plugin is needed for that mechanism. The known Smooth_loop event prepares real markers before OAR selects the eligible idle; accepted annotations maintain native state; folder names never schedule a playlist. This does not establish support for every equipment action or branch in the pack.
-
-| Branch | Config requirement | Current preview boundary |
-| --- | --- | --- |
-| Core non-combat idle phases | Smooth annotations, DAC rules/ESP markers and OAR conditions | Smooth_loop preparation and observed-readiness gating are implemented; game-time behavior remains unverified. The 16 supported DAC rule records are not proof of complete OAR branch coverage. |
-| Equipment placement | `IED_GearNodeEquippedPlacementHint` and `IED_GearNodePlacementHint` from `OpenAnimationReplacer-IEDConditionExtensions`, required condition version `1.0.0.0` | Native adapter with bounded historical dependencies; exact component schema and loaded provider embedded version `1.0.2.0` required (archive label `1.0.3`). Historical settings and explicit-node predicates use native reads. A changed weapon hand requires a matching placement saved before Unequip. Unknown historical predicates reject. |
-| Shield-on-back setting | `SDS_IsShieldOnBackEnabled` from the same provider, required condition version `1.0.0.0`, zero components | Reads the real source Actor setting through the provider's existing SDS interface. Needs its own provider-side SDS registration/prerequisites; not universally needed for core non-combat phases. |
-| Combat idle Start and Loop | `HasMagicEffect(TrueDirectionalMovement.esp\|0x804, Active effects only=false)` **OR** `IsCombatState == 1`, in addition to the other Smooth conditions | The current standing preview projects `IsCombatState` to zero. World combat alone therefore cannot satisfy this alternative in the preview; the TDM effect branch may satisfy the OR if present, but this panel deliberately clears Smooth combat markers for its non-combat goal. |
-
-IED placement is used by substantial equipment branches, including `1hm Equip Base` and `1hm Non-Combat Equip Base` with placement ID `<= 1`; back-weapon variants use `== 2`. The [native IED/SDS adapter](oar-hooks.md#native-ied-placement-conditions-2026-10-21) explicitly checks the three schemas above and leaves left/right, node, comparison, shield settings and negation to the provider's original `Evaluate`. Other names from this same matched provider retain their native current-source answers; their individual schema/required version is not checked by those three branches. The exact provider/version and dependency-specific historical-hand guards apply to all names. Smooth source configs contain 53 equipped-placement, 154 gear-node-placement and 32 SDS shield-setting occurrences; counts are static evidence, not successful selection. A native false remains false. Missing/mismatched providers, mismatches in the explicitly checked schemas, changed-hand equipped hints without a matching snapshot and unknown historical predicates reject; unrelated third-party conditions retain `third-party condition requires an explicit preview adapter`. These diagnostics concern the query boundary, not missing DAC phase state. Install IED and the original provider separately, with SDS prerequisites for its shield branch; PlayerPanel neither bypasses conditions nor supplies factories. Successful registration, native reads and hint freshness while paused still need game verification.
-
-The TDM predicate is an OR branch, not a universal prerequisite for the core non-combat phase path, and the two predicates are not both required. [Current query policy](../src/animation/oar/hooks.cpp), `evaluate_thunk`, supplies the combat-zero projection. These are static/config and implementation boundaries: native effect visibility while paused, restoration, visuals and complete pack compatibility still require game validation.
-
 ## Controlled scope and restoration
 
 Supported native-loaded rules use literal spells, self-targeting, zero resources/cooldown and chance one. Dynamic/custom spells, external targets, weapon/hand-node casts, replacement-casting globals and non-restorable spell records reject the whole preview event, even when another matching rule is supported. Native conditions are never reimplemented or weakened.
@@ -141,31 +77,6 @@ Snapshots contain values: source spell/effect/index, caster handle, source item 
 
 The pinned SDK declares `IPostCreationModification`'s destructor without defining a linkable implementation. The adapter uses a local borrowed MSVC mirror of its documented destructor/ModifyActiveEffect vtable slots for synchronous AddTarget; it does not guess an engine destructor address. Callback invocation and AddTarget results are checked, then the actual logical effect list is compared. A `MISMATCH` log is a restoration failure, not success. Dispelled entries are treated as logically removed. Exact paused engine cleanup and callback timing still require runtime verification.
 
-## Code and verification map
-
-| Path | Entry point |
-| --- | --- |
-| [session.h](../src/animation/dac/session.h), [session.cpp](../src/animation/dac/session.cpp) | `Session`, `effect_corrections`, `install`, `reset_world`, private MenuSink and UI-task lifetime |
-| [idle_goal.h](../src/animation/dac/idle_goal.h) | `IdlePreparation`, `IdleReadiness`, current-request progress |
-| [session_core.h](../src/animation/dac/session_core.h) | `SessionCore`, `EventTicket`, `EffectValue`, `Restoration` |
-| [native.h](../src/animation/dac/native.h), [native.cpp](../src/animation/dac/native.cpp) | `native_rules`, `native_dispatch`, exact identity and metadata preflight |
-| [native_profile.h](../src/animation/dac/native_profile.h) | generated exact binary identity, entry prefixes and field offsets |
-| [effects.h](../src/animation/dac/effects.h), [effects.cpp](../src/animation/dac/effects.cpp) | `restorable_spell`, last-contributor SDK adapter, `entry_scope`, `capture_effects`, `event_scope`, `restore_effects`, `observe_effects`, `smooth_idle_goal`, `idle_goal_ready` |
-| [effect_presence.h](../src/animation/dac/effect_presence.h), [dac_effect_presence_test.cpp](../tests/dac_effect_presence_test.cpp) | `dispelled_effect_corrections`, managed dispel filtering and live duplicate coverage |
-| [event_match.h](../src/animation/dac/event_match.h), [dac_event_match_test.cpp](../tests/dac_event_match_test.cpp) | `event_matches`, mixed-case matching and distinct loop-off boundary |
-| [script_attachment.h](../src/animation/dac/script_attachment.h), [script_attachment.cpp](../src/animation/dac/script_attachment.cpp) | `ScriptAttachment`, `read_script_attachment`, `permits_script_attachment`, `ScriptAttachmentCache::inspect` |
-| [dac_script_attachment_test.cpp](../tests/dac_script_attachment_test.cpp) | `script_free_markers_dispatch_despite_vm_handle`, `scripted_winning_override_rejects_without_running_instance` |
-| [inspect_binary.py](../src/animation/dac/inspect_binary.py) | read-only original DLL/PDB pairing, symbols/layouts and offline profile evidence |
-| [MIT-DAC.txt](../src/animation/dac/MIT-DAC.txt) | upstream MIT notice |
-
-## Interfaces and failure modes
-
-`prepare_idle` queues or observes the known goal; `idle_readiness` exposes observed progress. `Session::request` publishes the current animation generation; `dispatch` queues a literal annotation tag, `observe` coalesces native effect observation, and `revision` exposes only completed actual-state observations. `install` registers the private inventory lifecycle sink; `reset_world` invalidates old-world snapshots and queued work before their display records are released. The engine-free `SessionCore` owns immutable entry values and close/reset ticket invalidation.
-
-An unavailable profile leaves phase events disabled, without a parser fallback. Unsupported native rule scope and newly unrelated keyword collisions reject a whole event once. Missing original caster/source records, failed AddTarget/callback completion or a differing logical effect list produce restoration `MISMATCH`; no synthetic events or saved effect-pointer attachment are used to hide it.
-
-Definition failures appear in `DAC native spell ... rejected` with the MGEF ID and a specific reason such as `contributing plugin cannot be opened`, `compressed MGEF definition unsupported` or `MGEF definition attaches Papyrus scripts`. They disable the affected event before native dispatch. A marker with an unavailable file is never silently treated as script-free. The limited definition scanner does not parse DAC rules or provide a native-profile fallback.
-
 ## Dependencies and offline inspection
 
 The root project retains one CharacterPanel Release target/preset and its existing CommonLib/SKSE dependencies. There is no DAC build target, source fetch/patch route or tomlplusplus requirement. Runtime only needs the supported original DAC installation; PDBs, Python and LLVM tools are maintenance-time inputs, not runtime dependencies.
@@ -182,20 +93,12 @@ The inspector checks PDB GUID/age against DLL RSDS before emitting a profile. It
 
 Only original bytes and paired symbols establish compatibility. A maintainer must review the native entry/call path and reader layouts before adopting a different artifact. The tool never compiles, patches, loads, installs or deploys DAC. The unnecessary construction helpers and generated reference output were removed; prior immutable task records remain historical evidence only.
 
-## Verification and limits
+<a id="smooth-moveset-compatibility-boundary"></a>
 
-This compatibility change ran exactly two offline inspector cases: the supplied original DLL/PDB reproduced the profile and authoritative inspection; a known mismatched PDB was rejected before any new header was emitted. Original archive/DLL/PDB hashes remained unchanged. No original DAC was built or executed. CharacterPanel's Release configure/build remains the native compile check.
+## Smooth 与实测
 
-The current [two policy/preparation cases](../tests/animation_controller_test.cpp) use production policy/progress/transaction types and a narrow fake Actor boundary for default and direct MT_Idle behavior. They do not execute native dispatch, magic or parenting APIs. Prior paired/mismatched inspector evidence is separate and is not rerun for this policy change. See [build guidance](build.md#verification-and-limits).
+只按受支持动作包的 Smooth_loop 规则走原生处理。替换文件、效果状态和最终画面分开核对。查询排除已驱散实例，保留相同效果中仍有效的实例。查看 DAC OBSERVED、OAR CORRECTION、实际 Start/Loop 接受序列及关包 DAC restore。signature 变化优先时，缺少单独 correction-change 行不能判定修正失败。
 
-The 2026-10-21 attachment change adds exactly [two direct-compiled behavior cases](../tests/dac_script_attachment_test.cpp). They exercise the production stream scanner, cache and admission decision using synthetic plugin records: script-free markers with absent/empty VMAD pass despite a valid simulated VM handle; a scripted contributing override rejects before simulated dispatch without any running script. The second case first caches the original script-free file under the same runtime ID. The tests supply ID mapping at the engine boundary; they do not execute `GetFile()`, the SDK's full/light/master mapping or the game's virtual filesystem. No additional CMake test target is introduced.
+[已测结果](diagnostics/README.md)包括 r4 恢复 5 次、v128 的 8 个可判定请求和 v237 恢复 4 次。恢复匹配只覆盖已纳入的受控效果。待验证项包括中断重入、自定义规则、缺少原生依赖时的回退与异构模组环境。
 
-The earlier attachment work was offline-only. Later AE 1.6.1170/MO2 [r4 evidence](diagnostics/display-issues-2026-10-22.md#r4-session) records five matched controlled-effect restorations, not a complete validation of winning-record selection, ID mapping/VFS, timing, arbitrary side effects, visual parity or native lifetime. Inspect `DAC snapshot`, event/native revision, rejected-event and `DAC restore ... result=matched|MISMATCH` logs with the matching CharacterPanel binary. A native call-completed line is distinct from an observed effect revision. See the [historical follow-up summary](history-animation.md#dac-ied); original procedures are recoverable through [the source index](history-sources.md).
-
-## Invariants and safe modification
-
-Keep native processing in DAC, transaction authority in this module and clocks/poses in animation. Preserve epoch invalidation before restore/reset, no lock-held engine callbacks, immutable entry snapshots, current request/effect revision checks, safe group-based dispel and engine creation. Preserve last-contributor inspection, successful cache provenance and fail-closed unsupported definitions; never substitute VM handles or current instances for definition evidence. Scheduling follows SKSE's [UI queue](https://github.com/ianpatt/skse64/blob/master/skse64/Hooks_UI.cpp) rather than its separate [general task pool](https://github.com/ianpatt/skse64/blob/master/skse64/Hooks_Threads.cpp). Additional spell semantics need evidence and a genuinely restorable boundary; do not broaden the targeted MGEF scanner into a rule parser/emulator fallback, Actor graph dispatch or pointer resurrection. Retain `hash_combine`/`Amazing_Hash` for computed process keys.
-
-## Synchronized files and related history
-
-Maintain this document with [animation](animation.md), [README](../README.md), [Changelog](../CHANGELOG.md), [build](build.md), [OAR hooks](oar-hooks.md), [SceneGraph](scene-graph.md), [maintenance](code-maintenance.md), [runtime notes](../tools/scene_copy/README.txt), the DAC adapter/inspector sources and focused tests. Previous virtual marker parsing/projection and folder playlists are superseded; superseded experiment reports/logs are consolidated in [the historical summary](history-animation.md#dac-ied) and [recoverable source index](history-sources.md). Rendering and parked native graph retirement remain unchanged.
+[会话](../src/animation/dac/session.cpp) · [原生边界](../src/animation/dac/native.cpp) · [脚本附件检查](../src/animation/dac/script_attachment.cpp) · [许可](../src/animation/dac/MIT-DAC.txt)

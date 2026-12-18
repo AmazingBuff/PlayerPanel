@@ -36,7 +36,7 @@ AE32932 (0x54D720)
 
 ## 对投影的诊断意义
 
-投影通过 `write_inputs` 直接写入自己的根图变量数组。原生绑定以当前子图的 `variableIDMap` 和角色根图的映射解析索引，例如 `weapequip.hkx` 的局部 `var[12]` 对应根图中的 `iRightHandType`（该轮索引 `35`）。要观察赋值传到哪一层，应读取 `Weap_Equip_MSG+0x58` 和实际枚举子节点使用的 `+0x59`。 [根图绑定反汇编](../panel-equip-projection-20261204/README.md#native)
+投影通过 `write_inputs` 直接写入自己的根图变量数组。原生绑定以当前子图的 `variableIDMap` 和角色根图的映射解析索引，例如 `weapequip.hkx` 的局部 `var[12]` 对应根图中的 `iRightHandType`（该轮索引 `35`）。要观察赋值传到哪一层，应读取 `Weap_Equip_MSG+0x58` 和实际枚举子节点使用的 `+0x59`。 [根图绑定反汇编](../../world-equip-behavior.md)
 
 ## 证据来源
 

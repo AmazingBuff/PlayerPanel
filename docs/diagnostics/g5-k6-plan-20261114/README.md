@@ -1,46 +1,6 @@
-# C-G5-CAL K6：K5 仪器与数据计划（2026-11-14 预注册草案）
+# K5 记录与 K6 资格 · v103
 
-**状态（2026-11-14）：预注册（评审通过）。** 用户于 2026-11-14 批准本计划（含 §二两轨制裁定与 Track 2=B 方向），按 §八 顺序实施；实现与运行记录随后在本目录登记。本文闭合 [CAL v1 §三 K6](../../independent-behavior-graph.md#c-g5-cal-v1) 的四项要求——仪器范围、两个控制的就绪清单、采集/分析版本及预算——并裁定 [K1-C4 NOT MATCHED](../g5-k1-census-20261114/README.md#八k1-c4-源候选资源对照与裁定) 的直接后果：OAR 资源策略（§二）。
-
-**前置阅读**：[第二会话总结](../test-results-20261118.md#g5-qualification) §七 + [CAL v1 契约](../../independent-behavior-graph.md#c-g5-cal-v1) 全文。K1/K2/K3/K4/K2-C4 的既有证据不得外推；本计划引用的全部数字均来自已登记文档，不新增事实。
-
-## 一、目标与边界
-
-| 项 | 本计划交付 | 不覆盖 |
-| --- | --- | --- |
-| OAR 资源策略 | 三选一裁定（§二），决定 K5 采样与姿态对照设计 | 任何 MO2/模组列表实际改动（Track 2 方向须用户批准，§十） |
-| K5 仪器范围 | 候选/源两侧完整采样、层/权重/混合审计、寿命与 generation 对账的范围与固定格式（§三、§四） | 仪器实现（评审后另立实现预注册） |
-| 控制就绪清单 | 控制 A / 控制 B 的 READY 边界与缺口（§五） | CAL2 三进程/120 代驱动协议（另行预注册） |
-| 预算 | 按 CAL v1 §五.7 预先固定每进程工件上限（§四） | — |
-| K5 判据 | 预注册判据 K5-1…K5-8（§六） | 姿态等价结论、`tau_*`、G5 关闭 |
-
-**明确不做**：不产生 `tau_p/tau_r/tau_s/epsilon_t`；不关闭 K1/K5/K6/G5；不把 K5 判据通过说成姿态等价；不改写 K1-C4 的 NOT MATCHED；不做任何跨侧姿态比较（Track 1 无跨侧配对）；不改产品代码路径（仪器全部默认 off，off 时输出与 v102 逐字节一致）。
-
-## 二、OAR 资源策略（K1-C4 NOT MATCHED 的裁定）
-
-证据基线（全部为已登记事实）：
-
-1. 两侧 clip **家族**对齐（equip=`1HM_Equip`、unequip=`1HM_Unequip`，K2-C3），但 `data FNV` 六族中仅 SCAR dummy 一族同字节；
-2. 源侧 OAR 在窗口内自行切换资源（MT_Idle 20.0 s→18.0 s、MLh_Idle/1HM_Idle 短版→长版，binding-index 同步漂移），且 panel-open 时刻 idle 栈随世界状态变化（SVFI `MT_Idle` 栈 vs Smooth 1HM 栈，两轮不同）；
-3. leaf name 与 binding-index 均不能当跨阶段/跨运行身份，只有 `data FNV`（或完整路径+内容哈希）可区分资源；
-4. K1-C1 已登记当前模组全量 winner map（24,204 生效路径含 SHA-256）与 14 个观测 FNV 的逐条落位；
-5. 行为链闭包 23 文件与 A1 逐位一致——OAR 替换只作用于动画数据，不改图结构；clip 家族选择由图结构决定，不随资源变化。
-
-### 三选项分析
-
-| 选项 | 内容 | 能解决 | 不能解决 | 单独采用后果 |
-| --- | --- | --- | --- | --- |
-| **A 冻结断言** | 保持现模组；K5 每个相位边界的活动 clip `data FNV` 必须落在 K1-C1/v101/v101b/v96a 已登记集合内（按相位登记**集合**而非单值，容纳源侧合法自切）；出集 FNV 记 drift 行 | 检测 OAR 漂移、防止采样被污染；保持冻结场景（K2-C1/C2、v96a 两次复现链）全部连续性 | 源/候选同名 clip 仍是不同资源——**同资源配对在定义上不成立** | 姿态对照无可比对 |
-| **B 关闭动态替换** | 姿态对照批次改用关闭 OAR 替换的 MO2 档（或等效最小配置），两侧加载同一份确定性资源；批次前用 v101 census 仪器重登记资源集 | 使源/候选同资源配对**在定义上成立**（同 `data FNV`）；姿态等价有明确定义 | 改变源侧世界状态（用户可见环境变更）；冻结场景的 OAR 命中登记作废、需新档重验 hands/drawn/armor 逐字一致（K2-C2 的变量/事件账本不受影响） | 触碰用户环境，须批准 |
-| **C 分组比较** | 仅在 `data FNV` 相同的组内配对；不同组标 NOT-PAIRED，排除出容差样本；同名不同实例以 stable-id 消歧（census 已证必要：MT_Idle 同节点两实例） | 资源身份记账正确，绝不误配 | 现模组下同字节跨侧组仅 SCAR dummy → 跨侧姿态配对几乎为空 | G5 姿态等价不可证伪 → 按门 1 规则"若无法建立可观测配对，停止正式路径，另立原生输出/混合证据审计范围" |
-
-### 裁定：两轨制
-
-- **Track 1（K5 仪器资格采样，本计划范围）= A + C**：现模组、现冻结场景。K5 的对象是**仪器完整性**（计数/层/权重/混合/寿命对账），不是跨侧姿态等价；保持 v96a/K2/K3/K4 证据链连续。A 的断言集 + C 的分组记账规则进 K5-7 判据。
-- **Track 2（姿态对照批次，K5 之后另批）= B + C**：关闭 OAR 替换的新批次，自带 census 重登记与新档 hands/drawn/armor 重验；C 的分组规则继续作为记账防线（任何残余条件性替换按组排除）。层/权重/混合资格结论可从 Track 1 **转移**至 Track 2（依据：行为链闭包逐位一致，混合语义由图结构决定，不随动画数据变化；该转移声明写入 Track 2 预注册并接受复核）。
-- **回退**：若用户否决 B（不愿改 MO2 档），Track 2 退化为 C-only——现状下配对组仅 SCAR dummy，G5 姿态等价按门 1 规则**停止正式路径**，另立审计范围；该后果如实登记，不放宽判据、不以 dummy 姿态宣称等价。
-
-**Track 2 不在本计划实施范围**：其 MO2 档、census 重登记与新档重验在 K5 关闭后于 Track 2 预注册中冻结，属用户批准事项（§十）。
+历史判据摘录，保留原节号。[完整预注册与逐轮记录](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-k6-plan-20261114/README.md) · [实际裁定](../../independent-behavior-graph.md)
 
 ## 三、K5 仪器范围
 
@@ -83,13 +43,6 @@
 - 新 INI 键（名称实现预注册冻结）：`K5FullSample` / `K5LayerAudit` / `K5Reconciliation` 三开关，默认 off；off 时全部输出与 v102 逐字节一致。
 - 格式/预算变更只允许发生在任何采集之前；采集后变更 → 新批次另登记（CAL v1 §五.7）。
 
-## 五、两个控制的就绪清单
-
-| 控制 | 当前状态（已登记） | K5/CAL2 前缺口 |
-| --- | --- | --- |
-| **A 解析采集控制** | `CALIBRATED_OFFLINE_A_ONLY`（`capture_pose_sample` → `.6f` 文本 → 离线度量；raw bits 逐位吻合、无 poison） | 无缺口。约束：K5 不得改动该采集/格式路径；若改，先重跑 A 再采新数据 |
-| **B 原生单层控制** | READY（bounded）：`female\mt_idle.hkx` 113,920 B `0EF8248C…BCD73C7`、9 个固定时间、候选图 MT_Idle binding（`binding_index=1022`、map 0..98）、单层直接 `SamplePartialTracks`、v100a 进程；B2 PASS（891 轨 / 8,910 分量 / 0 violation / 最大比值 0.4860），B1 位精确 FAIL 保留在案 | **进程数**：CAL v1 §五.1 要求 B 三个独立进程，现有合格进程 1 个（B2）。缺口 2 个，由 CAL2 协议补齐（另行预注册）。K5 不要求、也不宣称 B 已三进程 |
-
 ## 六、K5 运行协议与预注册判据（实现评审后冻结执行细节）
 
 **运行协议（草案）**：两侧各一次窗口、一次会话：
@@ -110,33 +63,6 @@
 | K5-8 运行完整 | 零 `[E]`、无崩溃、DLL/PDB/INI/存档身份匹配、预算未超 | 任一不满足 → 该轮 INVALID |
 
 **裁定语义**：K5-1…K5-8 全过 → **K6 关闭**（K5 仪器资格成立，限定 Track 1 场景）；仍不产生 `tau_*`、不关闭姿态等价/G5、不等于 CAL2 READY。K5-5 的缺项清单决定门 1"层/权重/混合"子项是闭合还是带缺项转 Track 2/CAL2——两种结局都如实登记，不写成已闭合。
-
-## 七、分析版本与工具
-
-- 离线解析脚本入仓（实现预注册定名，如 `tools/k5_reconcile.py`），运行记录登记脚本版本 + SHA-256；分析只读运行工件，不改判据。
-- 分位数/度量/容差推导规则全部引用 CAL v1 §六/§七；本计划不新增任何 epsilon 或阈值。
-- 工件解析失败 → 对账行登记，不静默跳过。
-
-## 八、评审后的实施顺序与提交拆分
-
-1. **实现预注册**：代码触点、键名、`K5 LAYER` 字段全表、新工件 header 字节布局——先冻结再动代码。
-2. K5 仪器实现（默认 off；off 路径逐字节不变断言）。
-3. 构建 + 部署 v103 诊断档（v102 三件套备份先行）。
-4. 候选侧 + 源侧各一次运行（§六协议）。
-5. 离线对账 + 判据裁定 + 登记（含偏差登记，如有）。
-6. CAL2 三进程/120 代驱动协议预注册（独立于 K5）。
-
-提交拆分：`docs(g5-k6): 预注册 K6 计划（评审通过版）` → `feat(g5-k5): 仪器实现` → `docs(build): v103 构建部署` → `docs(g5-k5): 运行记录与裁定`。
-
-`Documentation Impact: update`：K6 关闭时同步 [independent-behavior-graph.md](../../independent-behavior-graph.md) 账本行（K6 状态）与文首状态行、[README](../../README.md)、[history](../../history.md)、[CHANGELOG](../../CHANGELOG.md) 入口；不可回写旧运行结论。
-
-## 九、待用户决策事项
-
-| # | 决策 | 影响 |
-| --- | --- | --- |
-| 1 | 本计划评审（重点：§二两轨制裁定与 Track 2=B 方向确认） | 未评审不实施 |
-| 2 | Track 2 关闭 OAR 替换的 MO2 档（K5 之后才需要；否决则姿态等价按门 1 停止规则另立审计范围） | 用户环境变更，需批准 |
-| 3 | （会话外既挂）52 提交 push 与否；`build/hkx-audit/`、`build/k1-c1/` 遗产收编与否 | 与 K6 无耦合 |
 
 ## 十、实现预注册（2026-11-14，评审通过后冻结；实现前零采集）
 
@@ -209,82 +135,6 @@ data_fnv u64 | blockoff_fnv u64 | map_fnv u64 | map_count u32
 - **off 路径字节不变断言**：三键全 off 时，本次改动产生的全部输出行不存在；既有输出（含 `K3 SNAPSHOT`、`K1 CENSUS`、`ANIMATION WORLD`、`INDEPENDENT GRAPH` 各行）逐字节与 v102 同键位行为一致。构建后以 v96a 基线 INI（全 off）+ K5 三键 on 各起一次短窗验证（不采正式数据）。
 - K3/K5 互斥：`K5FullSample` on 且 `ObservationSnapshot` on → K3 抑制行；只 K3 on → 行为与 v98 完全一致（K3 代码路径零改动）。
 
-## 十一、v103 run 1（候选侧）记录（2026-11-14 22:00–22:01）
-
-**运行身份**：v103 `CharacterPanel-scenegraph-v103-g5k5-fullsample-9e83ff8e8f-cl94faaed0c6-20261114T134329Z`（DLL `8c3857a3…` / PDB `49581217…` / inject 运行档 `76f2bebb…`，见 [build.md v103 节](../../build.md#v103-g5k5-fullsample-20261114)）。存档 = Save116（Elif #116）；panel 窗口链 = v96a/v102 同链：inject → 同帧 5 写 prime + `WeapEquip` → equip 120/120（`fixed-equip-budget`）→ settle target 87 / settled 101（`baseline-default=1 baseline-nodes=122`）→ `Unequip` id=144 → unequip completed=129（`state-12-to-0`）。`hands=(560c2a4c,00043324) drawn=false` 与 v102 run 1 **逐字一致**；源侧 panel-open OAR 栈本轮 = SVFI（K1-C4 已登记的世界状态漂移现象，第三次观测）。零 `[E]`、无崩溃（clean tail）。
-
-| # | 判据（候选侧） | 读数 | 裁定 |
-| --- | --- | --- | --- |
-| K5-1 | expected==visited==recorded | `K5 RECON side=candidate expected=249 attempted=249 recorded=249 missing=0 truncated=0 dropped=0`；分段 equip 120 + unequip 129（与 v98 的 249 一致） | **PASS** |
-| K5-2 | 双读逐位一致 | `two-read-bad=0`（全 249 代） | **PASS** |
-| K5-3 | 分母完整 | 全部记录 `track_count=116`（离线复核 0 失配）；reference/default-fill 轨在 raw 位值中保留 | **PASS** |
-| K5-4 | 对账闭合 | 工件大小精确 = 116 + 249×5,664 = 1,410,452 B；JSON 账本与 RECON 行互洽；`clip-overflow=0 write-failed=0 identity-failed=0 drift-records=0` | **PASS** |
-| K5-5 | 层/混合资格 | 4 审计点齐全（post-activate/equip-mid/equip-settle/unequip-complete），`missing=0 overflow=0 identity-failed=0` 全部；walked=97/94/122/113。unknown 类 328 行（约 12 个 vtable 地址，主簇 `7ff6a66306d8`×142、`7ff6a6630aa0`×84）= 无 CommonLibSSE VTABLE 常量的类（`hkbBlendingBehavior` 等）——**显式缺项清单按 §10.4 声明成立**，逐骨/通道权重与 blend/mask/additive 语义带缺项转门 1 未闭合项 | **PASS（带缺项清单）** |
-| K5-6 | 寿命/generation | 逐代连续无缺口（equip 1..120、unequip 1..129 离线复核）；clip 激活窗口完整可导出（见下表）；失效/取消**未触发**（两段 outcome=completed、零 invalidation）——登记"未触发"，不记"通过" | **PASS（取消未触发，如实登记）** |
-| K5-7 | 资源断言 | 离线对账 7 个唯一 (名,bidx,FNV,map_count,map_fnv)，**7/7 data FNV 命中 v101 登记集合**（含 Vanargand MT_Idle map_count=99 + map FNV `077954859409395E`）；出集 = 0 | **PASS** |
-| K5-8 | 运行完整 | 零 `[E]`、无崩溃、DLL/PDB/INI 身份匹配、预算未超（2.07 MiB cap 实际 1.35 MiB） | **PASS** |
-
-**clip 激活窗口（离线自 bin 导出；层重叠 = 门 1 预期形态）**：
-
-| 段 | clip（裸名） | data FNV | bidx | 窗口（completed 步） | 条数 |
-| --- | --- | --- | ---: | --- | ---: |
-| equip | mt_idle（Vanargand） | `F56EE150…` | 1022 | 1..1 | 1 |
-| equip | 1hm_equip | `12A77CD1…` | 22 | 1..98 | 98 |
-| equip | 1hm_idle / mlh_idle / scar dummy | `C62C233B…` / `DAD1F1C9…` / `8728A54A…` | 23/949/15073 | 87..120 | 各 34 |
-| unequip | 1hm_unequip | `4DED5EAF…` | 75 | 1..129 | 129 |
-| unequip | 1hm_idle / mlh_idle / scar dummy | 同上 | 同上 | 1..12 | 各 12 |
-| unequip | mt_idle（Ashe） | `722C8A1E…` | 11915 | 129..129 | 1 |
-
-equip 段 87–98 为 `1HM_Equip` 与 idle 栈的重叠混合（settle 点前后混合带）；unequip 段 1–12 为 idle 栈 blend-out 残留；step 129 回到 MT_Idle（Ashe）与 state-12→0 完成点一致。
-
-**工件**（归档于 [docs/diagnostics/](../)）：
-
-| 文件 | 字节 | SHA-256 |
-| --- | ---: | --- |
-| [日志](../CharacterPanel-g5k5c-v103-run1-20261114-2200.log) | 247,907 | `c867daf6939f673552d9cd1b89873e873a5669f4daa4bf6114d3e5d810a12d2b` |
-| [CPK5 快照](../CharacterPanel-g5k5c-v103-run1-20261114-2200.bin) | 1,410,452 | `71998840f32b3725fe6944e9721b5fdf772dbbacfde83393be781135979f0be5` |
-| [JSON 账本](../CharacterPanel-g5k5c-v103-run1-20261114-2200.json) | 771 | `48b7d295922649f24ab3e8598ce6179198f868e07365a510feb92082bdfe2a97` |
-
-**离线对账工具**：[tools/k5_reconcile.py](../../../tools/k5_reconcile.py)（SHA-256 `c977c9ea1ce67c0c7070884749ec071c781cd95c330a54c917e194f6e978a9af`）。登记两条实现事实：① 运行时 `animationName` 为完整动画路径（`Animations\1HM_Equip.hkx`），节点 `hkbNode::name` 才是裸名（`DG_1hmEquip` 等）——工具以裸名（剥前缀/扩展名、大小写折叠）作匹配键、data FNV 为身份（K1-C4 不变），属比较侧归一化，不判据变更；② SCAR dummy 的 binding-index 本轮 = 15073（v101 = 15078）、MT_Idle = 11915（v101 = 11909）——跨运行 binding-index 漂移再现，K1-C4"binding-index 非身份"结论再次成立。
-
-**裁定（候选侧）**：K5-1/2/3/4/6/7/8 = PASS，K5-5 = PASS（带缺项清单）。**K5 整体仍开放**——源侧（run 2：`SamplingLiveness=on` + source 档，F7 probe 窗口）未运行；`tau_*` 不产生；姿态等价/G5 不关闭。
-
-## 十二、v103 run 2（源侧）记录与 K6 收官（2026-11-14 22:29–22:30）
-
-**运行身份**：v103 同 DLL（`8c3857a3…`）+ source 运行档 `21bd938b…`（`IndependentGraph=off`、`SamplingLiveness=on`、`K5FullSample=true`、`K5Reconciliation=true`）。登记一条过程事实：22:25 的第一次启动仍加载 inject 档（换档未落位），无任何 K5 数据产生，作废重跑；换档后本轮为首个源侧窗口。存档 = Save116；F7 probe 窗口 20 s 正常 `expired`，`pinned-apply-entries=906 = paired-completions=906`（配对零失配）。零 `[E]`、无崩溃。
-
-| # | 判据（源侧） | 读数 | 裁定 |
-| --- | --- | --- | --- |
-| K5-1 | 完整采样、cap 未在完成前耗尽 | `K5 SOURCE close records=906 attempted=906 dropped=0 overflow=false no-pose=0 write-failed=0 open-failed=false`；`K5 RECON side=source expected=906 recorded=906 missing=0 truncated=0`；cap 1,400 实用 906，**equip（56 条）与 unequip（67 条）及收鞘 idle 全部在窗口内** | **PASS** |
-| K5-2 | 双读逐位一致 | `two-read-bad=0`（全 906 apply） | **PASS** |
-| K5-3 | 分母完整 | 全部记录 `track_count=116`（离线复核 0 失配） | **PASS** |
-| K5-4 | 对账闭合 | 工件精确 = 124 + 906×5,652 = 5,120,836 B（预算 8 MiB 实用 4.88 MiB）；JSON 账本与 RECON 行互洽 | **PASS** |
-| K5-6 | 寿命/generation | seq 1..906 连续无缺口；TSC 严格单调；clip 时间线完整（见下表）；失效/取消未触发 | **PASS（取消未触发，如实登记）** |
-| K5-7 | 资源断言 | 9 个唯一 (名,bidx,FNV)：**7 个命中 v101b 登记集合**（1HM_Equip `81FD1988…`、1HM_Unequip `4D885DE5…`、1HM_Idle `AE1527A6…`、MLh_Idle `13D0592A…`、短版 idle 对 `22C9C4BF…`、SCAR dummy `8728A54A…`）；**2 个声明缺口** = MT_Idle 新 FNV `08E65508BDEB4443`（bidx 12219）与 `C95CED0358CB90A6`（bidx 12222）——裸名在已声明栈名集内，按 §10.5 登记为声明缺口（K1-C4"源侧栈随世界状态切换"再现：MT_Idle 资源跨窗口第三、四个版本），不是未声明漂移；出集未声明 = 0 | **PASS（2 声明缺口登记）** |
-| K5-8 | 运行完整 | 零 `[E]`、无崩溃、DLL/INI 身份匹配、预算未超 | **PASS** |
-
-**clip 时间线（seq 1..906，离线自 bin 导出）**：
-
-| seq 区间 | clip | data FNV | 裁定 |
-| --- | --- | --- | --- |
-| 1..217 | mt_idle（bidx 12222） | `C95CED03…` | 声明缺口（装备前 idle） |
-| 209..264 | 1hm_equip | `81FD1988…` | REG |
-| 257..354 | mlh_idle / 1hm_idle（短版，bidx 11611/9040） | `22C9C4BF…` | REG |
-| 257..598 | scar_1hmreadydummy | `8728A54A…` | REG |
-| 355..598 | mlh_idle / 1hm_idle（长版，bidx 8975/8995） | `13D0592A…` / `AE1527A6…` | REG |
-| 592..658 | 1hm_unequip | `4D885DE5…` | REG |
-| 649..906 | mt_idle（bidx 12219） | `08E65508…` | 声明缺口（收鞘 idle） |
-
-短版→长版 idle 栈切换（355 处）与 v101b 观察的 OAR 窗口内自切资源现象一致；1HM_Equip/1HM_Unequip 与 idle 栈的重叠区间为层混合带（门 1 预期形态）。**旁注（不改变既有裁定）**：本窗口 `b3-equal=906/906`、`b4-equal=906/906`——B3/B4 在第二会话同链再现，K4 的 v97d 登记范围不变，此为额外复现观察。
-
-**工件**：
-
-| 文件 | 字节 | SHA-256 |
-| --- | ---: | --- |
-| [日志](../CharacterPanel-g5k5s-v103-run1-20261114-2229.log) | 265,950 | `bdfbd64fec6cc1ea4152c651f1dc232fab8c0e1c2b39b3815a5b6312154dd5e0` |
-| [CPK5 源快照](../CharacterPanel-g5k5s-v103-run1-20261114-2229.bin) | 5,120,836 | `44d5c33723346fc4daaa108c62d1fb99b23bb0edb70e7b7176c06fc8304c4c53` |
-| [JSON 账本](../CharacterPanel-g5k5s-v103-run1-20261114-2229.json) | 618 | `91849ee6a7aa7fe4e511da8957b0286d6c7dfcc5df3a01e6d582d405246162e4` |
-
 ## 十三、K6 关闭裁定
 
 **K5-1…K5-8 两侧全部 PASS → K6 关闭（限定范围）**：
@@ -293,5 +143,3 @@ equip 段 87–98 为 `1HM_Equip` 与 idle 栈的重叠混合（settle 点前后
 2. **K6 关闭即 CAL v1 §三 K1–K6 全部有证据**：K1-C1/C2/C3/C4 登记（C4 NOT MATCHED）、K2-C1/C2/C3/C4 登记/READY、K3 两侧、K4 本会话边界 + 本轮 b3/b4 复现、K5 收官、K6 本文档。**CAL1 资格门形式上齐备，但 K2-C4 控制 B 仍为 bounded READY（1 个合格进程，3 进程要求归 CAL2）、K1-C4 NOT MATCHED 与 K5-5 缺项清单是姿态对照/校准的实质限制**——姿态等价与门 3 原生校准仍不可启动，下一步按 §二两轨制推进：**Track 2 预注册（关闭 OAR 替换的对照批次，待用户批准 MO2 档）** 与 **CAL2 协议预注册**。
 3. **带缺项转移清单**：① 逐骨/通道权重与 blend/mask/additive 语义（`hkbBlendingBehavior` 等无 CommonLibSSE 布局，K5-5 缺项清单）→ Track 2/CAL2 的门 1 未闭合子项；② 源侧 MT_Idle 资源两新 FNV（`08E65508…`/`C95CED03…`）已并入声明清单，Track 2 的资源断言集合须包含或关闭该栈；③ 控制 B 三进程缺口 → CAL2。
 4. **不产生** `tau_p/tau_r/tau_s/epsilon_t`；**不关闭** 姿态等价、G5、G6；装载 teardown NO-GO 不变。
-
-**文档维护同步**：[主文档](../../independent-behavior-graph.md) 文首状态行与 [会话总结](../test-results-20261118.md#g5-qualification) 指针、[README](../../README.md) Current status、[CHANGELOG](../../CHANGELOG.md)、[history](../../history.md) 已同步本节。

@@ -1,6 +1,6 @@
 # C-G5-EQ v1：正式姿态对照的声明差异契约（C′/B，2026-11-21 预注册）
 
-> **状态**：判据契约，预注册定稿；**不授权任何实现、构建、部署或上机**。消费方 = G5 新正式验证协议（联合验收 → 独立校准 → 协议冻结之后）。对应诊断：[C-G5-TRANS §八](../../g5-transition-window.md)（离线拆分）、[C-G5-CHAIN v1](../g5-idle-chain-probe-20261121/README.md)（v121 探针 run1/run2 运行时归因）、[C-G5-E2-B](../../independent-behavior-graph.md#c-g5-e2-b)（源侧后处理三链：足/布料/手臂-挂点）。
+> **状态**：判据契约，预注册定稿；**不授权任何实现、构建、部署或上机**。消费方 = G5 新正式验证协议（联合验收 → 独立校准 → 协议冻结之后）。对应诊断：[C-G5-TRANS §八](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/g5-transition-window.md)（离线拆分）、[C-G5-CHAIN v1](../g5-idle-chain-probe-20261121/README.md)（v121 探针 run1/run2 运行时归因）、[C-G5-E2-B](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/independent-behavior-graph.md#c-g5-e2-b)（源侧后处理三链：足/布料/手臂-挂点）。
 
 ## 范围
 
@@ -14,7 +14,7 @@ G5「完整姿态对照」的正式比较（G4P-7 于 2026-11-18 FAIL）已把�
 
 | # | 证据 | 来源 | 状态 |
 | --- | --- | --- | --- |
-| EV-1 | 离线拆分：E_p 恒定子组 = t60–66 七条武器槽挂点（spread ≈1e-5，236/236 对）；E_r 尖峰三分类（equip 过渡尾 / unequip 持续右臂差 / idle 稳定右肩差） | C-G5-TRANS §八.1 + [逐轨落名](../g5-bone-name-mapping-20261121/README.md) | 闭环 |
+| EV-1 | 离线拆分：E_p 恒定子组 = t60–66 七条武器槽挂点（spread ≈1e-5，236/236 对）；E_r 尖峰三分类（equip 过渡尾 / unequip 持续右臂差 / idle 稳定右肩差） | C-G5-TRANS §八.1 + [逐轨落名](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-bone-name-mapping-20261121/README.md) | 闭环 |
 | EV-2 | 源图 pose 对**自身** MT_Idle 采样：身体/头/脊/双臂/Weapon 逐位一致，**唯 t60 Quiver dpos=4.1958 且旋转逐位同**；t6（L Thigh）2.19° 腿部独有偏差 | C-G5-CHAIN run1 §八 | 闭环（单状态） |
 | EV-3 | 源图 pose 对**自身** 1HM_Idle 采样（持武器 idle）：t30/31/58/59/45 = 10.2–10.3 / 29.6–30.0 / 17.0–17.5 / 8.5–8.6 / 6.4–6.6°，跨两冻结时刻稳定；t32/56/57/39/43 **逐位 0**；t38（62.9°）/t6（11.6–15.3°）/t25（9.5°）＝MLh 分支混合贡献 | C-G5-CHAIN run2 §9.1 | 闭环 |
 | EV-4 | census 名集差：`WeaponAdjustment_OffsetAnimationGen` + MLh/魔法分支 21 节点**仅源图** activeNodes；候选克隆无 | C-G5-CHAIN run2 §9.2 | 闭环 |
@@ -50,7 +50,7 @@ EV-3 + EV-4 + EV-5 三链咬合 ⇒ C′ 机制归因闭环；EV-2 ⇒ B 机制�
 1. **等值主张**：除 EQ-DECL-1/2 外，候选↔源逐分量等值（轨集 = 99 主轨 − 5 − 7 = **87 条主轨全通道** + DECL-1 五轨的 translation（t45 除外）+ DECL-2 七轨的 rotation）。
 2. **阈值归属**：正式阈值得自 CAL 的 N/Q 推导与独立校准，**本契约不定任何数值容差**；既有 `tau_p/tau_r/tau_s`（门 4 冻结）不改、不放宽；新正式验证若采用新阈值，必须走 CAL 契约，不得引用本契约放权。
 3. **测量形状**：EQ-C2/C3 要求"每侧对自身贡献 clip 采样"的三方对照——C-G5-CHAIN 的 IDLE CHAIN 模式已验证可行（v121）；扩展到完整回放序列属新仪器工作，**本契约不授权实现**（见 §八）。
-4. **A′（过渡尾）**：等值主张在装备/卸下命令过渡窗的处置（排除窗界或显式建模 `w=k/11`）仍待 [C-G5-TRANS §八.3/§八.6](../../g5-transition-window.md) 源侧语义取证；本契约不预注册任何过渡窗豁免。
+4. **A′（过渡尾）**：等值主张在装备/卸下命令过渡窗的处置（排除窗界或显式建模 `w=k/11`）仍待 [C-G5-TRANS §八.3/§八.6](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/g5-transition-window.md) 源侧语义取证；本契约不预注册任何过渡窗豁免。
 
 ## 六、residual（不豁免、逐会话必须如实计 FAIL）
 

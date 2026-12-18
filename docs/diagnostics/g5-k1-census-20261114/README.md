@@ -1,55 +1,6 @@
-# C-G5-CAL K1 identity census（2026-11-14 预注册）
+# K1 资源身份与来源对照
 
-**状态（2026-11-14 14:24）：census 仪器 PASS（候选 K1C-1–4、源侧 S1–S4）；K1-C4 资源清单已登记，裁定 NOT MATCHED。** 源/候选 clip 家族对齐但 data FNV 几乎全部不同（仅 SCAR dummy 相同），且源侧 OAR 在窗口内自行切换资源。本目录登记 K1-C2/C3/C4 的只读身份普查：图身份、完整骨架/参考姿态、活动 clip 的资源与实例身份。它不采样姿态、不写图、不推进图、不新增 hook。
-
-## 一、目标与边界
-
-本轮只补 CAL v1 §三 K1 中可由现有只读观察覆盖的三项：
-
-| K1 项 | 本轮交付 | 不覆盖 |
-| --- | --- | --- |
-| K1-C2 图身份 | 源/候选的 graph、holder、root、project、project-db、behavior、setup、bindings、poseLocal/count、boneNodes、numAnimBones、activeNodes、skeleton | 源/候选的 generation/view 同代关系；controller 所有权证明 |
-| K1-C3 骨架与映射 | 完整骨名、父索引、reference pose（10 个 raw float32/骨）、float slots；`recorded==bones`、`invalid-parent=0`、`nonfinite=0` | binding/default-fill 的逐轨语义（另见 K1-C4 的 map hash） |
-| K1-C4 资源与 clip 实例 | 每个活动 clip 的 node/binding/animation 指针、binding-index、clip 名、mode/localTime/speed/enforced/crop、动画 header、spline `data`/`blockOffsets` FNV、binding map FNV/blendHint、进程内 stable-id | 跨运行稳定 ID；OAR replacement 的完整配置清单；binding set 全表（只覆盖活动 clip） |
-
-**明确不做**：不读/不比较 `poseLocal`，不调用 `SamplePartialTracks`，不创建第二 Actor，不写源图，不新增 detour，不产生 `tau_*`，不关闭 K1-C1 或 K5/K6/G5。
-
-## 二、触发与采集点
-
-- 开关：`[Experiment] ClipIdentityCensus=true`，默认 off。
-- **候选模式**（`IndependentGraph=inject`）：源侧 `observe_source_baseline` 之后 `side=source phase=pre-activate`（骨架 + 活动 clip）；候选 `post-activate`（骨架 + 活动 clip）；随后 equip/unequip 各第一个 completed Generate（`phase=equip-clips` / `unequip-clips`，只 dump 活动 clip）。
-- **源侧自然游玩模式**（`IndependentGraph=off` + `SourceTimeline=on`）：F7 窗口打开时 `side=source phase=window-open`（骨架 + 活动 clip）；阶段级变量 settle 时追加 `phase=settle` 的 clip-only dump。触发名：`IsEquipping`、`IsUnequipping`、`currentDefaultState`、`iState`；每窗口最多 24 次，超限打印 `SOURCE TIMELINE census-cap`。
-- 次数：候选模式每次实验源 1 次、候选 3 次；源侧自然游玩模式每窗口 1 次 window-open + ≤8 次 settle。
-
-## 三、记录格式
-
-所有行以 `K1 CENSUS` 开头，固定字段顺序：
-
-```
-K1 CENSUS actor=... request=... side=source|candidate phase=pre-activate|post-activate|equip-clips|unequip-clips
-  graph=... holder=... root=... project='...' project-db=... behavior=... char-behavior=... setup=...
-  bindings=... pose-local=.../... bone-nodes=... num-anim-bones=... active-nodes=... skeleton=... bones=...
-K1 CENSUS ... phase=skeleton skeleton=... name='...' bones=... parents=... reference=... floats=... slots=...
-K1 CENSUS ... phase=bone index=... name='...' parent=... bits=<t.x,t.y,t.z,r.x,r.y,r.z,r.w,s.x,s.y,s.z>
-K1 CENSUS ... phase=skeleton-summary bones=... recorded=... invalid-parent=... nonfinite=... overflow=...
-K1 CENSUS ... phase=clip slot=... node=... index=... name='...' binding=... animation=... binding-index=...
-  mode=... local-time-bits=... speed=... enforced=... crop=... identity=<bool> type=... duration-bits=...
-  tracks=... floats=... spline=... frames=... blocks=... max-frames=... block-duration-bits=...
-  block-inverse-bits=... frame-duration-bits=... data-bytes=... data-fnv=... blockoff-fnv=...
-  map-count=... map-fnv=... blend=... stable-id='<node>:<binding>:<binding-index>:<data-fnv>'
-K1 CENSUS ... phase=clips-summary nodes=... clips=... unique=... missing=... overflow=...
-```
-
-`stable-id` 是**进程内**身份：node 指针 + binding 指针 + binding-index + `data` FNV。它不能替代跨运行资源哈希，但能把同一进程内同名不同实例的 clip 区分开。对非 spline 动画，`spline=0`、`data/blockoff` 字段为 0，仍保留 header/map 身份。
-
-## 四、预算与上限
-
-| 项 | 上限 | 超限处理 |
-| --- | ---: | --- |
-| activeNodes 扫描 | 512 | `clips-summary overflow=1`，只记录前 512 个节点 |
-| 活动 clip | 64 | `overflow=1`，只记录前 64 个 |
-| 骨架骨 | 512 | `skeleton-summary overflow=1`，只记录前 512 个 |
-| 日志行 | ~450 | 每侧 116 骨 + ≤64 clip × 3 + 摘要；不设截断，超限即失败 |
+历史判据摘录，保留原节号。[完整预注册与逐轮记录](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-k1-census-20261114/README.md) · [实际裁定](../../independent-behavior-graph.md)
 
 ## 五、预注册判据
 

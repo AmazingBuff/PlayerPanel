@@ -4,8 +4,8 @@
 
 ## 输入
 
-- 已核哈希的 AE 1.6.1170 解包镜像 `843823C115DBC56B5E9740350DB49170CC4EEA013A79513B7FD066DEEC719A2B`，地址库 `C4093C569A3C83B26587F4B9EA4C55DE9AE6E73B84A2AF9FB3FBD30E2FE0D452`。CommonLibSSE 固定为 `94faaed0c`。下文地址均为 RVA。 [既有镜像与地址库登记](../../g5-transition-audit-20261118/README.md)
-- v114 [原始日志](../run1-candidate/CharacterPanel.log)（SHA-256 `082FFBAC7E082FEACACF4E6F34F744F5CFCD50994936A0FA8CD4771737490FC7`）、[候选 CPK5](../run1-candidate/CharacterPanel-g5k5-candidate.bin)、[正式 v103 CPK5](../../g5-gate5-20261116/README.md) 和 [HKX 子树](README.md)。三个 HKX 输入摘录按 LF 规范化后与登记的字节数及 SHA-256 一致。
+- 已核哈希的 AE 1.6.1170 解包镜像 `843823C115DBC56B5E9740350DB49170CC4EEA013A79513B7FD066DEEC719A2B`，地址库 `C4093C569A3C83B26587F4B9EA4C55DE9AE6E73B84A2AF9FB3FBD30E2FE0D452`。CommonLibSSE 固定为 `94faaed0c`。下文地址均为 RVA。 [既有镜像与地址库登记](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-transition-audit-20261118/README.md)
+- v114 [原始日志](../run1-candidate/CharacterPanel.log)（SHA-256 `082FFBAC7E082FEACACF4E6F34F744F5CFCD50994936A0FA8CD4771737490FC7`）、[候选 CPK5](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-transition-probe-v5-20261119/run1-candidate/CharacterPanel-g5k5-candidate.bin)、[正式 v103 CPK5](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-gate5-20261116/README.md) 和 [HKX 子树](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-transition-probe-v5-20261119/hkx/README.md)。三个 HKX 输入摘录按 LF 规范化后与登记的字节数及 SHA-256 一致。
 
 <a id="active-edges"></a>
 ## 一、主图父子边
@@ -45,7 +45,7 @@
 
 作者树的外层 `STATE root/WeapEquip id=3` 指向状态机，后面另有 `WeapEquip_StandingState id=0` 和 `Weap_EquipDefaultState id=0`（ManualSelector）。右手分支中，`iDynamicGripMode` 控制的内层状态机有 `State0/State1`，两者各有可播 `1HM_Equip` 的选择器。内层 `State3 id=3` 才是本轮候选 Blender，内部也有一条 `1HM_Equip` 路径。因此外层的 state ID 或 clip 名只能作定位线索。 [作者树](weapequip_weap_equip_subtree.txt#L6)
 
-`State3` 的作者 `flags=0`，两个 child weight 都为 1。`0xB09328` 只有在运行时 flags 含 `0x10` 时才读取区间权重。普通路径使用 child 的 `weight +0x40`，并根据 flags 应用钳制或曲线。若实测遇到该 Blender，应先记录运行时 flags 和实际活动子边，再解释哪个权重有效。 [上轮 Blender 字段审计](../../g5-transition-audit-20261118/README.md)
+`State3` 的作者 `flags=0`，两个 child weight 都为 1。`0xB09328` 只有在运行时 flags 含 `0x10` 时才读取区间权重。普通路径使用 child 的 `weight +0x40`，并根据 flags 应用钳制或曲线。若实测遇到该 Blender，应先记录运行时 flags 和实际活动子边，再解释哪个权重有效。 [上轮 Blender 字段审计](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-transition-audit-20261118/README.md)
 
 <a id="next-sample"></a>
 ## 四、下一轮最小验证

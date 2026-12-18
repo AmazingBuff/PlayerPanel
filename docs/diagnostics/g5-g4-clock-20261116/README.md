@@ -10,7 +10,7 @@
 | --- | --- |
 | 配对元数据 | `gate4-pair-manifest.json`（Track 2 dry-run；247 对） |
 | 时间界 | [C-G5-TIME v1](../g5-time-20261115/README.md#time-results)：`epsilon_t=0.0333960 s` |
-| 速率证据 | [E2-C](../independent-behavior-graph.md#c-g5-e2-c)：源/候选 clip 速率 `1.000 ± 0.017` |
+| 速率证据 | [E2-C](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/independent-behavior-graph.md#c-g5-e2-c)：源/候选 clip 速率 `1.000 ± 0.017` |
 | 域 | `1hm_equip`、`1hm_unequip`、`1hm_idle`（`mt_idle/mlh_idle/dummy` 在 Track2 无配对域） |
 
 ## 二、逐域定义
@@ -78,6 +78,6 @@ dt_max = max |clock_c - clock_x|
 | dry-run | 247 对、3 个有配对域；`pose_decoded=false`；全部判据 **G4C-1..6 PASS**，**VERDICT CLOCK_READY** |
 | 逐域 | `1hm_equip` rate 0.995882、endpoint 0.005833、dt 0.011000；`1hm_unequip` 0.991083/0.017833/0.017833；`1hm_idle` 0.993000/0.005667/0.005667 |
 | 阶梯 | candidate 相邻等值 83/95、109/128、19/21；source 唯一 point 等值 0/16、0/20、0/2；按预注册只登记、不判失败 |
-| 工件 | [gate4-clock.json](dry-run/gate4-clock.json)（2,330 B，SHA-256 `15F5EACD…1A4A76`）与 [summary](dry-run/gate4-clock-summary.txt)（706 B，SHA-256 `F6EED377…C11774`） |
+| 工件 | [gate4-clock.json](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-g4-clock-20261116/dry-run/gate4-clock.json)（2,330 B，SHA-256 `15F5EACD…1A4A76`）与 [summary](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-g4-clock-20261116/dry-run/gate4-clock-summary.txt)（706 B，SHA-256 `F6EED377…C11774`） |
 
 **裁定**：时钟轴结构可执行且本 dry-run 域通过；只填门 4 时钟轴槽位，不改变姿态/时间数值，不关闭 K5-5/K2-C1/17 辅助轨/G5。

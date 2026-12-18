@@ -6,9 +6,9 @@
 
 ## 为什么先对照
 
-- [v127](../idle-loop-v127-session-20261124/README.md#L36) 使用候选图的 `poseLocal` 时，画面丢失了 Smooth 等 OAR 替换。原来的 `DisplayPose=true` 分支应用候选姿态后提前返回，跳过控制器的时钟、注释与待机边界。
-- [G6 收敛](../g6-con-v3-contract-20261122/README.md#L63)验证了三个稳定域的片段家族。它根据世界图的状态字同步候选。在暂停背包内，装备已经更新时，世界图可能仍停在旧状态。不能据此假设两个图正在执行同一次换装。
-- [G6 生命周期](../g6-contract-20261122/README.md#L16)允许每进程保留一张已装载候选图。[v153](../panel-equip-projection-20261204/README.md#L22) 曾在清理冷图时崩溃。后来的临时投影有自己的释放路径和线程局部隔离，不能靠删掉 `scratch.reset()` 把整套临时对象带到下一帧。
+- [v127](../README.md) 使用候选图的 `poseLocal` 时，画面丢失了 Smooth 等 OAR 替换。原来的 `DisplayPose=true` 分支应用候选姿态后提前返回，跳过控制器的时钟、注释与待机边界。
+- [G6 收敛](../../independent-behavior-graph.md#g6)验证了三个稳定域的片段家族。它根据世界图的状态字同步候选。在暂停背包内，装备已经更新时，世界图可能仍停在旧状态。不能据此假设两个图正在执行同一次换装。
+- [G6 生命周期](../../independent-behavior-graph.md#g6)允许每进程保留一张已装载候选图。[v153](../../world-equip-behavior.md) 曾在清理冷图时崩溃。后来的临时投影有自己的释放路径和线程局部隔离，不能靠删掉 `scratch.reset()` 把整套临时对象带到下一帧。
 
 ## 这次改了什么
 
@@ -54,4 +54,4 @@ Select-String -LiteralPath .\CharacterPanel.log -Pattern 'SCENEGRAPH BUILD|EXPER
 | base 一样，面板使用替换，候选保留原版 | 核对资源绑定寿命和 OAR 身份，再实验私有绑定。禁止修改共享绑定表 |
 | 绑定和时间对应，手部仍有差异 | 按相位配对复核混合、附加层和挂点事件 |
 
-`clips` 每行最多 8 个活动条目，格式为 `片段名#绑定索引@局部时间x速度`。`joint-deltas` 为左右手、WEAPON 和 SHIELD 的局部平移距离及旋转夹角（度）。`missing` 代表无法对照。同帧读数没有做相位对齐，不能当作 G5 等价性验收。弩反放需另对照[世界侧 F7 记录](../world-staff-crossbow-20261213/README.md#L313)。在同输入和 OAR 绑定得到验证前，候选图不接管画面。
+`clips` 每行最多 8 个活动条目，格式为 `片段名#绑定索引@局部时间x速度`。`joint-deltas` 为左右手、WEAPON 和 SHIELD 的局部平移距离及旋转夹角（度）。`missing` 代表无法对照。同帧读数没有做相位对齐，不能当作 G5 等价性验收。弩反放需另对照[世界侧 F7 记录](../game-tests-20261214/CHECKLIST.md#L29)。在同输入和 OAR 绑定得到验证前，候选图不接管画面。

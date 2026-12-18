@@ -1,39 +1,6 @@
-# C-G5-CAL1-B v1：控制 B 单层姿态有界校准预注册（2026-11-15，评审通过）
+# CAL1-B 表示界与姿态容差
 
-**状态：评审通过（2026-11-15，用户批准）；§四–§七冻结；正式运行完成，裁定 `CALIBRATED_BOUNDED`（仅控制 B 单层姿态）。**
-
-**批准记录**：用户于 2026-11-15 审阅并批准本文；批准范围仅限控制 B 单层姿态的 Q/N 与 `tau_p/tau_r/tau_s`，明确排除 `epsilon_t`、K5-5、K2-C1 完整清单与 G5 等价裁定。批准不改变 §四–§七 的任何方法或判据；实现与首次运行前不得回填数值。
-
-本预注册是 [CAL1 资格评审](../g5-cal1-qualification-20261115/README.md) §3.2 的落地：完整 CAL1 / 门 3 仍 NOT_READY（K2-C1 PARTIAL、K5-5 缺项、`epsilon_t` 的 TSC 频率/单位未登记），但控制 B 的单层直接采样路径具备独立真值、三进程重复性和明确的解析界，可以单独校准姿态测量容差。
-
-## 一、目标、范围与不覆盖
-
-| 项 | 本协议交付 | 明确不覆盖 |
-| --- | --- | --- |
-| 姿态容差 | 控制 B 单层姿态的 `Q_p/Q_r/Q_s`、`N_p/N_r/N_s` 与 `tau_p/tau_r/tau_s`，附未舍入值、舍入规则、逐轨/全局分布 | 完整姿态等价、G5 通过、门 3 整体通过 |
-| 资源/路径 | `female\mt_idle.hkx`（113,920 B / `0EF8248C…BCD73C7`）；121 时间 × 99 轨 × 10 分量；单层直接 `SamplePartialTracks` | 其他动画、其他 binding、其他层/混合、OAR 替换资源 |
-| 运行 | `AE-Track2` 档；3 个独立进程；本机 v104 三进程 CGRD v1 工件 | 新采集、第四进程、源/候选姿态配对 |
-| 时间 | 只登记输入工件/日志的 TSC 区间与代序；**不产生 `epsilon_t`** | TSC 秒换算、批量交付时间归属、门 4 完整时间槽位 |
-| 层/权重/混合 | 无 | K5-5 的逐骨/通道权重、blend/mask/additive 语义；不得由本协议推断 |
-| 装备初态 | 只引用 Save116/panel 运行上下文；控制 B 不依赖装备链的完整初态清单 | K2-C1 的护甲 42 槽/存档身份完整清单 |
-
-**明确不做**：不写源图、不推进图、不新增 hook、不改产品路径；不把控制数据用于 G5 验收；不产生 `epsilon_t`；不把源/候选差或 C2-C 的观测最大比值当作容差。
-
-## 二、输入与身份
-
-本协议只使用已归档材料，不新增游戏采集：
-
-| 输入 | 身份 |
-| --- | --- |
-| run 1 CGRD | [原始文件](../CharacterPanel-g5cal-grid-CharacterPanel-scenegraph-v104-g5cal2-grid-d61a6e19b9-cl94faaed0c6-20261115T073547Z-20261115T125913Z.bin)，484,596 B，SHA-256 `CB5587574E5BA5146788A4DBF0873D4C57C802BE4F34356111343D1F8E1D508B` |
-| run 2 CGRD | [原始文件](../CharacterPanel-g5cal-grid-CharacterPanel-scenegraph-v104-g5cal2-grid-d61a6e19b9-cl94faaed0c6-20261115T073547Z-20261115T132909Z.bin)，484,596 B，SHA-256 `F57D6251DF699E70CC8C2B888716BA05814C53583EB5BEE1B6A5E110A5522221` |
-| run 3 CGRD | [原始文件](../CharacterPanel-g5cal-grid-CharacterPanel-scenegraph-v104-g5cal2-grid-d61a6e19b9-cl94faaed0c6-20261115T073547Z-20261115T133459Z.bin)，484,596 B，SHA-256 `60B373DB93BA05C7528768A2F31C298085B6153C30CD86B6197BD85B36BF9008` |
-| run 1/2/3 日志 | `F16061B8…DB2B` / `7FD033D3…2230` / `90675EE7…ED04`（完整值见 [CAL2 §十一](../g5-cal2-20261115/README.md#cal2-run3-final)） |
-| 121 网格真值 + BOUNDS | [mt_idle_female_truth_grid121.txt](../g5-cal2-20261115/mt_idle_female_truth_grid121.txt)，SHA-256 `de26eceb5679e655adefe4790a216f219e8f64f7e405492ba1b8a69484edc387` |
-| 三进程 C2-A..F 裁定 | [batch-3of3 summary](../g5-cal2-20261115/batch-3of3-adjudication/cal2-adjudication-summary.txt)，`VERDICT READY`；JSON SHA-256 `B670782A38D975303AFE4F8B3A166DEC7D510E55B9851C7008B6EB33FDBC54A7` |
-| 裁定工具 | [`tools/cal2_adjudicate.py`](../../../tools/cal2_adjudicate.py)，SHA-256 `F2225EACE4028D9216BEC06C918D6C999078A55ECD13FDF8E1A718303EF6136F` |
-
-任何身份不符、工件缺代、日志 `[E]` 超出 CAL2 §十二 的精确豁免、或 C2 裁定不是 READY → 本协议 INVALID，停止，不产生数值。
+历史判据摘录，保留原节号。[完整预注册与逐轮记录](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-cal1b-20261115/README.md) · [实际裁定](../../independent-behavior-graph.md)
 
 ## 三、测量定义（固定，来自 CAL v1 §六）
 
@@ -125,36 +92,8 @@ tau_r = round_up_6sig(1 - cos(tau_theta / 2))
 
 **裁定语义**：C1B-A..F 全过 → `CALIBRATED_BOUNDED`（仅控制 B 单层姿态）；可把 `tau_p/tau_r/tau_s` 填入门 4 的姿态槽位（限定范围），`epsilon_t` 仍为 `NOT_PRODUCED`。否则 `INVALID`/`NOT_READY`，不产生数值。
 
-## 八、实现与工件
-
-| 项 | 预注册 |
-| --- | --- |
-| 工具 | `tools/cal1b_calibrate.py`，纯 stdlib；读 3×CGRD + 121 网格真值 + BOUNDS + C2 batch JSON/log；不读游戏、不改插件；SHA-256 `981CB741178844948D64B88F023B5936EC1E27E4EA951C11B6BE7012B6827909` |
-| 输出 | `cal1b-calibration.json`（Q/N/tau/逐轨/逐进程对聚合/输入哈希）、`cal1b-tracks.csv`（逐轨聚合）、`cal1b-summary.txt`（≤200 行）；原始样本以三份 CGRD 工件为准，不重复展开；只用输入 basename+SHA-256 标识，不含绝对路径或墙钟时间，保证同输入逐字节可复现 |
-| 测试 | `tools/cal1b_calibrate_test.py`：合成 truth/CGRD 的 Q 合成、旋转角界、N 全样本、6 位向上舍入、可复现、范围纪律；32/32 PASS；SHA-256 `A2542FAFB4A0B4C533755EA80FBF60F2CC9369B2DAEF228B20E7C7602BDE0C79` |
-| 身份 | 工具/测试 SHA-256 在首次使用前登记；输出工件 SHA-256 随后登记 |
-| 预算 | JSON ≤ 4 MiB；CSV ≤ 4 MiB（逐进程对×时间×轨聚合，原始样本不重复）；summary ≤ 200 行；超限即停 |
-
-实现只增加离线工具与测试，不改 `src/`、不改 INI、不改部署。
-
-输出排序固定为 `pair(1-2, 1-3, 2-3) → time 0..120 → track 0..98`；CSV 使用同一顺序与固定列顺序，确保同输入逐字节可复现。
-
-## 九、时点、停止与边界
-
-- 本文是预注册草案；**评审通过前不实现、不运行、不产生任何数值**。
-- 已看数据不回填：本协议的 Q/N/tau 规则不得根据运行结果调整；若要改，升版本并另立批次。
-- 停止规则：身份不符、缺代、非有限、`[E]` 未豁免、C2 非 READY、预算超限、输出不可复现 → 立即停止并保留现场。
-- 本协议不产生 `tau_p/tau_r/tau_s/epsilon_t` 之外的任何 G5 结论；不关闭 K5-5、K2-C1、完整 CAL1 或 G6。
-
-## 十、后续顺序
-
-1. 本文评审/批准 → 冻结 §四–§七。**已完成（2026-11-15）。**
-2. 实现 `cal1b_calibrate.py` + 测试，登记 SHA-256。**已完成（32/32 PASS）。**
-3. 对三份归档工件运行，登记 Q/N/tau 工件与哈希。**已完成（§十一）。**
-4. 只填门 4 的**姿态槽位**；`epsilon_t` 槽位继续 PENDING-CAL。**姿态槽位已填；时间槽位仍开放。**
-5. 并行关闭完整 CAL1 的 K2-C1、K5-5 与 TSC 频率/单位缺口；之后才谈完整门 4 冻结/门 5。
-
 <a id="cal1b-results"></a>
+
 ## 十一、正式运行与裁定（2026-11-15）
 
 **裁定：`CALIBRATED_BOUNDED`。范围严格限定于控制 B 单层姿态；`epsilon_t`、K5-5、K2-C1 完整清单与 G5 等价裁定均不在本结果内。**
@@ -193,6 +132,6 @@ C1B-A..F 全部 **PASS**；工具、测试及输出哈希已登记；相同输�
 
 ### 11.5 使用边界
 
-- 可把 `tau_p/tau_r/tau_s` 填入门 4 的**姿态槽位**，但必须标记 `CAL1-B/control-B-single-layer` 与上述范围；控制 B 只覆盖 99 个 transform 轨，门 4 的 116 轨分母中其余 17 个 item/wing/Belly 轨没有本控制，不能把这组 tau 无条件套到 116/116。覆盖与时间审计见 [CAL1-C](../g5-cal1c-coverage-timing-20261115/README.md)。
+- 可把 `tau_p/tau_r/tau_s` 填入门 4 的**姿态槽位**，但必须标记 `CAL1-B/control-B-single-layer` 与上述范围；控制 B 只覆盖 99 个 transform 轨，门 4 的 116 轨分母中其余 17 个 item/wing/Belly 轨没有本控制，不能把这组 tau 无条件套到 116/116。覆盖与时间审计见 [CAL1-C](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-cal1c-coverage-timing-20261115/README.md)。
 - `epsilon_t` 仍为 `NOT_PRODUCED`；门 4 时间槽位、K5-5、K2-C1 完整清单与完整门 4 冻结均未完成。
 - 本文的数值是测量容差，不是姿态等价结论；不得外推到其他资源、层/混合或其他运行。

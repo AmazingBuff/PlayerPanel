@@ -1,12 +1,12 @@
-# C-WORLD v1：正常游玩（面板外）的 Smooth 相位采样探针（预注册契约，2026-11-25）
+# 世界侧标记观测判据
 
-> **本文在实现前落盘，判据不看运行结果。**
+历史判据摘录，保留原节号。[完整预注册与逐轮记录](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/world-phase-probe-contract-20261125/README.md) · [实际裁定](../README.md)
 
 ## 一、为什么需要
 
-[C-IDLE v1](../idle-loop-contract-20261123/README.md) 与 [v127 上机记录](../idle-loop-v127-session-20261124/README.md) 已确认：**面板内** `mag_start on`(`801`) 在整场会话中从未被清除，`* idle Start` 变体因此在多个武器族上被反复选中。
+[C-IDLE v1](../idle-loop-contract-20261123/README.md) 与 [v127 上机记录](../README.md) 已确认：**面板内** `mag_start on`(`801`) 在整场会话中从未被清除，`* idle Start` 变体因此在多个武器族上被反复选中。
 
-**但"正常游玩是否也会卡在 Start"从未被实测。** 用户目视确认"Start 只播一段就转 Loop"，然而 [v127 §三](../idle-loop-v127-session-20261124/README.md) 的全部离线证据都显示清 `801` 只有 `weaponSheathe` 一条路，而 idle 相位不经过 Sheathe。两者矛盾，必须用数据裁决。
+**但"正常游玩是否也会卡在 Start"从未被实测。** 用户目视确认"Start 只播一段就转 Loop"，然而 [v127 §三](../README.md) 的全部离线证据都显示清 `801` 只有 `weaponSheathe` 一条路，而 idle 相位不经过 Sheathe。两者矛盾，必须用数据裁决。
 
 **现有仪器的盲区**：`smooth markers` 行的采样点在 [controller.cpp:818](../../../src/animation/controller.cpp) 的 `queue_idle` 内——只有面板打开、面板自己的 idle 通路被调用时才输出。面板关闭时**没有任何标记采样**。三份归档日志的全部 `DAC OBSERVED` / `ANIMATION` 行都落在面板窗口内。
 
@@ -53,29 +53,3 @@ WORLD PHASE t=<seconds> actor=<formid> markers='<smooth_marker_report 原样>' i
 - 键 off 时输出与当前逐字节一致（不新增任何行）。
 - 采样间隔硬编码 250 ms，不新增配置。
 - 不改 OAR/DAC/候选图任何路径；不写游戏状态。
-
-## 五、停点
-
-- 探针行长超过 4 KB / 会话超过 5000 行 → 停用并记录（防止日志失控）。
-- 游戏崩溃：保留日志与匹配 PDB，不在同进程重试。
-- 本契约只解决"世界是否卡 Start"这一个问题，不延伸到修复。
-
-## 六、变更记录
-
-- 2026-11-25：契约落盘。触发原因：v127 的离线结论（清 `801` 只有 `weaponSheathe` 一条路）与用户目视（世界 Start→Loop 正常）矛盾，且现有仪器在面板外无采样能力。
-
-## 七、run 1 判读（2026-11-25 22:40–22:43）
-
-**完整记录见 [world-phase-20261125](../world-phase-20261125/README.md)**；日志 [CharacterPanel-worldphase-run1-20261125.log](../CharacterPanel-worldphase-run1-20261125.log)（103,124 B，`8dcfe5f7…`），722 行采样。
-
-**CW-P2 命中"`801` 常驻"分支**：`phase=both` 401 行、`unknown` 297、`start` 24、**`loop` 0**。时间线两次拔刀同构——`start` 约 3 秒（Start 段时长）→ `both` 持续到收刀。
-
-**按 §三 预注册规则裁定**：世界与面板在 `801` 状态上**一致**，因此：
-
-- **方向 B（补派 `sp_start off`）否决**——世界不靠清 `801` 离开 Start，补清会创造世界不存在的状态。
-- 方向 A 仍可作候选，但依据变为"修正 OAR 在面板上下文中的判定差异"，需先解释差异来源。
-- 方向 C 依据增强。
-
-**本契约范围外**：探针只测标记、不测 OAR 选择结果，因此不能据此断言"面板行为正确"；世界与面板在 `both` 状态下 OAR 选择不同这一点仍待解释。
-
-**探针缺陷**：首轮实现对 token 用 `0xFFFFFF` 掩码比较，六位运行时值永不匹配，导致全部行报 `start-on=false`。修正为低三位十六进制（提交 `34d099e`）；原始 `markers` 字符串已保留，无需重跑。

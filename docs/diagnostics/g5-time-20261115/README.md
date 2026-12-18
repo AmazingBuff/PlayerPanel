@@ -4,14 +4,14 @@
 
 **批准记录**：用户于 2026-11-16 授权按上述 T1/帧表/2% 方案执行；工具实现与帧表审计随后落地。批准不改变 §四判据，也不把 `epsilon_t` 加进姿态 tau。
 
-本草案落实 [CAL1-C 时间审计](../g5-cal1c-coverage-timing-20261115/README.md)：本机 TSC invariant 已证、频率约 4.291864 GHz，但控制 B 的读取区间约 24–63 µs，门 4 的 `dt_clock` 是 5–18 ms。**`epsilon_t` 不能直接取读取区间**，必须把时间表示/读取、帧量化/相位归属、`Δt_clock` 处置分开。
+本草案落实 [CAL1-C 时间审计](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-cal1c-coverage-timing-20261115/README.md)：本机 TSC invariant 已证、频率约 4.291864 GHz，但控制 B 的读取区间约 24–63 µs，门 4 的 `dt_clock` 是 5–18 ms。**`epsilon_t` 不能直接取读取区间**，必须把时间表示/读取、帧量化/相位归属、`Δt_clock` 处置分开。
 
 ## 一、范围与输入
 
 | 项 | 输入 | 范围 |
 | --- | --- | --- |
 | TSC | 三份 v104 CGRD 的四点 TSC；C2-F 已证单调 | 同机、同 CPU、`AE-Track2`、3 进程 |
-| 本机频率 | [TSC 探针输出](../g5-cal1c-coverage-timing-20261115/tsc_probe.txt)：invariant=1、QPC=10 MHz、median≈4.291864 GHz | 机器级；归档运行没有逐进程频率字段（见 §三） |
+| 本机频率 | [TSC 探针输出](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-cal1c-coverage-timing-20261115/tsc_probe.txt)：invariant=1、QPC=10 MHz、median≈4.291864 GHz | 机器级；归档运行没有逐进程频率字段（见 §三） |
 | 帧量化 | `mt_idle.hkx` frameDuration=0.0166777782；门 4 其余 clip 的 authored frameDuration 需逐一登记 | 帧表完成前不产生 `epsilon_t` |
 | 相位差 | 门 4 dry-run 的 `dt_clock` 分布（median 4.7 ms、p95 11 ms、max 17.8 ms） | 只作为待处置量与旁证，不作为 epsilon 数值来源 |
 
@@ -74,7 +74,7 @@ T1 的披露必须写明：归档运行没有 CAL2 §五.4 要求的逐进程频
 | TIME-6 排除纪律 | 被排除配对全部保留/记账；排除比例 ≤2%；无非 edge 排除 | 全部满足 | INVALID |
 | TIME-7 范围 | 只用于门 4 时间等价；不传播为姿态 tau、不做 G5 姿态等价 | 全部满足 | INVALID |
 
-**裁定语义**：TIME-1..7 全过 → 可把 `epsilon_t` 填入门 4 时间槽位（限定范围）；仍不表示门 4 完整冻结，直至 [C-G5-G4-COV v1](../g5-g4-cov-20261115/README.md) 的覆盖结构同时成立。
+**裁定语义**：TIME-1..7 全过 → 可把 `epsilon_t` 填入门 4 时间槽位（限定范围）；仍不表示门 4 完整冻结，直至 [C-G5-G4-COV v1](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-g4-cov-20261115/README.md) 的覆盖结构同时成立。
 
 ## 五、实现与工件
 

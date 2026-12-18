@@ -1,6 +1,6 @@
-# H-C1 离线审计：装备 clip 的采样时钟（2026-11-20）
+# 片段时钟字段与读法
 
-**裁定：H-C1 否证——采样用的就是探针记录的 `clip->localTime (+0xF0)`，不存在第二条时钟。** 于是 v6 run 1 里 11 帧 `localTime` 冻结意味着该 clip 每帧采样到的轨完全相同；而同一份日志的 `clip-ref` 用同一 `localTime` 重采样、与捕获姿态只有 16/99 一致（`max-dpos=2.344827`），说明**捕获姿态不是该 clip 在该时刻的采样输出**。下一层应查「采样之后谁写这些轨」，而不是再找第二个时钟。
+历史判据摘录，保留原节号。[完整预注册与逐轮记录](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/diagnostics/g5-clip-clock-20261120/README.md) · [实际裁定](../../independent-behavior-graph.md)
 
 ## 一、输入与身份
 
@@ -102,43 +102,6 @@ acdf91: jne  0xacdfb0                        ; 非零 → 跳过 F0/控制写入
 | `clip-ref` 一致性 | `agreed=16/99`、`max-dpos=2.344827`（baseline 即如此） | 捕获姿态 ≠ 该时刻的 clip 采样 |
 
 因此本轮矛盾的正确表述是：**采样时间冻结 ⇒ 该 clip 的采样输出逐帧相同 ⇒ 11 帧姿态差异出自采样之后**，而不是「存在另一条隐藏时钟」。
-
-## 五、剩余机制与判别量（v7 最小读取集建议，未实施）
-
-| 机制 | 说明 | 判别量 |
-| --- | --- | --- |
-| M1 权重斜坡 | 控制按 `transformTrackWeights`/`weight` 做部分加权采样，权重爬升可在时间冻结时移动姿态 | `control+0x14`（weight）、`+0x18`（数组 size/data） |
-| M2 采样后写入者 | 生成之后仍有写入者改这些轨（E2-A/E2-B 已列为 58423 足部 IK、布料、手部 IK/附件） | 现有 E2 探针读数，不需要新偏移 |
-| M3 捕获点/映射 | 捕获缓冲或轨道→骨骼映射与采样结果不是同一对象 | 同帧 `post-sample` 与下一帧前后对照 |
-
-建议 v7 只在既有 26 个观测点追加只读字段：`clip +0xF0/+0xF4/+0x104/+0x72/+0x64/+0x58/+0x5C`，`control +0x10/+0x14/+0x18(size)/+0x5C/+0x9C/+0xA0`。全部经 `plausible_object_pointer`，不新增 detour，不改 `TransitionProbeRecord`/CPK5 布局。
-
-## 六、复现命令
-
-从仓库根目录执行（`disasm_func.py` 与镜像在本地 gitignored 目录）：
-
-```powershell
-cd build\g1-audit-20261023
-python -B disasm_func.py 0xacde40   # hkbClipGenerator::Update（time/localTime/atEnd）
-python -B disasm_func.py 0xace400   # Generate 开头：control+0x10 = clip+0xF0
-python -B disasm_func.py 0xacfde0   # 局部时间 helper（seed / step×rate / 夹点）
-python -B disasm_func.py 0xad01f0   # rate = playbackSpeed × duration/enforcedDuration
-python -B disasm_func.py 0xbd99c0   # SampleTracks：t = control+0x10
-python -B disasm_func.py 0xbd9b80   # SamplePartialTracks：t = control+0x10
-```
-
-vtable/RTTI 交叉核对（Python，`pe_tools`）：
-
-```python
-from pe_tools import Image, parse_versionlib
-img = Image(r'build/g1-audit-20261023/SkyrimSE.original.exe.unpacked.exe')
-fmt, ver, db, trailing, ptr = parse_versionlib(r'extern/CommonLibSSE/tests/REL/versionlib-1-6-1170-0.bin')
-for name, ident in [('clip', 226785), ('control', 232980)]:
-    rva = db[ident]
-    print(name, hex(rva), img.rtti_class(rva))
-```
-
-预期：`clip 0x1963e78 ('.?AVhkbClipGenerator@@', 0, 1)`、`control 0x198a2b8 ('.?AVhkaDefaultAnimationControl@@', 0, 1)`。
 
 ## 七、边界
 

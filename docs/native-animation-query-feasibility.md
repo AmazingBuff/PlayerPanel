@@ -74,7 +74,7 @@
 | --- | --- | --- |
 | 共用入口 | AE 43645 在 `0x7C678F` 调 37147，后者可经 24602、24570 遍历 IDLE 条件树。43645 向调用方复制事件名。详见[驱动层调查](diagnostics/native-action-driver-ae1170/README.md) | 查到事件名并不表示动作已获准执行。真实角色的历史装备、持出状态和图变量可能过期 |
 | A | 43625 在 `0x7C5BA2` 查询事件，随后对默认动作 67/81 收集左右手类型，在 `0x7C5D34` 调 32628。32628 → 32665 → 32633 按事件和变量范围筛选。32628 此处传空图参数。32660 在 `0x53D2D1–0x53D2E1` 生成带 `hkx` 的 12 字节记录，布局符合 [BSResource::ID](../extern/CommonLibSSE/include/RE/I/ID.h) | 13106 会遍历列表交给 63468。可能是预加载集合。不能取第一项，也不能假设收鞘 68 自动得到旧手型 |
-| B | 44448 → 32693 → 32696 → 63374 → 63595 → 63859 → 65232/65237。用角色管理器取得图，按项目解析事件，访问图节点。适配器 [ProspectiveEventClipAddingFunctor](../extern/CommonLibSSE/include/RE/Offsets_VTABLE.h#L5194) 的槽 5 为 63923。见[历史审计修订](behavior-graph-construction-audit.md#L793) | 预测列表可能只反映当前活动图或包含无贡献片段。访问图节点无法证明产生了最终姿态 |
+| B | 44448 → 32693 → 32696 → 63374 → 63595 → 63859 → 65232/65237。用角色管理器取得图，按项目解析事件，访问图节点。适配器 [ProspectiveEventClipAddingFunctor](../extern/CommonLibSSE/include/RE/Offsets_VTABLE.h#L5194) 的槽 5 为 63923。见[历史审计修订](behavior-graph-construction-audit.md#audit22) | 预测列表可能只反映当前活动图或包含无贡献片段。访问图节点无法证明产生了最终姿态 |
 
 **B 的调用前阻断项。** [GetClipInfo 与 GetClipInfoFromEvent](../extern/CommonLibSSE/src/RE/A/AnimationSystemUtils.cpp#L35) 的 AE relocation 为 0。32693、32696 是按调用链识别的候选实现。[UtilsClipData](../extern/CommonLibSSE/include/RE/A/AnimationSystemUtils.h#L17) 将 `+0x18` 声明为浮点时间，而 32696 在 `0x53FE91` 只写一字节。原始收集记录与转换后记录恰好都是 32 字节，字段不同。未确认 ABI、构造与释放方式前禁止按该封装调用。字段语义未核实时只记录原始值和有效性，不能据此推算时间、速度或权重。
 
