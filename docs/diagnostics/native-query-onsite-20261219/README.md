@@ -43,10 +43,23 @@
 ## 5. 缺项（未采集）
 
 - **W0/W1/W2 世界侧参照**：日志无 `SourceTimeline`（`SOURCE TIMELINE`/`graph-census`/`window-closed` 0 次），世界侧主动收鞘/拔出、稳定待机姿态与图事件/时钟采样未记录。需要按 [ONSITE-capture-list.md](../native-query-stage1-20261219/ONSITE-capture-list.md) 用 `SourceTimeline=on` + `SourceTimelineGraph=<角色项目名>`（先 F7 读 census）重采 W1、W2，并录 W0。
-- **2a–2d 指定上下文实验**：尚需“只记录”构建（基于 43645，不派发/不改路由），当前 v239 没有该开关。
+- **2a–2d 指定上下文实验**：只记录探针已落地为源码构建（`NativeQueryProbe`，`src/animation/native_query_probe.cpp/.h`，见 §7）；当前部署的 v239 DLL（`12bd27be…`）尚未包含该开关，需部署新构建后采集。
 
 ## 6. 归档
 
 - 日志：`CharacterPanel-M2M3-run-20261219.log`（sha256 `81ce051d…171fd6`）
 - INI：`CharacterPanel.instr.ini`（sha256 `b45b77ee…21aa964`）
 - 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
+
+## 7. 阶段 2 只记录探针（`NativeQueryProbe`，源码已落地，未部署）
+
+- 开关：`[Experiment] NativeQueryProbe=false`（`src/animation/settings.cpp`，启动日志 `EXPERIMENT setting NativeQueryProbe=...`）。默认关；改后需重启游戏。
+- 调用：仅 `43645`（`REL::ID(43645)`，`(TESObjectREFR*, int32_t*, BSFixedString*)`），从 `AnimationController::State::queue` 的 `ANIMATION QUERY` 处调用；不调用 `43625/13106/63468/41557/58377`，不写玩家变量/图，不派发事件，不推进图。默认对象按请求意图选择：`equip`→81、`unequip`→68、其它→67；`82`/`366` 不查询。
+- 日志行（`ANIMATION NATIVE QUERY`，`phase=`）：
+  - `phase=gate admitted=false reason=...`（运行时/来源/默认对象门禁拒绝）
+  - `phase=default-object`：`dobj`、`object` FormID、`object-editor`、`action-index`、`resolved`、`event`、`action`、`panel-hands`、`previous-hands`、`source-drawn`、`projected-drawn`、`hand-override`
+  - `phase=result outcome=unresolved`：43645 返回 false（out 字符串被丢弃，不当作事件名）
+  - `phase=condition-sources`：`597-left/right`、`101-weapon-state`、`101-drawn`、`real-drawn`、`675=[...]`、`664-highprocess=unread`、`panel-old-left/right`
+  - `phase=virtual-context`：`virtual-old-right/left`、`virtual-drawn`、`empty-vs-unknown`、`old-right-absent/eq-own/eq-0`
+- 约束：43645 没有虚拟参数，所以 2a/2b 的“虚拟旧手型/虚拟持出”只在面板侧按 `native_query_policy.h` 求值并记录，日志中与引擎真实读值（597/101/675）分列；不得把虚拟值当作引擎已消费。
+- 离线测试：`tests/native_query_probe_test.cpp`（5 约束用例，`buildun_native_query_probe_test.bat`）；既有 `native_query_policy_test` 10/10、`animation_controller_test` 13/13、`animation_repair_test` 4/4 仍通过。

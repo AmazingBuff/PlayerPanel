@@ -142,6 +142,10 @@ namespace animation
     // and writes nothing; OAR's own hook on the same slot keeps deciding the replacement.
     [[nodiscard]] bool clip_activate_watch();
     [[nodiscard]] bool panel_clip_projection_enabled();
+    // Stage 2 native animation query: log-only probe of the engine default-object event
+    // resolver (43645). Never dispatches, writes the player or advances a graph. Default off;
+    // restart after changing.
+    [[nodiscard]] bool native_query_probe();
     // 2026-12-08 A/B: `weapon-type` (default, the shipped 4/4 pre-write) or `observed` (the 4/0
     // group, which keeps the source graph's own iRightHandEquipped). Restart after changing.
     [[nodiscard]] behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_equipped();

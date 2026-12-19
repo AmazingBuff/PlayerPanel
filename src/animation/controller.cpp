@@ -11,6 +11,7 @@
 #include "animation/clip.h"
 #include "animation/diagnostic_trace.h"
 #include "animation/mapping_report.h"
+#include "animation/native_query_probe.h"
 #include "animation/settings.h"
 #include "animation/pose.h"
 #include "animation/pose_write.h"
@@ -412,6 +413,7 @@ public:
     std::uint64_t dac_request = 0;
     std::uint64_t source_generation = 0;
     SourceObservation observed;
+    std::array<RE::FormID, 2> previous_hands{};
     oar::IedWeaponPlacements equipped_ied_placements{};
     std::optional<std::array<std::uint32_t, 2>> unequip_hands;
     bool has_observation = false;
@@ -676,6 +678,28 @@ public:
                 requested_bases, right ? right->GetFormID() : 0, left ? left->GetFormID() : 0, source.IsWeaponDrawn(), preview.weapon_drawn,
                 preview.hand_override.has_value(), hands[0], hands[1], preview.graph_variables.at("IsEquipping"), preview.graph_variables.at("IsUnequipping"),
                 proposal->effect_revision, active ? active->stage.clip.name : "");
+            // Stage-2 log-only native probe: reads 43645 at the same request point. Off unless
+            // NativeQueryProbe is on; never changes the proposal, session or display state.
+            NativeQueryProbeContext probe_context;
+            probe_context.actor_id = actor_id;
+            probe_context.request = generation;
+            probe_context.source_generation = source_generation;
+            probe_context.action_kind = static_cast<std::uint32_t>(action.kind);
+            const char* const action_text = action_name(action.kind) == "standing-idle" ? "standing-idle" :
+                action_name(action.kind) == "weapon-idle" ? "weapon-idle" :
+                action_name(action.kind) == "equip" ? "equip" : action_name(action.kind) == "unequip" ? "unequip" : "unknown";
+            probe_context.action_name = action_text;
+            probe_context.current_hands = { {
+                static_cast<std::uint32_t>(right ? right->GetFormID() : 0),
+                static_cast<std::uint32_t>(left ? left->GetFormID() : 0) } };
+            probe_context.previous_hands = { {
+                static_cast<std::uint32_t>(previous_hands[0]), static_cast<std::uint32_t>(previous_hands[1]) } };
+            probe_context.source_drawn = source.IsWeaponDrawn();
+            probe_context.projected_drawn = preview.weapon_drawn;
+            probe_context.hand_override = preview.hand_override.has_value();
+            probe_context.override_hands = preview.hand_override.value_or(std::array<std::uint32_t, 2>{});
+            probe_context.graph = graph.get();
+            probe_equipment_request(probe_context, source);
         }
         const bool continuing_sequence = reason == ChoiceReason::e_boundary && active && active->stage.clip.variants &&
             variants.in_sequence(*active->stage.clip.variants, active->stage.clip.clip_key);
@@ -964,6 +988,7 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     const std::uint64_t previous_generation = state.generation;
     const WeaponForm previous_form = state.has_observation ? state.observed.form : WeaponForm::kNone;
     const std::array<RE::FormID, 2> previous_hands = state.has_observation ? state.observed.hands : std::array<RE::FormID, 2>{};
+    state.previous_hands = previous_hands;
     const oar::IedWeaponPlacements previous_ied_placements = state.equipped_ied_placements;
     state.actor_id = source.GetFormID();
     state.source_handle = source.GetHandle();
