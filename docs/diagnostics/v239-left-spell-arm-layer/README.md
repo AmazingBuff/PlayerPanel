@@ -1,6 +1,6 @@
 # v239 左手法术左臂层
 
-**待上机。** Release 构建通过，受影响离线测试全部通过（animation_controller 13/13、animation_repair 4、panel_clip_projection 10/10、ab_policy 36/36、torch_shield 9/9、ied 3/3、transition_probe）。
+**已上机（2026-12-19 15:03–15:13，日志 [CharacterPanel-v239-run-20261219.log](CharacterPanel-v239-run-20261219.log)，sha256 `1542c285…`，8502 行，构建身份 `…v239-left-spell-arm-layer-20261219-13f5832b3b+dirty…`）。** 用户反馈：仍存在多处问题（含右手法杖 + 左手其他装备的 idle 与世界侧不一致），暂缓处理，日志保留备查。Release 构建通过，受影响离线测试全部通过（animation_controller 13/13、animation_repair 4、panel_clip_projection 10/10、ab_policy 36/36、torch_shield 9/9、ied 3/3、transition_probe）。
 
 ## 问题（v238 实机）
 
