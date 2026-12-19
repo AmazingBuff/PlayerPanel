@@ -6,6 +6,8 @@
 
 [从装备变化到行为图事件](native-action-driver-ae1170/README.md) · [调用点清单](native-action-driver-ae1170/sites.tsv)。已找到引擎查询动作事件名的独立路径。尚待核对实际加载的 IDLE 条件与暂停时的历史装备状态。未改变插件行为。
 
+[阶段 1 离线审计（默认对象 67/68/81/82 · IDLE 获胜树 · A/B 路径 · 条件依赖 · 离线负例设计）](native-query-stage1-20261219/README.md)　实际加载顺序下的 226 条获胜 IDLE（5 个插件覆盖）；A 路径事件解析签名/所有权与资源 ID 列表；B 路径 `UtilsClipData+0x18` 为单字节非 float（`0x53FE91`/`0xBC7412`）且 `GetClipInfo` AE relocation=0；八类离线负例已设计待执行。静态审计，未上机。
+
 ## 上机测试条例与当前调查（2026-12-14）
 
 - [上机测试任务归档](game-tests-20261214/README.md)　[Markdown 清单](game-tests-20261214/CHECKLIST.md) · [离线交互清单](game-tests-20261214/CHECKLIST.html) · 6 份 INI 样例及测试包校验值。7 组 27 项，待上机。
