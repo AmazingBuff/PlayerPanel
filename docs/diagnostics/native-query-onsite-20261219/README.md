@@ -210,3 +210,67 @@ un_native_query_probe_test.bat`）；既有 `native_query_policy_test` 10/10、`
 - 日志：`CharacterPanel-M2-2a-2d-run-20261220.log`（sha256 `2fbc5f9b…510b`）
 - INI：`CharacterPanel.2a.ini`（sha256 `8a53a707…719d53`）、`CharacterPanel.before-2a.ini`（`08e1d400…`）
 - 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
+
+## 11. 阶段 2 探针第二轮：持出 + 世界时间线（2026-12-20 00:32–00:35，v239 构建 + NativeQueryProbe=on + SourceTransientWatch=true）
+
+日志 [CharacterPanel-M2-2a-round2-run-20261220.log](CharacterPanel-M2-2a-round2-run-20261220.log)（2,715 行，608,823 B，sha256 `06fa99a954f6437793006d912c253bb6a03e2da335a5e5ceea787977c7ec9a49`）；INI [CharacterPanel.2a-round2.ini](CharacterPanel.2a-round2.ini)（sha256 `53d8a92c…ddab85`，`SourceTimeline=on`、`SourceTimelineGraph=DefaultFemale`、`SourcePoseCapture=true`、`SourceNodeTrace=true`、`SourceTransientWatch=true`、`NativeQueryProbe=true`、`PanelClipProjection=true`、`IndependentGraph=off`、`DetailedAnimationTrace=true`）；DLL/PDB 同 §10（`52428274…` / `b206bbf3…`）。0 条 `[E]`，15 条 `[W]`（2 条 Studio lights 既有、13 条 DAC preview 既有；探针本轮无 `phase=result` 未命中）。
+
+### 11.1 运行概览
+
+- 启动 `00:31:00.260` 打印 `EXPERIMENT setting SourceTimeline=on transient=true node-trace=true graph='DefaultFemale' pose-capture=true` 与 `NativeQueryProbe=true`；`00:31:35.381` `SOURCE TIMELINE invalidated reason=world-reset`。
+- **世界 F7 窗口（2c）**：`00:33:21.212` `arm-requested` → `graph-census ... selector='DefaultFemale' chosen=0`（`words=652 nodes=114`）→ `window-open ... seconds=20 mode=transient` → `00:33:41.240` `window-closed reason=expired lines=118 snapshots=0 clocks=103 capture-lines=103 dropped=0`。`node-delta` 240 added + 42 summary；`SourceTransientWatch=true` 生效，变量变化带 `name=` 行。
+- 面板请求 7 次：`request=1`（00:32:14.5 panel-open，右手剑+左法术，世界**持出**：`original='Animations\MLh_Idle.hkx'`）、`request=2`（00:32:19.9 unequip → 00:32:21.4 weapon-idle）、`request=3`（00:32:22.8 equip → 00:32:23.9/24.1 weapon-idle）、`request=4/5/6/7`（00:32:44.9 / 00:34:03.5 / 00:34:41.8 / 00:34:50.4 四次 panel-open，均右手剑+左法术）。探针 30 行 = 10 `default-object` + 10 `condition-sources` + 10 `virtual-context`，无 `gate` 拒绝。
+- 探针 `condition-sources` 的 `101-weapon-state` 本轮出现三态：`3`（kDrawn，8 行）、`5`（kSheathing，1 行，r5 00:34:03.555）、`0`（kSheathed，2 行，r6/r7）；**2b 的持出/已收鞘对照已采到**。
+
+### 11.2 探针结果（按请求）
+
+| 请求 | 时间 | 场景 | dobj/editor/index | resolved/event | 597 L/R | 101 state/drawn | virtual-old R/L / drawn |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 00:32:14.593 | 持出开包（剑+左法术，`MLh_Idle`） | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12/1 | 3 / true | -1/-1 / **true**（`previous-hands=(0,0)`，`empty-vs-unknown=true`） |
+| 2 | 00:32:19.927 | unequip 剑→空 | 68 / `ActionSheath` / 2 | true / `Unequip` | 12/0 | 3 / true | **1/12 / true**（`previous-hands=(560c2a4c,00043324)`） |
+| 2 | 00:32:21.463 | 边界 `weapon-idle target=magic` | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12/0 | 3 / true | 1/12 / true |
+| 3 | 00:32:22.841 | equip 空→剑 | **81 / `ActionForceEquip` / 38** | **true / `WeapOutRightReplaceForceEquip`** | 12/1 | 3 / true | -1/12 / true（`previous-hands=(0,00043324)`） |
+| 3 | 00:32:23.969 / 24.122 | 后续 `weapon-idle target=1h`（boundary + interrupt） | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12/1 | 3 / true | -1/12 / true |
+| 4 | 00:32:44.911 | 持出开包（剑+左法术） | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12/1 | 3 / true | -1/-1 / true（`previous-hands=(0,0)`） |
+| 5 | 00:34:03.555 | 开包（`1HM_Unequip` 进行中，`kSheathing`） | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12/1 | **5 / true** | -1/-1 / true |
+| 6 | 00:34:41.793 | 已收鞘开包（`MT_Idle`） | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12/1 | **0 / false** | -1/-1 / **false** |
+| 7 | 00:34:50.374 | 已收鞘开包（`MT_Idle`） | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12/1 | 0 / false | -1/-1 / false |
+
+- **入口 81 首次命中（关键）**：持出状态下 `dobj=81` → `ActionForceEquip` `action-index=38` 返回 **`WeapOutRightReplaceForceEquip`**（r3，00:32:22.841）。上一轮（均已收鞘，`101-weapon-state=0`）同一入口 5/5 为 `resolved=false`；本轮 r3 的 `597-left=12 597-right=1`、`101-weapon-state=3`（kDrawn）命中 `WeapRightReplace_ForceEquip` 分支。与面板实际派发仍为 `event=WeapEquip id=2`（r3 00:32:22.834）不同，证实“探针按真实状态解析出的 ForceEquip 事件”与“面板投影派发的事件”是两条路径。
+- **入口 68 再次 7/7 命中**：r2 `dobj=68 → ActionSheath action-index=2 resolved=true event='Unequip'`，与 r2 实际派发 `event=Unequip id=144` 一致。
+- **2b 持出/收鞘对照**：`101-drawn`（`AsActorState()->IsWeaponDrawn()`）在持出时 `true`（state 3/5）、收鞘后 `false`（state 0）；面板侧 `virtual-drawn` 同步给出 `true`/`false`；`675=[bWantMountedWeaponAnims=0,iRightHandType=1/0,iLeftHandType=9]` 随请求变化。
+- **2a 旧手型**：r2 收鞘时真实 `597-right=0`、`iRightHandType=0`，虚拟 `virtual-old-right=1 virtual-old-left=12` 与 `previous-hands=(560c2a4c,00043324)` 一致；r1/r4/r5/r6/r7 开包首请求 `previous-hands=(0,0)` → `virtual-old-right=-1 virtual-old-left=-1`（未知），`virtual-drawn` 仍正确反映 `101` 持出位。
+- **发现：`source-drawn` / `real-drawn` 字段在 AE 1.6.1170 上不可靠**：全部 10 条 `default-object` 的 `source-drawn=false`（`source.IsWeaponDrawn()`），但同一时刻 `101-weapon-state=3/5` 且 `101-drawn=true`（`AsActorState()->IsWeaponDrawn()`），持出状态下世界快照也是 `MLh_Idle`（持出）。`Actor` 静态继承 `ActorState` 的成员访问（`a_source.IsWeaponDrawn()`）在 multi-runtime 构建（`ENABLE_SKYRIM_SE=1;ENABLE_SKYRIM_AE=1`，实测无 `EXCLUSIVE_SKYRIM_*`）读到的偏移低于 AE 运行时基址（`AsActorState` 走 `RelocateMemberIfNewer(1.6.629, 0xB8, 0xC0)` 返回正确指针）；全部历史日志 `source-drawn=false`（1,902 条）印证此字段一直为假。**结论：101 状态应以 `AsActorState()->GetWeaponState()` 为准；`source-drawn`/`real-drawn`（及控制器 `source.IsWeaponDrawn()` 的同源字段）不能作为判据**——列为独立待查/修复项，不属本轮探针本身。
+
+### 11.3 世界侧 F7 窗口（2c）时间线
+
+`graph-census` 选中 `DefaultFemale`（652 words / 114 nodes）；窗口 20 秒（00:33:21.229–00:33:41.240）：
+
+| 时间 | 事件 | 节点/变量证据 |
+| --- | --- | --- |
+| 00:33:21.229 | 窗口打开 | `probe values='iRightHandType=1 iLeftHandType=9 ...'`；初始栈 `MLh_Idle`/`1HM_Idle`/`SCAR_1hmReadyDummy`（3 片段） |
+| 00:33:22.336 | **世界主动收鞘（R）** | `IsUnequipping 0->1`、`currentDefaultState 1->12`、`bEquipUnequip 0->1`；node-delta +`1HM_Unequip`/`1HM_UnequipMSG`/`StateMachine2531`/`WeapUnequipTypeBehavior`/`Weap_Unequip_Standing_Behavior`/`1HM_Unequip_ModifierGenerator`/`Weap_UnequipLowerBody`/`Weap_UnequipBlend`/`Weap_Unequip_Behavior`/`bAttachedFalseExpression`/`weaponDrawEDM`/`weaponSheatheEDM`/`Weap_UnequipModifierGenerator` 等 19 added；`IsUnequipping 1->0` 00:33:23.784；`MT_Idle.HKX` 21 added；`iMagicEquipped/iRightHandEquipped/iLeftHandEquipped 1/1/9→0/0/0`（00:33:23.188） |
+| 00:33:25.874 | **世界主动拔出（R）** | `IsEquipping 0->1`、`currentDefaultState 0->10`；node-delta +`DG_1hmEquip`/`ManualSelectorGenerator418`/`StateMachine1181`/`Weap_Equip_MSG`/`Weap_EquipBehavior`/`WeapEquipBehavior`/`WeapEquipRoot`/`WeapEquip.hkb`/`WeapEquipBFR`/`WeapEquipModifierGenerator`/`weaponDrawEDM` 等 16；`currentDefaultState 10->1`（00:33:26.934）；回到 `MLh_Idle`+`1HM_Idle`+`SCAR` 栈 |
+| 00:33:30.301 | 世界主动收鞘（R，第二次） | `IsUnequipping 0->1`、`1->12`；node-delta +`1HM_Unequip` 系 19 added（同 22.336） |
+| 00:33:32.054 | 世界卸装（rev5/6 `equipped=false`） | `iRightHandType 1->0`（00:33:32.066） |
+| 00:33:32.694 | **世界空手拔出（R）** | `IsEquipping 0->1`、`currentDefaultState 12->10`；node-delta +**`H2H_Equip`**/`H2H_Weap_Equip_MSG`/`WeapRightReplace_ForceEquipMSG`/`WeapRightReplace_ForceEquipStandingBehavior`/`WeapRightReplace_ForceEquipBehavior`/`WeapEquipRoot`/`WeapEquip.hkb`/`WeapEquipBFR`/`WeapEquipModifierGenerator`；`currentDefaultState 10->1`、`IsEquipping 1->0`（00:33:33.713）；`iRightHandEquipped 1->0`（00:33:32.714）；栈 `MLh_Idle`+`1HM_Idle`+`SCAR` |
+| 00:33:35.086 | 世界装剑（rev7/8 `equipped=true`） | `iRightHandType 0->1`（00:33:35.100）；`IsEquipping 0->1`、`currentDefaultState 1->10`（00:33:35.700）；node-delta +**`1HM_Equip`**/`WeapRightReplace_ForceEquipMSG`/`WeapRightReplace_ForceEquipStandingBehavior`/`WeapRightReplace_ForceEquipBehavior`/`WeapEquipRoot`/`WeapEquip.hkb`/`WeapEquipBFR`/`WeapEquipModifierGenerator`；`currentDefaultState 10->1`（00:33:36.773） |
+| 00:33:40.786–788 | 世界卸装/换装（rev9 `false`/rev10 `false`/rev11 `true`） | `iRightHandType 1->3`（00:33:40.802，3=kOneHandAxe）；窗口在 00:33:41.240 关闭，换装动画未落入窗口 |
+| 00:33:51.347–348 | 窗口外换装（rev12 `false`/rev13 `true`/rev14 `true`） | 无世界采样（窗口已关）；之后 r5 开包时 `101-weapon-state=5`（kSheathing）、快照 `1HM_Unequip.hkx` |
+
+**2c 结论**
+- **`H2H_Equip` 归因落定**：本轮窗口内 00:33:32.694 的 `H2H_Equip` 紧跟在 00:33:32.066 `iRightHandType 1->0` 之后，属于**空手拔出（`IsEquipping 0->1`、`currentDefaultState 12->10`）**，**不是卸剑事件本身**。这同时解释了 §9 的 23:56:39–40：`equipped=false` 卸剑后 `iRightHandType 1->0`，随后按 R 空手拔出才选中 `H2H_Equip`（当时未见 `IsEquipping` 行是因为 v239 W0 INI `SourceTransientWatch=false`，settle-3 把一帧的 `IsEquipping 0->1` 滤掉了；本轮 transient=true 直接抓到 `IsEquipping 0->1`）。
+- **世界直接装剑/拔剑两条路径**：R 键主动拔出（`IsEquipping` 无 `CharacterManager` revision）走 `DG_1hmEquip → Weap_Equip_MSG → WeapEquipRoot`；装剑（`rev7/8 equipped=true`，`iRightHandType 0->1` 后）走 `1HM_Equip → WeapRightReplace_ForceEquipMSG → WeapEquipRoot`——与探针 r3 在持出状态解析出的 `WeapOutRightReplaceForceEquip` 同名路径一致。
+- `SourceTransientWatch=true` 的行均为 `mode=transient`；`bWantMountedWeaponAnims` 在 675 读数中恒 0，窗口变量变化行仍无该变量（仅 `iRightHandType` 1→0→1→3 与各 `Is*`/`currentDefaultState`/`iState` 等）。`iLeftHandType` 恒 9 无变化行。
+
+### 11.4 本轮缺项
+
+1. `source-drawn`/`real-drawn`（`Actor::IsWeaponDrawn()` 静态继承路径）在 AE 1.6.1170 multi-runtime 构建下疑似读错基址（恒 false），与 `AsActorState()->GetWeaponState()`（正确）矛盾；需列为待修项，修复前 2b 判定以 `101-weapon-state`/`101-drawn` 为准。
+2. 窗口 00:33:41.240 关闭后 00:33:51 的换装动画无采样；00:33:40.786 三连 revision（rev9/10/11）至窗口结束只采到 `iRightHandType 1->3`，无对应 node-delta（换装动画尚未开始）。
+3. 面板侧 r5 的 `kSheathing`（状态 5）开包时 `101-drawn=true`，与 `AsActorState()->IsWeaponDrawn()` 的 kSheathing→true 一致，但 `source-drawn=false` 再次印证上述字段问题。
+
+### 11.5 归档
+
+- 日志：`CharacterPanel-M2-2a-round2-run-20261220.log`（sha256 `06fa99a9…7ec9a49`）
+- INI：`CharacterPanel.2a-round2.ini`（sha256 `53d8a92c…ddab85`）
+- 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
