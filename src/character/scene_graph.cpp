@@ -338,6 +338,7 @@ void SceneGraph::observe_source(RE::Actor& source)
     observation.left_torch = left && left->Is(RE::FormType::Light);
     const bool right_spell = right && (right->Is(RE::FormType::Spell) || right->Is(RE::FormType::Scroll));
     const bool left_spell = left && (left->Is(RE::FormType::Spell) || left->Is(RE::FormType::Scroll));
+    observation.left_spell = left_spell;
     RE::TESObjectWEAP const* const right_weapon = right ? right->As<RE::TESObjectWEAP>() : nullptr;
     RE::TESObjectWEAP const* const left_weapon = left ? left->As<RE::TESObjectWEAP>() : nullptr;
     observation.left_primary = (observation.form == animation::WeaponForm::kMagic && left_spell && !right_spell) ||

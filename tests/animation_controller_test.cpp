@@ -173,6 +173,14 @@ void retained_left_items_select_their_own_idle_after_the_right_weapon_is_removed
     assert(std::ranges::contains(panel_base_animation_names(), left_bases.front()));
     const auto right_staff = idle_target(WeaponForm::kStaff, false, Default_Unarmed_Idle);
     assert(right_staff.bases().front() == "Animations\\StaffRight_Idle.hkx");
+    // A right staff with a left spell keeps StaffRight_Idle as the body and MLh_Idle as the left arm.
+    assert(weapon_form_from_hands(HandKind::kStaff, HandKind::kSpell) == WeaponForm::kStaff);
+    const auto staff_spell_arm = panel_left_arm_bases(WeaponForm::kStaff, false, true);
+    assert(staff_spell_arm.size() == 1 && staff_spell_arm.front() == "Animations\\MLh_Idle.hkx");
+    assert(idle_target(WeaponForm::kStaff, false, Default_Unarmed_Idle).bases().front() ==
+        "Animations\\StaffRight_Idle.hkx");
+    assert(panel_left_arm_bases(WeaponForm::kStaff, false, false).empty());
+    assert(panel_left_arm_bases(WeaponForm::kOneHanded, false, true).front() == "Animations\\MLh_Idle.hkx");
 }
 void projected_transitions_never_query_legacy_candidates()
 {

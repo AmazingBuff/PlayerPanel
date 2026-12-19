@@ -746,13 +746,17 @@ public:
             return;
         }
         proposal->stage = { action, selected };
-        const auto torch_bases = panel_torch_arm_bases(action.form);
-        if (observed.left_torch && !torch_bases.empty())
+        // The left-arm layer follows a held left torch for any action and a left spell/scroll
+        // for the standing idles (the transition clips carry both arms themselves).
+        const bool idle_action = action.kind == ActionKind::e_weapon_idle || action.kind == ActionKind::e_standing_idle;
+        const auto arm_bases = panel_left_arm_bases(action.form, observed.left_torch,
+            idle_action && observed.left_spell && !observed.left_primary);
+        if (!arm_bases.empty())
         {
-            oar::AnimationSelection torch = select(source, torch_bases, preview_state(true), *proposal, 3, activation);
-            if (torch.found) proposal->torch_clip = std::move(torch);
+            oar::AnimationSelection arm = select(source, arm_bases, preview_state(true), *proposal, 3, activation);
+            if (arm.found) proposal->torch_clip = std::move(arm);
             else logger::warn("ANIMATION TORCH actor={:08x} request={} outcome=body-only reason=arm-base-unavailable diagnostic='{}'",
-                actor_id, generation, torch.diagnostic);
+                actor_id, generation, arm.diagnostic);
         }
         const auto same_torch = [](Proposal const& first, Proposal const& second)
         {

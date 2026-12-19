@@ -206,14 +206,32 @@ namespace animation
     }
 }
 
+[[nodiscard]] inline std::span<std::string_view const> panel_left_arm_bases(
+    animation::WeaponForm form, bool left_torch, bool left_spell)
+{
+    // v237 world snapshots 24 and 29 show distinct torch contributors: Tor_1HMPose for a
+    // one-handed weapon and TOR_Idle for a staff. The world's standing graph also runs the
+    // left-hand spell clip beside a right-hand body idle (1HM_Idle/StaffRight_Idle/MRh_Idle
+    // plus MLh_Idle, MagicReady_Standing / 1HM_MLh_Behavior), so a left spell/scroll
+    // contributes MLh_Idle as the same left-arm layer.
+    static constexpr std::string_view s_one_handed_torch[]{ "Animations\\Tor_1HMPose.hkx" };
+    static constexpr std::string_view s_staff_torch[]{ "Animations\\TOR_Idle.hkx" };
+    static constexpr std::string_view s_left_spell[]{ "Animations\\MLh_Idle.hkx" };
+    if (left_torch)
+    {
+        if (form == animation::WeaponForm::kOneHanded) return s_one_handed_torch;
+        if (form == animation::WeaponForm::kStaff) return s_staff_torch;
+        return {};
+    }
+    if (left_spell && (form == animation::WeaponForm::kOneHanded || form == animation::WeaponForm::kStaff ||
+        form == animation::WeaponForm::kMagic))
+        return s_left_spell;
+    return {};
+}
+
 [[nodiscard]] inline std::span<std::string_view const> panel_torch_arm_bases(animation::WeaponForm form)
 {
-    // v237 world snapshots 24 and 29 show distinct torch contributors.
-    static constexpr std::string_view s_one_handed[]{ "Animations\\Tor_1HMPose.hkx" };
-    static constexpr std::string_view s_staff[]{ "Animations\\TOR_Idle.hkx" };
-    if (form == animation::WeaponForm::kOneHanded) return s_one_handed;
-    if (form == animation::WeaponForm::kStaff) return s_staff;
-    return {};
+    return panel_left_arm_bases(form, true, false);
 }
 
 [[nodiscard]] inline std::span<std::string_view const> panel_base_animation_names()

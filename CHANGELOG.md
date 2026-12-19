@@ -26,7 +26,8 @@
 - Trace private clip playback during equip and unequip projection (v233, 2026-12-14). With detailed animation tracing enabled, each dispatch capture has a request-local slot for snapshots before and after native activation and after updates 1 and 3. The summary reports selection, missing samples and the observed local-time trend. No new global hook or playback change. [Test procedure and limits](docs/diagnostics/world-staff-crossbow-20261213/README.md#private-clip-clock)
 
 ### Fixed
-- Project the drawn weapon and sheathing phase during weapon removal, defer the existing IED placement hook until DataLoaded and log the failure reason, and compose the torch arm from TOR_Idle for a right staff. Prefer Staff_Idle for a left staff (v238). [In-game checks pending](docs/diagnostics/v238-unequip-staff-torch/README.md).
+- Compose `MLh_Idle` as the left-arm layer for a right-hand one-handed weapon, staff or magic body idle when the left hand holds a spell or scroll (v239). [In-game checks pending](docs/diagnostics/v239-left-spell-arm-layer/README.md).
+- Project the drawn weapon and sheathing phase during weapon removal, defer the existing IED placement hook until DataLoaded and log the failure reason, and compose the torch arm from TOR_Idle for a right staff. Prefer Staff_Idle for a left staff (v238). [In-game run 2026-12-19](docs/diagnostics/v238-unequip-staff-torch/README.md): IED available, shield+sword sheathe Smooth replacement, staff+torch TOR_Idle layer; right staff + left spell still lacked MLh_Idle (fixed by v239).
 
 - Sheathe the outgoing right-hand weapon while a left-hand item is retained (v237, private clip projection). The [archived run](docs/diagnostics/v237-retained-left-unequip/README.md) covers 11 sword or mace removals through state 12 and one right staff removal through state 13. Retained left items in that session were a spell, a shield and a torch.
 

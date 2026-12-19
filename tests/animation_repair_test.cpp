@@ -106,6 +106,21 @@ namespace
         for (auto other : { WeaponForm::kNone, WeaponForm::kTorch, WeaponForm::kMagic, WeaponForm::kShield,
                  WeaponForm::kBow, WeaponForm::kCrossbow, WeaponForm::kTwoHanded, WeaponForm::kDualWield })
             assert(panel_torch_arm_bases(other).empty());
+
+        // A left spell/scroll beside a right-hand weapon idles as its own left-arm layer.
+        const auto left_spell = [](WeaponForm body) { return panel_left_arm_bases(body, false, true); };
+        for (auto body : { WeaponForm::kOneHanded, WeaponForm::kStaff, WeaponForm::kMagic })
+        {
+            const auto bases = left_spell(body);
+            assert(bases.size() == 1 && bases.front() == "Animations\\MLh_Idle.hkx");
+            assert(std::ranges::count(panel_base_animation_names(), bases.front()) == 1);
+        }
+        for (auto body : { WeaponForm::kNone, WeaponForm::kTorch, WeaponForm::kShield, WeaponForm::kBow,
+                 WeaponForm::kCrossbow, WeaponForm::kTwoHanded, WeaponForm::kDualWield })
+            assert(left_spell(body).empty());
+        assert(panel_left_arm_bases(WeaponForm::kStaff, true, true).front() == "Animations\\TOR_Idle.hkx");
+        assert(panel_left_arm_bases(WeaponForm::kOneHanded, true, true).front() == "Animations\\Tor_1HMPose.hkx");
+        assert(panel_left_arm_bases(WeaponForm::kStaff, false, false).empty());
     }
 
     void torch_composes_complete_left_arm_and_removes_cleanly()

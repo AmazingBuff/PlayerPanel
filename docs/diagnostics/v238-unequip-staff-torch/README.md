@@ -1,6 +1,6 @@
 # v238 卸装查询、历史挂点与法杖配火把
 
-**待上机。** Release 构建及 18 个离线测试程序通过。游戏内使用 Skyrim AE 1.6.1170，测试包内含 DLL 和 [02-panel 配置](../game-tests-20261214/profiles/02-panel.ini)。可作为单独模组覆盖测试，禁用测试包后重启恢复。未修改仓库默认 INI。
+**已上机（2026-12-19 12:42–12:53，日志 [CharacterPanel-v238-run-20261219-1253.log](CharacterPanel-v238-run-20261219-1253.log)，sha256 `904d993a…`，70030 行，请求 1–96，0 条 `[E]`，无崩溃）。** 通过项：IED 历史挂点 `available phase=data-loaded`（L40）；盾+剑卸装两轮完整（请求 3/5：`projected-drawn=true`、`IsUnequipping=1`、Smooth `1hm_unequip.hkx` 替换、`weaponSheathe`、`cleared=unequip-complete`、待机 `hand-override=false`）；剑/钉锤+火把仍为 `Tor_1HMPose`；弩卸装 `reversed=true` / `speed=-1`；待机 `IsUnequipping=0`。部分通过：7 条 `source=historical`（盾+剑 3/5/8、火把+剑/钉锤 46/50/53/57），配盾卸钉锤与配法术卸钉锤未测，中途换武器 `cleared=equipment-change` 仅弩 1 次；法杖+火把 `outcome=composed` 5 次（body=`staffright_idle.hkx`、arm=`tor_idle.hkx`），但 `transition=unequip form=staff` 为 0，卸杖未测；左手杖/双持/卷轴卸剑/普通弓未测；5 次配剑/钉锤卸盾落 `unequip-route-unavailable`。**实机发现**：右手法杖 + 左手法术/卷轴（请求 85–91）只播 `StaffRight_Idle`，缺世界侧的 `MLh_Idle` 左臂层 → [v239](../v239-left-spell-arm-layer/README.md)。
 
 - 构建标识 `CharacterPanel-scenegraph-v238-unequip-staff-torch-6f2aa0eb1b+dirty-cl94faaed0c6-20261218T025718Z`
 - DLL SHA-256 `F75B7918C6B88405A59F37163F415A5B6A14BD72F4B998C4D184EE32BA12D142`
