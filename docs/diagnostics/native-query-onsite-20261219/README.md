@@ -62,4 +62,53 @@
   - `phase=condition-sources`：`597-left/right`、`101-weapon-state`、`101-drawn`、`real-drawn`、`675=[...]`、`664-highprocess=unread`、`panel-old-left/right`
   - `phase=virtual-context`：`virtual-old-right/left`、`virtual-drawn`、`empty-vs-unknown`、`old-right-absent/eq-own/eq-0`
 - 约束：43645 没有虚拟参数，所以 2a/2b 的“虚拟旧手型/虚拟持出”只在面板侧按 `native_query_policy.h` 求值并记录，日志中与引擎真实读值（597/101/675）分列；不得把虚拟值当作引擎已消费。
-- 离线测试：`tests/native_query_probe_test.cpp`（5 约束用例，`buildun_native_query_probe_test.bat`）；既有 `native_query_policy_test` 10/10、`animation_controller_test` 13/13、`animation_repair_test` 4/4 仍通过。
+- 离线测试：`tests/native_query_probe_test.cpp`（5 约束用例，`build
+un_native_query_probe_test.bat`）；既有 `native_query_policy_test` 10/10、`animation_controller_test` 13/13、`animation_repair_test` 4/4 仍通过。
+
+## 8. M2 世界侧参照运行（2026-12-19 23:13–23:16，v239 + SourceTimeline=on）
+
+日志 [CharacterPanel-M2-world-run-20261219.log](CharacterPanel-M2-world-run-20261219.log)（3,013 行，511,183 B，sha256 `479210cb5bf37c4c7f5b64c50a6e7c227016f625c127760fcceaa38846fff122`）；INI 备份 [CharacterPanel.m2-world.ini](CharacterPanel.m2-world.ini)（sha256 `790b9d85…e002d664`，`SourceTimeline=on`、`SourceTimelineGraph=DefaultFemale`、`SourcePoseCapture=true`、`NativeQueryProbe` 不在该 v239 INI）。0 条 `[E]`，15 条 `[W]`（2 条 Studio lights 既有、13 条 DAC preview 规则既有）。
+
+- 两个 F7 窗口都以 `selector='DefaultFemale' origin=selector chosen=0` 打开：窗口 1 L76–L1302（8 快照/106 时钟/156 行）；窗口 2 L1793–L3013（8 快照/101 时钟/149 行）；无 `window-aborted`/`source-lost`，无快照/时钟/行丢弃。
+- `SourceNodeTrace=false`：本次只有 `activeNodes count` 变化行，没有 `node-delta` 的活动节点名；`SourceTransientWatch=false`：变量按 settle-3 记录。
+
+### 8.1 第一窗口（世界侧，无面板）：W0/W1/W2
+
+| 段 | 时间（行号） | 世界图实际片段/变量 |
+| --- | --- | --- |
+| 初始待机 | 23:14:25–28（L79–L104） | `MT_Idle.HKX`（SDB SVFI 替换）连续时钟；`bIsInMT=1` |
+| **W1 主动拔出（拔剑）** | 23:14:28.044–29.314（L105–L379） | `IsEquipping 0->1`、`currentDefaultState 0->10`、`bIsInMT 1->0`、`iMagicEquipped/iRightHandEquipped/iLeftHandEquipped 0->1/1/9`（L234–236）；`1HM_Equip.hkx` 正向 `speed=1.0`（00.091→1.067，L224/L373），随后 `MLh_Idle.hkx`+`1HM_Idle.hkx`+`SCAR_1hmReadyDummy.hkx` 同相待机（L370–372；`1HM_Equip` 留在栈内至 1.0667）；`iState 0->9`、`currentDefaultState 10->1`（L251–252），`IsEquipping 1->0`（L379） |
+| **W1 主动收鞘（收剑）** | 23:14:32.345–33.808（L405–L681） | `IsUnequipping 0->1`、`currentDefaultState 1->12`（L405–406）；`1HM_Unequip.hkx` 正向 `speed=1.0`（0.097→1.358，L526/L677），随后 `MT_Idle.HKX` 接回（L676/L684）；`iState 9->0`、`currentDefaultState 12->0`（L535/L555）；`iMagicEquipped/Hand* 1/1/9 -> 0/0/0`（L545–547）；`IsUnequipping 1->0`（L681） |
+| 再拔出/再收鞘 | 23:14:34.885–36.175 / 23:14:43.365–44.818（L692–968 / L1020–L1296） | 与上两次同形：`1HM_Equip`→三待机；`1HM_Unequip`→`MT_Idle` |
+| **W2 目标待机（右空+左法术）** | 23:14:43.383 之后（L1142–L1292） | 收剑后世界图停在 `MT_Idle.HKX`（+ `MLh_Idle.hkx`/`1HM_Idle.hkx`/`SCAR` 在收鞘中栈内）；收鞘完成后到窗口结束只有 `MT_Idle.HKX`（L1291–1292 快照仍并存 `1HM_Unequip@1.343`）；**未出现单独的 `MLh_Equip`/`H2H_Equip` 法术 Equip**（全文 0 次 `MLh_Equip`）；左手法术的 `MLh_Idle.hkx` 与 `1HM_Idle.hkx` 在收鞘后仍同时激活（L1143–1144） |
+
+### 8.2 窗口之间：面板开/关（P，两次）
+
+- 开包 1（L1318，23:15:47.669）：`hands=(560c2a4c,00043324)`、`ANIMATION QUERY request=1 target=1h bases='1hm_idle.hkx'`，接受 `index=9035`（Smooth Moveset 1hm idle）+ 左臂层 `ANIMATION TORCH composed body=…1hm_idle.hkx arm=…Loop2\mlh_Idle.hkx index=9036`；关包 23:15:51.503。
+- 关包后世界侧直接卸剑（23:15:57.400 `CharacterManager equipment revision=1/2 equipped=false`）：**没有 `SOURCE TIMELINE` 覆盖此段**（窗口已关），因此 W0 的该段只有换装事件行、无世界图片段/时钟采样（缺 `pose-snapshot`/`clock-sample`）。
+- 开包 2（L1564，23:16:02.360）：`hands=(00000000,00043324)`、`ANIMATION QUERY request=2 target=magic bases='MLh_Idle|MRh_Idle'`，接受 `index=9069`（DAC `16031909\mlh_idle.HKX`），bound 仍报 `16031909\1hm_idle.hkx`；`SCOPY WEAPON state=hidden`（L1571）；`ANIMATION DECISION waiting-goal` 后 handoff；关包 23:16:03.540。
+- 关包后世界侧直接装剑（23:16:05.514 `revision=3/4 equipped=true`）、再卸剑（23:16:09.038 `revision=5/6 equipped=false`）：同样落在窗口外，无世界图采样。
+
+### 8.3 第二窗口（世界侧）：真实换装操作实际走了 H2H 片段
+
+进入窗口时 `MT_Idle.HKX` 连续（L1797–1805），`CharacterManager equipment` 在 23:16:29.683（L2667）装剑、23:16:35.045（L2845）卸剑。世界图在该窗口的实际序列：
+
+| 时间（行号） | 操作/变量 | 片段栈（pose-snapshot clip） |
+| --- | --- | --- |
+| 23:16:19.489（L1808–1811） | `IsEquipping 0->1`、`currentDefaultState 0->10`、`iMagicEquipped 0->1`、`iLeftHandEquipped 0->9`（无 `iRightHandEquipped`） | `H2H_Equip.hkx`（0.091→0.833 **H2H_Equip 正向**，L1929/L2069）→ `MLh_Idle.hkx`+`1HM_Idle.hkx`+`SCAR_1hmReadyDummy.hkx`（L2066–2069） |
+| 23:16:25.089（L2107–2111） | `IsUnequipping 0->1`、`currentDefaultState 1->12`、`iMagicEquipped 1->0`、`iLeftHandEquipped 9->0` | `H2H_Unequip.hkx`（0.105→1.267，L2230/L2373）→ `MT_Idle.HKX`（L2372） |
+| 23:16:27.267（L2388–2391） | `IsEquipping 0->1`、`currentDefaultState 0->10`、`iMagicEquipped 0->1`、`iLeftHandEquipped 0->9` | `H2H_Equip.hkx`（0.090→0.833，L2509/L2650）→ 三待机（L2647–2650） |
+| 23:16:29.752（L2669） | `iRightHandType 0->1`；23:16:29.683 equipment rev7/8 `equipped=true` | 仍 `MLh_Idle`+`1HM_Idle`+`SCAR`（L2664–2669 前后相同） |
+| 23:16:31.832（L2681–2682） | `IsEquipping 0->1`、`currentDefaultState 1->10`；23:16:32.352 `iRightHandEquipped 0->1` | **`1HM_Equip.hkx`**（0.174→1.067，L2684/L2827）→ 三待机（L2824–2827） |
+| 23:16:35.111（L2848） | `iRightHandType 1->0`；23:16:35.045 equipment rev9/10 `equipped=false` | 仍三待机（L2843–2848）；23:16:35.645 `IsEquipping 0->1`/`currentDefaultState 1->10`、`iRightHandEquipped 1->0`（L2852/2855）→ **`H2H_Equip.hkx`**（0.059→0.833，L2997）→ 三待机 |
+
+**第二窗口结论**：世界图对“左手法术 + 右手剑/空”的切换，在真实换装操作中多次选到 **`H2H_Equip.hkx`/`H2H_Unequip.hkx`**（而不是 `1HM_Equip`/`1HM_Unequip`），且 `1HM_Equip` 只在 `iRightHandType=1` 之后那次出现；`H2H_Unequip` 仅在 `iMagicEquipped/iLeftHandEquipped` 拉低的那次出现。这与第一窗口“世界主动拔/收 `1HM_Equip/1HM_Unequip`”形成鲜明对照，说明世界的动作选择取决于图变量（`iRightHandType` 等）的写入时刻与真实换装事件序列，而不是仅由“目标装备”决定。
+
+### 8.4 与 v239 面板侧 M2 的对照结论（只记录）
+
+1. **面板侧两次卸剑**输出 `1HM_Unequip.hkx`（OAR `1hm_unequip.hkx`，`weaponSheathe`）+ 目标 `MLh_Idle.hkx`；**世界侧在第二窗口用左手法术 + 右手剑/空的真实换装操作中却看到 `H2H_Unequip.hkx` 与 `H2H_Equip.hkx`**（W2 期世界栈为 `MLh_Idle`+`1HM_Idle`+`SCAR_1hmReadyDummy`）。因此“卸剑是否应播 `1HM_Unequip` vs `H2H_Unequip`”需要按世界侧实际操作序列（而不是面板 OAR 选片）判定；面板的 `target=magic` 待机 `logical=16031909\mlh_idle.HKX`、`bound=16031909\1hm_idle.hkx` 的差异得到 W2 世界侧佐证：世界侧同一状态下确实同时挂着 `MLh_Idle` 与 `1HM_Idle`（`SCAR_1hmReadyDummy` 同在），所以面板“logical mlh / bound 1hm”并非单纯绑定错误，而是多片段栈中的两个资源名。
+2. **左臂层**：面板侧剑+法术合成的是 `Smooth Moveset - 1hm\…\Loop2\mlh_Idle.hkx`（OAR）；世界侧右空+左法术栈里是原版 `MLh_Idle.hkx`（与 `1HM_Idle.hkx` 同相）——两者资源名/来源不同（OAR 替换 vs 原版），世界侧并无 `Smooth Moveset mlh_Idle.hkx` 激活；而第一窗口剑+法术（主动拔出后）世界栈也没有 `Smooth Moveset` 的 `mlh_Idle` 记录。但这只说明“面板 OAR 左臂层”与“世界侧原版栈”不同，不直接判定对错（需 OAR 项目/条件对照）。
+3. **左手法术 Equip**：两窗口世界侧均**没有** `MLh_Equip`；只有 `H2H_Equip`/`1HM_Equip`，且 `iMagicEquipped` 在 23:14:28.533（第一窗口拔剑时）与 23:16:19.489（第二窗口）随 `IsEquipping` 置 1，但片段仍是 `1HM_Equip`/`H2H_Equip`。面板侧 `M2 无左手法术 Equip` 与世界侧一致。
+4. **W0 缺项**：两次关包后的世界直接换装（23:15:57、23:16:05–09）落在两个 F7 窗口之外，没有被 `SourceTimeline` 采到；因此“世界直接卸剑/装剑的片段/时钟”仍缺，需在以后开着窗口时操作，或用 `WorldEquipProbe`（但按协议不与本探针同时开）。
+5. **缺 `node-delta` 名字**：本次 `SourceNodeTrace=false`，只能从 `pose-snapshot clip`（最多 8 个快照）看到片段名，无法从 `activeNodes` 增量看到 `1HM_Unequip`/`H2H_Equip` 的完整激活顺序；下次若需节点级证据，需另开 `SourceNodeTrace=true`（注意其有独立 20,000 行预算）。
+6. **`iRightHandType`/`bWantMountedWeaponAnims`**：本日志只记录到 `iRightHandType 0->1`（L2669）与 `1->0`（L2848），`bWantMountedWeaponAnims` 未变化（无行）；675 读值的世界侧条件证据仍有限。
