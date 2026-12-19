@@ -51,7 +51,7 @@
 - INI：`CharacterPanel.instr.ini`（sha256 `b45b77ee…21aa964`）
 - 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
 
-## 7. 阶段 2 只记录探针（`NativeQueryProbe`，源码已落地，未部署）
+## 7. 阶段 2 只记录探针（`NativeQueryProbe`，已部署并上机两轮：§10 首跑、§11 持出+世界时间线）
 
 - 开关：`[Experiment] NativeQueryProbe=false`（`src/animation/settings.cpp`，启动日志 `EXPERIMENT setting NativeQueryProbe=...`）。默认关；改后需重启游戏。
 - 调用：仅 `43645`（`REL::ID(43645)`，`(TESObjectREFR*, int32_t*, BSFixedString*)`），从 `AnimationController::State::queue` 的 `ANIMATION QUERY` 处调用；不调用 `43625/13106/63468/41557/58377`，不写玩家变量/图，不派发事件，不推进图。默认对象按请求意图选择：`equip`→81、`unequip`→68、其它→67；`82`/`366` 不查询。

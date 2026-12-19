@@ -237,10 +237,9 @@
 | 2a. A 资源标识→项目路径映射 | **部分**：A 产出 `BSResource::ID`（fileID+`hkx`+dir）而非路径；到 OAR/DAR 项目路径的映射未取证（需游戏内或资源管理器） | §8.1 |
 | 3. 离线负例八类 | **已落地并通过**：`native_query_policy.h` + `native_query_policy_test.cpp`（10 用例） | §6 |
 | 签名/所有权表、条件依赖表、安全退出 | **已交付（文档 + 策略头）** | §5、§7、§8.1、§9.2 |
-| 阶段 2 只记录探针（`NativeQueryProbe`，仅调用 43645） | **源码已落地并通过离线约束测试**（5 用例）；未部署、未上机 | `src/animation/native_query_probe.cpp/.h`、`tests/native_query_probe_test.cpp`；onsite README §7 |
+| 阶段 2 只记录探针（`NativeQueryProbe`，仅调用 43645） | **已上机两轮（2026-12-20）**：源码+离线约束 5 用例；首轮 2a–2d 探针首跑（收鞘 68/67 校准、2a 虚拟上下文、equip 81 在收鞘态 unresolved）；第二轮持出态 + F7 世界时间线（81 命中 `WeapOutRightReplaceForceEquip`、2b 持出/收鞘对照、2c 世界换装、2d 待机查询）。见 onsite README §10/§11 | `src/animation/native_query_probe.cpp/.h`、`tests/native_query_probe_test.cpp`、onsite README §10–§11 |
 | 实际游戏内验证（阶段 2–6、W0/W1/W2/P/A/B/N/G） | **未做**（需要上机） | 可行性文档 §5 |
 
-**下一步**：阶段 1 已无未完成离线项；阶段 2 只记录探针源码已就绪（`NativeQueryProbe` 默认关）。待部署含该开关的构建后，按 [onsite 记录 §7](../native-query-onsite-20261219/README.md) 采集 2a–2d 与入口 68 校准；A 资源到项目路径映射与 B 只读实验也需上机。
-
+**下一步**：阶段 1 无未完成离线项；阶段 2 探针已上机两轮（onsite README §10–§11），2a/2b/2c/2d 均有样本；待查项：`source-drawn`/`real-drawn` 字段在 AE multi-runtime 下疑似读错基址（恒 false，以 `AsActorState()->GetWeaponState()` 为准），以及 A 资源 ID 到项目路径映射与 B 只读实验需上机。
 
 
