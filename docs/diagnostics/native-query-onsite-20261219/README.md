@@ -147,3 +147,66 @@ un_native_query_probe_test.bat`）；既有 `native_query_policy_test` 10/10、`
 3. **与面板侧 M2 对照**：面板侧两次卸剑输出 `1HM_Unequip.hkx`→OAR `1hm_unequip.hkx` + `MLh_Idle.hkx` 目标待机，无左手法术 Equip；世界侧窗口内既有 `1HM_Unequip`（23:56:34 主动卸/收）也有 `H2H_Equip`（23:56:39 真实 `equipped=false` 换装事件后），且 `iMagicEquipped/iLeftHandEquipped` 始终随 `1HM_*`/`H2H_*` 同步翻转——**世界侧同样没有独立的左手法术 Equip 事件**（`MLh_Equip`/`Magic_Equip` 全文 0 次，与 §8 一致）。
 4. **左手法术待机栈**：世界右空+左法术时稳定栈为 `MLh_Idle.hkx`+`1HM_Idle.hkx`+`SCAR_1hmReadyDummy.hkx`（三片段同相）；node-delta 显示进入该栈的节点是 `MLh_Idle`/`MagicReady_*`/`1HM_Idle`/`MLh_1HM_Idle_Blend`/`MLh_1HM_IdleMSG`/`SCAR_1HM_Ready_*`，无 `H2H_Idle`/`MT_Idle` 组合（`MT_Idle` 只在 `1HM_Equip`/`1HM_Unequip` 过渡栈内出现）。
 5. **本次仍缺**：窗口在 23:56:44 关闭，之后 23:56:48 卸剑与 23:56:54 装剑的换装事件落在窗口外，没有世界图采样；23:56:39 的 `H2H_Equip` 是否与 `equipped=false` 事件的时刻精确绑定、还是由 `iRightHandType 1->0` 触发，需要逐事件对齐（本次 event 行与 node-delta 的时间戳相隔约 1.0s，尚不能唯一归因）。另外 `bWantMountedWeaponAnims`/`iLeftHandType` 仍未出现变化行。
+
+## 10. 阶段 2 探针首跑（2026-12-20 00:20–00:21，v239 构建 + NativeQueryProbe=on）
+
+日志 [CharacterPanel-M2-2a-2d-run-20261220.log](CharacterPanel-M2-2a-2d-run-20261220.log)（4,733 行，1,180,020 B，sha256 `2fbc5f9bb3fb942396bbc39999a52cedb1ee4555f877685670e204689c33510b`）；INI [CharacterPanel.2a.ini](CharacterPanel.2a.ini)（sha256 `8a53a707…719d53`，`SourceTimeline=on`、`SourceTimelineGraph=DefaultFemale`、`SourcePoseCapture=true`、`SourceNodeTrace=true`、`SourceTransientWatch=false`、`PanelClipProjection=true`、`NativeQueryProbe=true`、`IndependentGraph=off`、`DetailedAnimationTrace=true`）；前态备份 [CharacterPanel.before-2a.ini](CharacterPanel.before-2a.ini)（`08e1d400…`）。部署 DLL sha256 `524282748de705fc8c7b973bae5b535f9631547cbc75599af9d7f11d34c8d0fc`（含 `6b1738b` 探针），PDB `b206bbf37c93097f…`。0 条 `[E]`，20 条 `[W]`（2 条 Studio lights 既有、13 条 DAC preview 既有、5 条探针 `phase=result`）。
+
+### 10.1 运行概览
+
+- 启动 `00:12:48.707` 打印 `EXPERIMENT setting SourceTimeline=on transient=false node-trace=true graph='DefaultFemale' pose-capture=true` 与 `EXPERIMENT setting NativeQueryProbe=true`，构建身份 `CharacterPanel-scenegraph-v239-left-spell-arm-layer-20261219-f032a09d6f+dirty-cl94faaed0c6-20261219T145836Z`；`00:13:59.170` `SOURCE TIMELINE invalidated reason=world-reset`（读档后的世界重置，**无 F7 窗口**：全日志 0 条 `window-open` / `graph-census` / `node-delta` / `pose-snapshot` / `clock-sample`）。
+- 面板侧两次开包：`00:20:05.252` `Panel menu opening=true revision=1` → `00:20:20.731` `Panel menu opening=false revision=2`；`00:21:16.788` `opening=true revision=3` → `00:21:35.932` `opening=false revision=4`。全程 14 个请求（request=1–14），均 `snapshot=paused-source`，**全部 `source-drawn=false`**（52 条 `source-drawn=false`，`101-drawn=false`，`real-drawn=false`；`597-left=12` 恒为左手法术，`iLeftHandType=9` 恒定，`iRightHandType` 在 0/1 间随右手切换；`bWantMountedWeaponAnims=0` 全程）。
+- 探针共 73 行：`phase=default-object` 26、`phase=condition-sources` 21、`phase=virtual-context` 21、`phase=result` 5（全部为 `dobj=81` equip 未命中）；无 `phase=gate` 拒绝行。探针首行 L263，末行 L4684。
+
+### 10.2 探针结果总表（按请求）
+
+| 请求 | 时间 | 场景/转换 | `dobj` / object-editor / action-index | `resolved` / `event` | 597-left/right | 675 | 虚拟上下文 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 00:20:05.297 | 开包 `panel-open`，初始（右手剑 560c2a4c + 左法术 00043324，`drawn=false`） | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12 / 1 | `iRightHandType=1` | `old-right=-1 old-left=-1`（previous-hands 0,0） |
+| 2 | 00:20:10.701 | `unequip` 剑→空（rev1/2 `equipped=false`，世界快照 `hands=(0,00043324)`） | **68 / `ActionSheath` / 2** | **true / `Unequip`** | 12 / 0 | `iRightHandType=0` | `virtual-old-right=1 virtual-old-left=12`；`panel-old-right=1` |
+| 2 | 00:20:12.245 | 边界 `weapon-idle target=magic` | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12 / 0 | `iRightHandType=0` | 同上 |
+| 3 | 00:20:14.050 | `equip` 空→剑（rev3/4 `equipped=true`） | **81 / `ActionForceEquip` / 38** | **false / `''`（result unresolved）** | — | — | — |
+| 3 | 00:20:15.177 / 15.343 | 后续 `weapon-idle target=1h`（boundary + interrupt） | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12 / 1 | `iRightHandType=1` | `old-right=-1 old-left=12`（previous-hands 0,左法） |
+| 4 | 00:20:17.807 | `unequip` 剑→空（rev5/6 `equipped=false`） | 68 / `ActionSheath` / 2 | true / `Unequip` | 12 / 0 | `iRightHandType=0` | `old-right=1 old-left=12` |
+| 4 | 00:20:19.470 | 边界 `weapon-idle target=magic` | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12 / 0 | `iRightHandType=0` | 同上 |
+| 5 | 00:21:16.828 | 第二次开包 `panel-open`（右手剑，`drawn=false`） | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12 / 1 | `iRightHandType=1` | `old-right=-1 old-left=-1` |
+| 6 | 00:21:18.279 | `unequip` | 68 / `ActionSheath` / 2 | true / `Unequip` | 12 / 0 | `iRightHandType=0` | `old-right=1 old-left=12` |
+| 6 | 00:21:19.820 | 边界 `weapon-idle target=magic` | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12 / 0 | `iRightHandType=0` | 同上 |
+| 7 | 00:21:21.120 | `equip` | 81 / `ActionForceEquip` / 38 | false / `''` | — | — | — |
+| 7 | 00:21:22.250 / 22.417 | `weapon-idle target=1h`（boundary + interrupt） | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12 / 1 | `iRightHandType=1` | `old-right=-1 old-left=12` |
+| 8 | 00:21:23.072 | `unequip` | 68 / `ActionSheath` / 2 | true / `Unequip` | 12 / 0 | `iRightHandType=0` | `old-right=1 old-left=12` |
+| 9 | 00:21:24.134 | `equip` | 81 / `ActionForceEquip` / 38 | false / `''` | — | — | — |
+| 9 | 00:21:25.259 / 25.407 | `weapon-idle target=1h` | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12 / 1 | `iRightHandType=1` | `old-right=-1 old-left=12` |
+| 10 | 00:21:25.687 | `unequip` | 68 / `ActionSheath` / 2 | true / `Unequip` | 12 / 0 | `iRightHandType=0` | `old-right=1 old-left=12` |
+| 10 | 00:21:27.366 | 边界 `weapon-idle target=magic` | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12 / 0 | `iRightHandType=0` | 同上 |
+| 11 | 00:21:29.147 | `equip` | 81 / `ActionForceEquip` / 38 | false / `''` | — | — | — |
+| 12 | 00:21:29.576 | `unequip` | 68 / `ActionSheath` / 2 | true / `Unequip` | 12 / 0 | `iRightHandType=0` | `old-right=1 old-left=12` |
+| 12 | 00:21:31.119 | 边界 `weapon-idle target=magic` | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12 / 0 | `iRightHandType=0` | 同上 |
+| 13 | 00:21:32.299 | `equip` | 81 / `ActionForceEquip` / 38 | false / `''` | — | — | — |
+| 14 | 00:21:32.735 | `unequip` | 68 / `ActionSheath` / 2 | true / `Unequip` | 12 / 0 | `iRightHandType=0` | `old-right=1 old-left=12` |
+| 14 | 00:21:34.279 | 边界 `weapon-idle target=magic` | 67 / `ActionDraw` / 58 | true / `WeapEquip` | 12 / 0 | `iRightHandType=0` | 同上 |
+
+（面板实际派发事件对照：`PANEL CLIP PROJECTION ... phase=dispatch event=Unequip id=144` 7 次、`event=WeapEquip id=2` 5 次；与探针 `Unequip` / `WeapEquip` 逐字母一致。）
+
+### 10.3 阶段 2 各项读值
+
+- **入口 68 校准（7/7 一致）**：`dobj=68` → `object=289711`（FormID `0x46bAF`，与阶段 1 `kActionSheath` 表一致）、`object-editor='ActionSheath'`、`action-index=2`、`resolved=true`、`event='Unequip'`；每次收鞘转换（req2/4/6/8/10/12/14）均复现，且与面板实际派发 `event=Unequip id=144` 同名。`condition-sources` 给出 `597-left=12 597-right=0 101-weapon-state=0 101-drawn=false real-drawn=false`，`675=[bWantMountedWeaponAnims=0,iRightHandType=0,iLeftHandType=9]`。
+- **入口 67（开包/待机）**：`dobj=67` → `object=78511`（`0x132AF` `ActionDraw`）、`action-index=58`、`resolved=true`、`event='WeapEquip'`，14/14 一致（包含右手空+左法术时的 `weapon-idle target=magic` 请求，`597-right=0` 下仍返回 `WeapEquip`）。
+- **2a 旧手型（虚拟上下文与引擎真实读值分列）**：收鞘转换（req2/4/6/8/10/12/14）时引擎真实 `597-right=0`、`675.iRightHandType=0`（右手真已空），而 `phase=virtual-context` 给出 `virtual-old-right=1 virtual-old-left=12 virtual-drawn=false`，`empty-vs-unknown=false`；`phase=condition-sources` 的 `panel-old-left=12 panel-old-right=1` 与 `previous-hands=(560c2a4c,00043324)` 一致。开包初始（req1/5）`previous-hands=(0,0)` → `virtual-old-right=-1 virtual-old-left=-1`，`empty-vs-unknown=true`（-1 未知 ≠ 0 空手）。接续的 `weapon-idle target=1h`（req3/7/9）`virtual-old-right=-1`（previous-hands 右手 0 未回填）而 `virtual-old-left=12`，说明 2a 的“旧手型”只在面板侧按上一观察手型求值，未进入 43645。
+- **2b 持出阶段**：全程 **无 `drawn=true` 样本**：`source-drawn=false`、`projected-drawn=true`、`101-weapon-state=0`、`101-drawn=false`、`real-drawn=false` 在 21 条 `condition-sources` 行全部出现，`101-weapon-state` 恒 0；`phase=virtual-context` 的 `virtual-drawn=false` 同样恒定。`675` 的 `bWantMountedWeaponAnims` 恒 0。**2b 的“持出=1 vs 已收鞘=0”对照未采到**。
+- **2c 世界已开**：`00:20:22.880` 至 `00:21:14.327` 面板关闭期间有 5 组 `CharacterManager equipment` 世界换装（rev7/8 `equipped=true`、rev9/10 `false`、rev11/12 `true`、rev13/14 `false`、rev15/16 `true`），均落在无 F7 窗口的世界侧，**没有 `SourceTimeline` 世界图变量/节点采样**；第二次开包（req5）的快照仍是 `hands=(560c2a4c,00043324) drawn=false` 且 `source-drawn=false`。2c 未按指定上下文采到。
+- **2d 目标待机**：各次 `unequip` 后的 `weapon-idle target=magic` 查询（req2/4/6/10/12/14 的 `bases='Animations\MLh_Idle.hkx|Animations\MRh_Idle.hkx'`）探针均返回 `dobj=67 resolved=true event='WeapEquip'`（`597-right=0`）；切换后 `ANIMATION PANEL` 选中 `mlh_idle.hkx`、逻辑层 `mlh_idle.hkx`；但 2d 要求观察的“下一段是否清掉旧覆盖、OAR/IED 手位状态”仍需对照面板投影行（本次 `PANEL CLIP PROJECTION` 在 req2/4/6 等均有 699 行输出，可作为后续分析材料），“目标待机事件/资源”仅获得探针层面的 `WeapEquip` 结果。
+- **equip 意图（dobj=81）**：5/5 `resolved=false`（req3/7/9/11/13），`event=''` 被丢弃，转由后续 `weapon-idle` 的 `dobj=67` 查询命中 `WeapEquip`；与面板 `phase=dispatch event=WeapEquip id=2` 的派发路径不同，说明 `81 ActionForceEquip` 在当前真实状态（`597-right=1`、`iRightHandType=1` 已切换为剑）下没有匹配分支。
+
+### 10.4 缺项与下一轮采集
+
+1. **无世界侧时间线采样**：本日志 0 条 `window-open` / `graph-census` / `node-delta` / `pose-snapshot` / `clock-sample`；世界侧换装（00:20:22–00:21:14 五组）无图变量/节点证据。2c 需在**关面板状态**按 F7 开 20 秒窗口后做世界换装，并复制日志。
+2. **2b 持出对照缺失**：全程 `source-drawn=false`，未采到持出（1）vs 已收鞘（0）两态；需在持出状态下重复请求。
+3. **equip 入口 81 全 unresolved**：5/5 `ActionForceEquip` 无匹配分支，待按 2a/2c 上下文重测或作为阶段 2 结论记录（`ForceEquipRoot` 条件树全部不满足）。
+4. **23:56:39 `H2H_Equip` 归因、`bWantMountedWeaponAnims` 变化行**仍缺（本轮无 `SourceNodeTrace` 世界窗口）。
+
+### 10.5 归档
+
+- 日志：`CharacterPanel-M2-2a-2d-run-20261220.log`（sha256 `2fbc5f9b…510b`）
+- INI：`CharacterPanel.2a.ini`（sha256 `8a53a707…719d53`）、`CharacterPanel.before-2a.ini`（`08e1d400…`）
+- 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
