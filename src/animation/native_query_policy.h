@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -351,6 +352,58 @@ namespace animation::native_query
             return { false, "result-size-over-log-cap" };
         return { true, "ok" };
     }
+
+    // ---------------------------------------------------------------------------------
+    // Stage-3A round-2 hand-type matrix and resource container helpers. The matrix is a
+    // read-only grid sweep over the two synthetic engine filter records iLeftHandType /
+    // iRightHandType (each a 16-byte {name, value, padding} entry). Values 0..12 cover
+    // empty, the nine WEAPON_TYPE slots (1..9), shield (10), torch (11) and the first
+    // spell school (12); the grid is 13 x 13 = 169 pure-memory queries. At most 12
+    // distinct (event, default object) combinations run per session.
+    // ---------------------------------------------------------------------------------
+    inline constexpr std::int32_t MatrixHandMin = 0;
+    inline constexpr std::int32_t MatrixHandMax = 12;
+    inline constexpr std::size_t MatrixHandCount = static_cast<std::size_t>(MatrixHandMax - MatrixHandMin + 1);
+    inline constexpr std::size_t MatrixCellCount = MatrixHandCount * MatrixHandCount;
+    inline constexpr std::size_t MatrixSessionComboLimit = 12;
+
+    [[nodiscard]] constexpr bool matrix_hand_in_range(std::int32_t a_value) noexcept
+    {
+        return a_value >= MatrixHandMin && a_value <= MatrixHandMax;
+    }
+
+    [[nodiscard]] constexpr std::size_t matrix_grid_size() noexcept
+    {
+        return MatrixCellCount;
+    }
+
+    struct MatrixRunAdmission
+    {
+        bool run = false;
+        bool skip = false;
+        std::string_view reason;
+    };
+
+    [[nodiscard]] constexpr MatrixRunAdmission admit_matrix_run(bool a_already_ran,
+        std::size_t a_completed_combos) noexcept
+    {
+        if (a_already_ran)
+            return { false, true, "duplicate" };
+        if (a_completed_combos >= MatrixSessionComboLimit)
+            return { false, true, "session-cap" };
+        return { true, false, "ok" };
+    }
+
+    // Engine container header shared by the 0x20-byte resource list (68160/68175) and
+    // the 16-byte-element synthetic filter passed to 32628/32633: allocator at +0x00,
+    // data at +0x08, capacity at +0x10, size at +0x18. The capacity and size dwords
+    // occupy the low half of the two trailing qwords on little-endian Windows x64.
+    [[nodiscard]] constexpr std::array<std::uint64_t, 4> make_resource_array_header(
+        std::uint64_t a_data, std::uint32_t a_capacity, std::uint32_t a_size) noexcept
+    {
+        return { 0, a_data, a_capacity, a_size };
+    }
+    static_assert(sizeof(std::array<std::uint64_t, 4>) == 0x20);
 
     // ---------------------------------------------------------------------------------
     // Request freshness and source admission.

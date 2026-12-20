@@ -123,6 +123,51 @@ namespace
         assert(!nq::admit_resource_query(67, false, 0).admitted);
         assert(!nq::admit_resource_query(67, true, 65).admitted);
     }
+
+    // Stage-3A round-2 synthetic hand matrix: the grid spans 0..12 on each axis (13 x 13 =
+    // 169 pure-memory calls; 1..10 cover the equipped weapon types, shield and torch),
+    // and a combination is admitted at most once with a session cap of 12 combinations.
+    void matrix_grid_and_session_cap_are_bounded()
+    {
+        assert(nq::MatrixHandMin == 0);
+        assert(nq::MatrixHandMax == 12);
+        assert(nq::matrix_hand_in_range(0));
+        assert(nq::matrix_hand_in_range(1));
+        assert(nq::matrix_hand_in_range(10));
+        assert(nq::matrix_hand_in_range(12));
+        assert(!nq::matrix_hand_in_range(-1));
+        assert(!nq::matrix_hand_in_range(13));
+        assert(nq::MatrixHandCount == 13);
+        assert(nq::matrix_grid_size() == 169);
+
+        // First run of a combination is admitted; a duplicate is skipped; a new
+        // combination is admitted until the session cap, then skipped with session-cap.
+        const auto first = nq::admit_matrix_run(false, 0);
+        assert(first.run && !first.skip && first.reason == "ok");
+        const auto duplicate = nq::admit_matrix_run(true, 1);
+        assert(!duplicate.run && duplicate.skip && duplicate.reason == "duplicate");
+        const auto at_limit = nq::admit_matrix_run(false, nq::MatrixSessionComboLimit);
+        assert(!at_limit.run && at_limit.skip && at_limit.reason == "session-cap");
+        const auto below_limit = nq::admit_matrix_run(false, nq::MatrixSessionComboLimit - 1);
+        assert(below_limit.run && !below_limit.skip);
+    }
+
+    // The synthetic filter and resource output share one 0x20-byte container header:
+    // allocator +0x00 (zero), data +0x08, capacity +0x10, size +0x18. The matrix filter
+    // passes two 16-byte records (iLeftHandType, iRightHandType) with capacity 2.
+    void resource_container_header_matches_the_engine_layout()
+    {
+        const auto empty = nq::make_resource_array_header(0, 0, 0);
+        assert(empty[0] == 0 && empty[1] == 0 && empty[2] == 0 && empty[3] == 0);
+        std::uint64_t records[2]{};
+        const auto filter = nq::make_resource_array_header(
+            reinterpret_cast<std::uint64_t>(records), 2, 2);
+        assert(filter[0] == 0);
+        assert(filter[1] == reinterpret_cast<std::uint64_t>(records));
+        assert((filter[2] & 0xFFFFFFFFu) == 2);
+        assert((filter[3] & 0xFFFFFFFFu) == 2);
+        assert(sizeof(std::array<std::uint64_t, 4>) == 0x20);
+    }
 }
 
 int main()
@@ -134,5 +179,7 @@ int main()
     condition_sources_do_not_forge_untracked_conditions();
     weapon_drawn_policy_matches_the_engine_states();
     resource_query_admission_is_bounded();
-    std::cout << "native query probe: 7 constraint cases passed\n";
+    matrix_grid_and_session_cap_are_bounded();
+    resource_container_header_matches_the_engine_layout();
+    std::cout << "native query probe: 9 constraint cases passed\n";
 }

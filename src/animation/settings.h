@@ -147,6 +147,11 @@ namespace animation
     // restart after changing.
     [[nodiscard]] bool native_query_probe();
     [[nodiscard]] bool native_query_resource_probe();
+    // Stage-3A round 2 (2026-12-20, default off): read-only diagnostic rows inside the
+    // resource probe (32665 direct check plus project-record dump) and the synthetic
+    // iLeftHandType/iRightHandType query matrix. Requires NativeQueryResourceProbe and
+    // NativeQueryProbe; never writes or dispatches. Restart after changing.
+    [[nodiscard]] bool native_query_matrix_probe();
     // 2026-12-08 A/B: `weapon-type` (default, the shipped 4/4 pre-write) or `observed` (the 4/0
     // group, which keeps the source graph's own iRightHandEquipped). Restart after changing.
     [[nodiscard]] behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_equipped();
