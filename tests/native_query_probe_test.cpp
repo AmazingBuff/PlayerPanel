@@ -112,6 +112,17 @@ namespace
         assert(nq::weapon_state_is_drawn(4u));   // kWantToSheathe
         assert(nq::weapon_state_is_drawn(5u));   // kSheathing
     }
+
+    // Stage-3A resource query: 43625 is admitted only for an audited default object (67/68/81/82)
+    // with a project name present; the out list count is capped before logging.
+    void resource_query_admission_is_bounded()
+    {
+        assert(nq::admit_resource_query(67, true, 0).admitted);
+        assert(nq::admit_resource_query(68, true, 3).admitted);
+        assert(!nq::admit_resource_query(366, true, 0).admitted);
+        assert(!nq::admit_resource_query(67, false, 0).admitted);
+        assert(!nq::admit_resource_query(67, true, 65).admitted);
+    }
 }
 
 int main()
@@ -122,5 +133,6 @@ int main()
     probe_result_is_bound_to_the_current_request_generation();
     condition_sources_do_not_forge_untracked_conditions();
     weapon_drawn_policy_matches_the_engine_states();
-    std::cout << "native query probe: 6 constraint cases passed\n";
+    resource_query_admission_is_bounded();
+    std::cout << "native query probe: 7 constraint cases passed\n";
 }

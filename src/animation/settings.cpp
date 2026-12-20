@@ -48,6 +48,7 @@ namespace
     bool g_clip_activate_watch = false;
     bool g_panel_clip_projection = false;
     bool g_native_query_probe = false;
+    bool g_native_query_resource_probe = false;
     // 2026-12-08 A/B: which value the standing-equip projection pre-writes into
     // iRightHandEquipped. The retest contract asks for one run per value with everything else
     // held constant, so the two logs differ only in this word.
@@ -126,6 +127,7 @@ void load_settings()
     g_clip_activate_watch = ini.GetBoolValue("Experiment", "ClipActivateWatch", false);
     g_panel_clip_projection = ini.GetBoolValue("Experiment", "PanelClipProjection", false);
     g_native_query_probe = ini.GetBoolValue("Experiment", "NativeQueryProbe", false);
+    g_native_query_resource_probe = ini.GetBoolValue("Experiment", "NativeQueryResourceProbe", false);
     char const* const projection_equipped = ini.GetValue("Experiment", "PanelClipProjectionEquipped", "weapon-type");
     std::optional<behavior_graph::panel_clip_projection::EquippedWriteMode> const parsed_projection_equipped =
         behavior_graph::panel_clip_projection::parse_equipped_write_mode(
@@ -189,6 +191,7 @@ void load_settings()
     logger::info("EXPERIMENT setting SourceVariableWriteProbe={}", g_source_variable_write_probe);
     logger::info("EXPERIMENT setting SourceChildSyncProbe={}", g_source_child_sync_probe);
     logger::info("EXPERIMENT setting NativeQueryProbe={}", g_native_query_probe);
+    logger::info("EXPERIMENT setting NativeQueryResourceProbe={}", g_native_query_resource_probe);
     logger::info("EXPERIMENT setting PanelClipProjection={} equipped-write={}", g_panel_clip_projection,
         behavior_graph::panel_clip_projection::equipped_write_mode_name(g_panel_clip_projection_equipped));
     logger::info("EXPERIMENT setting PanelClipProjectionShell={}",
@@ -255,6 +258,7 @@ bool transition_parent_chain_probe() { return g_transition_parent_chain_probe; }
 bool clip_activate_watch() { return g_clip_activate_watch; }
 bool panel_clip_projection_enabled() { return g_panel_clip_projection; }
 bool native_query_probe() { return g_native_query_probe; }
+bool native_query_resource_probe() { return g_native_query_resource_probe; }
 behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_equipped()
 {
     return g_panel_clip_projection_equipped;

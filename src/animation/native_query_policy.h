@@ -330,6 +330,29 @@ namespace animation::native_query
     }
 
     // ---------------------------------------------------------------------------------
+    // Stage-3A resource query admission: 43625 needs the audited default-object id, a
+    // non-empty project name (first-level hash key of 32665), and a bounded output list.
+    // The out list records are 12-byte BSResource::ID triples {file, ext[4], dir}.
+    // ---------------------------------------------------------------------------------
+    struct ResourceQueryAdmission
+    {
+        bool admitted = false;
+        std::string_view reason;
+    };
+
+    [[nodiscard]] inline ResourceQueryAdmission admit_resource_query(std::uint32_t dobj_id,
+        bool project_present, std::size_t returned_count)
+    {
+        if (!admit_default_object(dobj_id).admitted)
+            return { false, "default-object-not-admitted" };
+        if (!project_present)
+            return { false, "project-missing" };
+        if (returned_count > 64)
+            return { false, "result-size-over-log-cap" };
+        return { true, "ok" };
+    }
+
+    // ---------------------------------------------------------------------------------
     // Request freshness and source admission.
     // ---------------------------------------------------------------------------------
     struct RequestIdentity

@@ -2,11 +2,14 @@
 // Native animation query stage 2: log-only probe (2026-12-19).
 //
 // Calls only the engine's event-name resolver 43645 (TESObjectREFR* source, int32_t* default
-// object id, BSFixedString* out). That path constructs a stack-local ActionData, calls
-// 37147 -> 24602 and copies the resolved event name into the out string; its body has no
-// dispatch (no 58330/58377/38048). This file never calls 43625, 13106, 63468, 41557
-// (Process), NotifyAnimationGraph or any graph setter, and never touches the player's
-// variable table or animation graph manager.
+// object id, BSFixedString* out) and, for the opt-in stage-3A resource query, the engine's
+// resource resolver 43625 (Actor*, project BSFixedString*, int32_t* default object id,
+// BSResourceList* out). 43625 internally calls the audited pure-memory chain
+// 32628 -> 32665 -> 32633 -> 32660 and writes 12-byte BSResource::ID records into a
+// caller-owned container. Neither call dispatches, writes the player, advances a graph or
+// replaces a manager. This file never calls 13106, 63468, 41557 (Process),
+// NotifyAnimationGraph or any graph setter, and never touches the player's variable table
+// or animation graph manager.
 //
 #include "animation/native_query_probe.h"
 
@@ -84,6 +87,28 @@ namespace animation
         // the out string after a true return.
         using ResolveDefaultObjectEvent = bool (*)(RE::TESObjectREFR*, std::int32_t*, RE::BSFixedString*);
         REL::Relocation<ResolveDefaultObjectEvent> const resolve_event{ REL::ID(43645) };
+
+        // Stage-3A resource query (audited §8.1): 43625 reads the default object, resolves
+        // the event through 43645, collects the real left/right graph hand types and calls
+        // the pure-memory table query 32628 -> 32665 -> 32633 -> 32660. The project name
+        // argument is the first-level hash key of 32665 (BSFixedString data pointer, interned
+        // by the engine's FixedStrings table), so the caller passes the graph's own project
+        // name. The out list is a container initialised by 68160 (count zero) whose data
+        // pointer is released by 68175; its records are 12-byte BSResource::ID triples.
+        using ResolveDefaultObjectResources = bool (*)(RE::Actor*, void*, std::int32_t*, void*);
+        REL::Relocation<ResolveDefaultObjectResources> const resolve_resources{ REL::ID(43625) };
+        using InitResourceList = void (*)(void*);
+        REL::Relocation<InitResourceList> const init_resource_list{ REL::ID(68160) };
+        using FreeResourceList = void (*)(void*);
+        REL::Relocation<FreeResourceList> const free_resource_list{ REL::ID(68175) };
+
+        struct ResourceIdRecord
+        {
+            std::uint32_t file;
+            char ext[4];
+            std::uint32_t dir;
+        };
+        static_assert(sizeof(ResourceIdRecord) == 0x0C);
 
         std::string_view form_name(RE::TESForm const* a_form) noexcept
         {
@@ -226,6 +251,9 @@ namespace animation
         }
     }
 
+    void probe_resource_query(NativeQueryProbeContext const& a_context, RE::Actor& a_source,
+        std::uint32_t a_requested, std::string const& a_event_text);
+
     void probe_equipment_request(NativeQueryProbeContext const& a_context, RE::Actor& a_source)
     {
         if (!native_query_probe())
@@ -352,6 +380,80 @@ namespace animation
             nq::replaced_type_is_absent(old_right),
             nq::replaced_type_matches_condition(false, old_right, static_cast<double>(old_right)),
             nq::replaced_type_matches_condition(false, old_right, 0.0));
+
+        probe_resource_query(a_context, a_source, requested, event_text);
+    }
+
+    void probe_resource_query(NativeQueryProbeContext const& a_context, RE::Actor& a_source,
+        std::uint32_t a_requested, std::string const& a_event_text)
+    {
+        if (!native_query_resource_probe())
+            return;
+        if (!probe_runtime_allowed())
+        {
+            logger::warn("ANIMATION NATIVE RESOURCE actor={:08x} request={} phase=gate admitted=false reason=unsupported-runtime",
+                a_context.actor_id, a_context.request);
+            return;
+        }
+        if (a_source.GetFormID() == 0 || !a_source.IsActor())
+        {
+            logger::warn("ANIMATION NATIVE RESOURCE actor={:08x} request={} phase=gate admitted=false reason=source-invalid",
+                a_context.actor_id, a_context.request);
+            return;
+        }
+
+        // The project name is the source graph's own project field. It is used only as the
+        // table key; the queried event and the real left/right hand types come from 43625.
+        RE::BSFixedString project;
+        if (a_context.graph && a_context.graph->projectName.c_str())
+            project = a_context.graph->projectName;
+        const nq::ResourceQueryAdmission resource_gate = nq::admit_resource_query(
+            a_requested, project.c_str() != nullptr && project.c_str()[0] != 0, 0);
+        if (!resource_gate.admitted)
+        {
+            logger::warn("ANIMATION NATIVE RESOURCE actor={:08x} request={} phase=gate admitted=false reason={}",
+                a_context.actor_id, a_context.request, resource_gate.reason);
+            return;
+        }
+
+        // Mirror 13106's container: 0x20 bytes, data pointer at +0x08 and count at +0x18.
+        std::array<std::uint64_t, 4> list{};
+        init_resource_list(reinterpret_cast<void*>(reinterpret_cast<std::byte*>(list.data()) + 0x18));
+        std::int32_t dobj_id = static_cast<std::int32_t>(a_requested);
+        bool queried = false;
+        try
+        {
+            queried = resolve_resources(&a_source, const_cast<RE::BSFixedString*>(&project), &dobj_id,
+                reinterpret_cast<void*>(list.data()));
+        }
+        catch (...)
+        {
+            logger::warn("ANIMATION NATIVE RESOURCE actor={:08x} request={} phase=call outcome=exception",
+                a_context.actor_id, a_context.request);
+            free_resource_list(reinterpret_cast<void*>(list.data()));
+            return;
+        }
+
+        // Data pointer is +0x08; count is the dword at +0x18; elements are 12-byte IDs.
+        const auto* const data = reinterpret_cast<ResourceIdRecord const*>(list[1]);
+        const std::uint32_t count = static_cast<std::uint32_t>(list[3] & 0xFFFFFFFFu);
+        std::string ids;
+        if (data && count > 0 && count <= 64)
+        {
+            for (std::uint32_t i = 0; i < count; ++i)
+            {
+                char const ext0 = data[i].ext[0] ? data[i].ext[0] : '?';
+                char const ext1 = data[i].ext[1] ? data[i].ext[1] : '?';
+                if (!ids.empty())
+                    ids += '|';
+                ids += fmt::format("{:08x}:{}{}:{:08x}", data[i].file, ext0, ext1, data[i].dir);
+            }
+        }
+        logger::info("ANIMATION NATIVE RESOURCE actor={:08x} request={} phase=result project='{}' "
+            "event='{}' dobj={} queried={} count={} ids=[{}]",
+            a_context.actor_id, a_context.request, project.c_str(), a_event_text.c_str(),
+            a_requested, queried, count, ids);
+        free_resource_list(reinterpret_cast<void*>(list.data()));
     }
 }
 PLUGIN_NAMESPACE_END
