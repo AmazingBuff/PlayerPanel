@@ -98,6 +98,20 @@ namespace
         assert(!nq::locally_evaluable(706));
         assert(!nq::locally_evaluable(72));
     }
+
+    // 101 IsWeaponMagicOut: the engine's ActorState::IsWeaponDrawn counts the three "drawn"
+    // states (kDrawn, kWantToSheathe, kSheathing) and reports false during kWantToDraw and
+    // kDrawing. v240 routed every actor weapon-drawn read through AsActorState() because the
+    // static Actor inheritance base offset is wrong on the AE 1.6.1170 multi-runtime build.
+    void weapon_drawn_policy_matches_the_engine_states()
+    {
+        assert(!nq::weapon_state_is_drawn(0u));  // kSheathed
+        assert(!nq::weapon_state_is_drawn(1u));  // kWantToDraw
+        assert(!nq::weapon_state_is_drawn(2u));  // kDrawing
+        assert(nq::weapon_state_is_drawn(3u));   // kDrawn
+        assert(nq::weapon_state_is_drawn(4u));   // kWantToSheathe
+        assert(nq::weapon_state_is_drawn(5u));   // kSheathing
+    }
 }
 
 int main()
@@ -107,5 +121,6 @@ int main()
     virtual_context_keeps_previous_hands_separate_from_real_hands();
     probe_result_is_bound_to_the_current_request_generation();
     condition_sources_do_not_forge_untracked_conditions();
-    std::cout << "native query probe: 5 constraint cases passed\n";
+    weapon_drawn_policy_matches_the_engine_states();
+    std::cout << "native query probe: 6 constraint cases passed\n";
 }

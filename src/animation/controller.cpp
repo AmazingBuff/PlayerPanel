@@ -4,6 +4,8 @@
 
 #include "animation/controller.h"
 
+#include "base/util.h"
+
 #include "animation/behavior_graph/independent_graph.h"
 #include "animation/behavior_graph/ownership_probe.h"
 #include "animation/behavior_graph/child_sync_probe.h"
@@ -675,7 +677,7 @@ public:
             for (std::string_view base : bases) requested_bases += fmt::format("{}{}", requested_bases.empty() ? "" : "|", base);
             logger::info("ANIMATION QUERY actor={:08x} request={} accepted-request={} pending-action={} reason={} target={} bases='{}' source-hands=({:08x},{:08x}) source-drawn={} projected-drawn={} hand-override={} override-hands=({:08x},{:08x}) IsEquipping={} IsUnequipping={} effect-revision={} accepted-path='{}'",
                 actor_id, generation, active ? active->generation : 0, action_name(action.kind), choice_reason_name(reason), weapon_form_name(target.form),
-                requested_bases, right ? right->GetFormID() : 0, left ? left->GetFormID() : 0, source.IsWeaponDrawn(), preview.weapon_drawn,
+                requested_bases, right ? right->GetFormID() : 0, left ? left->GetFormID() : 0, Util::actor_weapon_drawn(source), preview.weapon_drawn,
                 preview.hand_override.has_value(), hands[0], hands[1], preview.graph_variables.at("IsEquipping"), preview.graph_variables.at("IsUnequipping"),
                 proposal->effect_revision, active ? active->stage.clip.name : "");
             // Stage-2 log-only native probe: reads 43645 at the same request point. Off unless
@@ -694,7 +696,7 @@ public:
                 static_cast<std::uint32_t>(left ? left->GetFormID() : 0) } };
             probe_context.previous_hands = { {
                 static_cast<std::uint32_t>(previous_hands[0]), static_cast<std::uint32_t>(previous_hands[1]) } };
-            probe_context.source_drawn = source.IsWeaponDrawn();
+            probe_context.source_drawn = Util::actor_weapon_drawn(source);
             probe_context.projected_drawn = preview.weapon_drawn;
             probe_context.hand_override = preview.hand_override.has_value();
             probe_context.override_hands = preview.hand_override.value_or(std::array<std::uint32_t, 2>{});
@@ -1047,7 +1049,7 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
         const double build_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
         logger::info("ANIMATION WORLD actor={:08x} request={} snapshot=paused-source reason='{}' hands=({:08x},{:08x}) drawn={} build-ms={:.3f} clips={}{}",
             state.actor_id, state.generation, observation.reason, observation.hands[0], observation.hands[1],
-            source.IsWeaponDrawn(), build_ms, report,
+            Util::actor_weapon_drawn(source), build_ms, report,
             equipment_armor_dump(source));
         // v187: which selector the running world graph drives for this equip. The projection's
         // active set never contains WeapRightReplace_ForceEquipMSG (var[12] -> Mac_Equip) and

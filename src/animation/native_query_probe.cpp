@@ -11,6 +11,7 @@
 #include "animation/native_query_probe.h"
 
 #include "animation/native_query_policy.h"
+#include "base/util.h"
 #include "animation/settings.h"
 
 #include "RE/A/Actor.h"
@@ -329,7 +330,7 @@ namespace animation
             "675=[{}] 664-highprocess=unread panel-old-left={} panel-old-right={}",
             a_context.actor_id, a_context.request,
             static_cast<int>(left_type), static_cast<int>(right_type),
-            static_cast<int>(weapon_state), state ? state->IsWeaponDrawn() : false, a_source.IsWeaponDrawn(),
+            static_cast<int>(weapon_state), state ? state->IsWeaponDrawn() : false, Util::actor_weapon_drawn(a_source),
             format_words(words),
             static_cast<int>(hand_type(a_source, true, a_context.previous_hands[1])),
             static_cast<int>(hand_type(a_source, false, a_context.previous_hands[0])));

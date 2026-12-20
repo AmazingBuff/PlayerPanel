@@ -4,6 +4,7 @@
 #include "character/held_equipment.h"
 #include "character/ied_displays.h"
 #include "character/weapon_mount_policy.h"
+#include "base/util.h"
 #include "animation/settings.h"
 #include "RE/B/BipedAnim.h"
 #include "RE/B/BSVisit.h"
@@ -173,7 +174,7 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
     const auto& biped = source.GetBiped(false);
     std::array<RE::TESForm*, 2> hands{ source.GetEquippedObject(false), source.GetEquippedObject(true) };
     const bool sheathed_preview = animation::panel_animation_mode() == animation::PanelAnimationMode::e_mt_idle;
-    const bool source_drawn = source.IsWeaponDrawn();
+    const bool source_drawn = Util::actor_weapon_drawn(source);
     std::unordered_set<RE::NiAVObject*> held;
     std::unordered_set<RE::NiAVObject*> unplaced_weapons;
     std::size_t attached = 0, missing = 0;

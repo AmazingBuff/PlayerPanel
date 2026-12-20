@@ -148,6 +148,18 @@ namespace Util
         return is_ash_pile(ref) || is_corpse_object(ref);
     }
 
+    RE::WEAPON_STATE actor_weapon_state(RE::Actor& actor) noexcept
+    {
+        RE::ActorState* const state = actor.AsActorState();
+        return state ? state->GetWeaponState() : RE::WEAPON_STATE::kSheathed;
+    }
+
+    bool actor_weapon_drawn(RE::Actor& actor) noexcept
+    {
+        RE::ActorState* const state = actor.AsActorState();
+        return state ? state->IsWeaponDrawn() : false;
+    }
+
     uint32_t macro_key_code(RE::ButtonEvent const& event, uint32_t& out)
     {
         switch (event.device.get())

@@ -367,6 +367,27 @@ namespace animation::native_query
     }
 
     // ---------------------------------------------------------------------------------
+    // 101 IsWeaponMagicOut / weapon drawn state. The engine reads the actor's raw
+    // WEAPON_STATE (3 alive states count as drawn: kDrawn, kWantToSheathe, kSheathing);
+    // kWantToDraw/kDrawing still report false. Mirrors ActorState::IsWeaponDrawn and the
+    // v240 helper Util::actor_weapon_drawn (which reads the runtime-correct ActorState base).
+    // ---------------------------------------------------------------------------------
+    enum class WeaponState : std::uint32_t
+    {
+        kSheathed = 0,
+        kWantToDraw = 1,
+        kDrawing = 2,
+        kDrawn = 3,
+        kWantToSheathe = 4,
+        kSheathing = 5,
+    };
+
+    [[nodiscard]] constexpr bool weapon_state_is_drawn(std::uint32_t state) noexcept
+    {
+        return state == 3u || state == 4u || state == 5u;
+    }
+
+    // ---------------------------------------------------------------------------------
     // Replaced-type comparison helpers used by the 664 conditions: -1 OR 0 is how the
     // engine says "no previous weapon"; a known value must be compared with its own
     // numeric meaning, never folded into the empty case.
