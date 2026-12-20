@@ -51,7 +51,7 @@
 - INI：`CharacterPanel.instr.ini`（sha256 `b45b77ee…21aa964`）
 - 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
 
-## 7. 阶段 2 只记录探针（`NativeQueryProbe`，已部署并上机两轮：§10 首跑、§11 持出+世界时间线；阶段 3A 第一轮已采集：§13，补采：§14）
+## 7. 阶段 2 只记录探针（`NativeQueryProbe`，已部署并上机两轮：§10 首跑、§11 持出+世界时间线；阶段 3A 第一轮已采集：§13，补采：§14；阶段 3A 第二轮诊断+dump+手型矩阵探针已构建并部署，等待上机：§15）
 
 - 开关：`[Experiment] NativeQueryProbe=false`（`src/animation/settings.cpp`，启动日志 `EXPERIMENT setting NativeQueryProbe=...`）。默认关；改后需重启游戏。
 - 调用：仅 `43645`（`REL::ID(43645)`，`(TESObjectREFR*, int32_t*, BSFixedString*)`），从 `AnimationController::State::queue` 的 `ANIMATION QUERY` 处调用；不调用 `43625/13106/63468/41557/58377`，不写玩家变量/图，不派发事件，不推进图。默认对象按请求意图选择：`equip`→81、`unequip`→68、其它→67；`82`/`366` 不查询。
@@ -64,7 +64,7 @@
 - 约束：43645 没有虚拟参数，所以 2a/2b 的“虚拟旧手型/虚拟持出”只在面板侧按 `native_query_policy.h` 求值并记录，日志中与引擎真实读值（597/101/675）分列；不得把虚拟值当作引擎已消费。
 - 离线测试：`tests/native_query_probe_test.cpp`（5 约束用例，`build
 un_native_query_probe_test.bat`）；既有 `native_query_policy_test` 10/10、`animation_controller_test` 13/13、`animation_repair_test` 4/4 仍通过。
-- 阶段 3A 资源查询探针（`NativeQueryResourceProbe`，§12）：第一轮已采集（2026-12-20，§13）——19 条 `phase=result` 全部 `queried=false count=0`，0 条 `phase=gate`/exception；补采（§14）——182 条 `phase=result` 中 179 条 `queried=false count=0`、**3 条 `queried=true count=1`（均为 dobj=81 的 `ShdEquip`/`torchEquip`）**，0 条 `phase=gate`/exception；43625 key 路径对 dobj=81 已命中，对 dobj=67/68 仍未命中。
+- 阶段 3A 资源查询探针（`NativeQueryResourceProbe`，§12）：第一轮已采集（2026-12-20，§13）——19 条 `phase=result` 全部 `queried=false count=0`，0 条 `phase=gate`/exception；补采（§14）——182 条 `phase=result` 中 179 条 `queried=false count=0`、**3 条 `queried=true count=1`（均为 dobj=81 的 `ShdEquip`/`torchEquip`）**，0 条 `phase=gate`/exception；43625 key 路径对 dobj=81 已命中，对 dobj=67/68 仍未命中。**阶段 3A 第二轮（2026-12-20，commit `081b583`）**新增只读诊断 `phase=diag`、项目记录表 `phase=project-dump` 与合成手型矩阵 `phase=matrix*`（开关 `NativeQueryMatrixProbe=false` 默认关），已构建并部署、等待上机，详见 §15。
 
 ## 8. M2 世界侧参照运行（2026-12-19 23:13–23:16，v239 + SourceTimeline=on）
 
@@ -276,7 +276,7 @@ un_native_query_probe_test.bat`）；既有 `native_query_policy_test` 10/10、`
 - INI：`CharacterPanel.2a-round2.ini`（sha256 `53d8a92c…ddab85`）
 - 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
 
-## 12. 阶段 3A 资源查询探针（`NativeQueryResourceProbe`，第一轮已上机，结果见 §13；补采见 §14；2026-12-20）
+## 12. 阶段 3A 资源查询探针（`NativeQueryResourceProbe`，第一轮已上机，结果见 §13；补采见 §14；第二轮诊断+dump+手型矩阵已构建并部署，见 §15；2026-12-20）
 
 - 开关：`[Experiment] NativeQueryResourceProbe=false`（`src/animation/settings.cpp`，启动日志 `EXPERIMENT setting NativeQueryResourceProbe=...`）。默认关；改后需重启游戏。`NativeQueryProbe=true` 先通过 43645 解析事件后，才会进入 3A 探针。
 - 调用：在 43645 解析成功之后，调用 `43625`（`Actor*`、project `BSFixedString*`、`int32_t*` dobj、out 容器）；43625 内部走已审计的纯内存链 `32628 → 32665 → 32633 → 32660`，产出 12 字节 `BSResource::ID`（`file u32 + ext[4] + dir u32`）。输出容器按 13106 的镜像初始化（`68160` 把 `+0x18` count 清零，`0x20` 字节零填充；base=`+0x08`、count=`+0x18`），结束后用 `68175` 释放。**不调用 `13106`/`63468`/`41557`**，不派发、不写玩家/图。
@@ -499,7 +499,7 @@ v240 修复在本轮保持有效：drawn 三源（`source-drawn`/`101-drawn`/`re
 - 3A key 路径仅 3/182 命中（全是 dobj=81 的 `ShdEquip`/`torchEquip`）；dobj=67/68 的 165 条全部 `queried=false count=0`，43625 对 67/68 的 key/表项原因未查清；虚拟手型仍未进入引擎（本轮仍是真实 Actor 手型）。
 - `664-highprocess` 恒 unread；`bWantMountedWeaponAnims` 未出现在 transient 变量行；`dobj=82` 按设计未查。
 
-**判断**：本轮已完成“F7 世界窗口 + v239 回归 + 装备样本扩充”的主要目标，**不需要为 3A 资源探针再盲目补采**；下一步应基于本轮 3 条 `count=1`（dobj=81 `ShdEquip`/`torchEquip`）离线复核 32628/32665 的 key/表项对 dobj=67/68 不命中的原因。仅当必须验证 `pose-snapshot`、`selector-miss-fallback` 或“纯窗口内换装”时，才需要再做一次针对性上机（建议提前确认 `SourcePoseCapture` 的触发条件并在窗口内执行目标换装）。
+**判断**：本轮已完成“F7 世界窗口 + v239 回归 + 装备样本扩充”的主要目标，**不需要为 3A 资源探针再盲目补采**；下一步应基于本轮 3 条 `count=1`（dobj=81 `ShdEquip`/`torchEquip`）离线复核 32628/32665 的 key/表项对 dobj=67/68 不命中的原因（已见 §15：43625/32628/32665/32633 ABI 与返回路径已离线复核，第二轮 `phase=diag` + `phase=project-dump` + 合成手型矩阵探针已构建并部署、等待上机）。仅当必须验证 `pose-snapshot`、`selector-miss-fallback` 或“纯窗口内换装”时，才需要再做一次针对性上机（建议提前确认 `SourcePoseCapture` 的触发条件并在窗口内执行目标换装）。
 
 ### 14.7 归档
 
@@ -507,3 +507,79 @@ v240 修复在本轮保持有效：drawn 三源（`source-drawn`/`101-drawn`/`re
 - INI：与 [CharacterPanel.3a-round1.ini](CharacterPanel.3a-round1.ini) 逐字节一致（sha256 `31506165d7ddd1ef926d848acceba52b0e896480edf2abe5e5ec7f8de0df22a6`），未新增副本
 - 部署 DLL：sha256 `b2cbaaa457a6e87565e8302cd5b71505fcc672f50300161a5d21ed230601d928`
 - 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
+
+## 15. 阶段 3A 第二轮探针（诊断 + 记录表 dump + 合成手型矩阵）— 构建与部署（2026-12-20）
+
+实现提交：`081b583` `feat(native-query): add stage-3A round-2 diagnostic and hand-type matrix probe`（6 文件：`src/animation/settings.h`/`settings.cpp` 新增 `NativeQueryMatrixProbe`，`src/animation/native_query_policy.h`、`src/animation/native_query_probe.cpp` 诊断/dump/矩阵，`tests/native_query_probe_test.cpp` 扩到 9 用例，`config/CharacterPanel.ini` 加注释与默认 `NativeQueryMatrixProbe=false`）。本构建**只增加只读诊断与合成查询**，不改变面板换装行为；**本节记录构建/部署状态，尚无本轮上机日志**（结果回来后另起 §16 或在此补记）。
+
+### 15.1 离线复核结论摘要（2026-12-20，AE 1.6.1170）
+
+**ABI 与关键路径（地址库/`analysis.json` 已核对）**：
+
+- **`43625`**：`bool f(Actor* rcx, BSFixedString* project rdx, int32_t* dobj r8, BSResourceList* out r9)`。先 `43645` 解析事件；`dobj==0x43`(67) 或 `0x51`(81) 才经 `39195/39196→14220` 取左右手图类型并用 `FixedStrings` 的 `iLeftHandType`/`iRightHandType` 构成 2 条 16B 记录（`{BSFixedString name; int32 value; pad}`），再调 `32628(rcx=table [0x3138D58], rdx=project*, r8=event*, r9=filterRecords*, stack5=out)`；`dobj==0x16E`(366) 跳过 43645 直接进 32628 空事件路径（面板不调用 366）。**`rdx=project BSFixedString*` 原样透传给 `32628` 的 `a2`，`rdx` 类型与容器用法正确**——`43625` 的 `rdx` 是 `BSFixedString*`，不是 Actor/其他结构。
+- **输出容器 ABI**：0x20 字节，`allocator@+0x00 (0)` / `data@+0x08` / `cap@+0x10` / `size@+0x18`；`68160` 只把 `+0x18` size 清 0（`+0x00..+0x17` 由零初始化调用方填充），`68175` 释放 data；元素 12B（`BSResource::ID` = `file u32 @+0, ext[4] @+4, dir u32 @+8`）。探针已按此布局初始化与释放，与 `13106` 镜像一致。
+- **`32628(rcx=table, rdx=project*, r8=event*, r9=filterRecords*, stack5=out)`**：调用 `32665(project, event, table+8, filter, 0, &outInt)`；返回 `32665!=null`（false 路径语义：表/项目键未命中）；命中后写 `outInt`，再 `32660(record+0x30, out)` 把 12B `BSResource::ID` 追加到调用方容器。探针 `phase=result` 即此返回值。
+- **`32665`**：用 `[project]` qword（`BSFixedString::_data` interned 指针）做 **CRC32 哈希**与 **qword 指针身份比较**（`0xCC8460` 与 `RE::detail::GenerateCRC32` 一致：poly `0xEDB88320`、初值 0、无最终异或）；桶掩码 `& (bucket_count-1)`、桶数组 `table+0x30`、桶步长 `0x18`、链 next@`+0x10`、哨兵 `table+0x20`；命中后 `*outInt` = 记录总数（`[value+0x10]`），再调 `32633(valueContainer, &event, 0, filter)`。
+- **`32633`**：在 `0x88` 步长记录中按 `_data` 指针比较事件名数组（`flags<0` 时名字内联于记录 `+0x08`）；`+0x28` 参数数>0 时用 `+0x18` 参数数组 `{name_ptr, lo, hi}` 做区间过滤 `lo <= value <= hi`（filter 容器：`+0x08 data`、`+0x18 size`，元素 0x10 = `{name qword, value i32}`）；返回记录 index 或 -1。
+- **`32660`**：把命中记录 `+0x30` 的 12B `BSResource::ID` 列表追加到 out 容器（`0xCC6890`）；`43625` 返回值的全部 false 路径：`[0x3138D58]==0`（ID 401554）、`[0x3138E90]==0`（ID 401579；`dobj!=0x16E` 时）、`43645==false`、`32628==false`。地址库校验：ID 401554=0x3138D58、401579=0x3138E90，43625/43645/32628/32665/32633/32660/68160/68175 与 AE 1.6.1170 地址库及 `analysis.json` 一致。`BSFixedString` 仅单 `_data` 指针 8B，interned 字符串长度在 `_data-8` 低 24 位。
+- **最可能 false 原因（待 §16 实测确认）**：§14 的 179 条 `queried=false` 中，`43645==false` 已由 `phase=result` 的 7 条 unresolved 区分；其余 resolved=true 的仍 false 落在 `32628/32665`：① `project='DefaultFemale'` 的 interned `_data` 指针不是 `32665` 一级 map 的 key（如 key 是项目其它字符串/路径/哈希而非项目名）；② 命中但 `32665` 的记录表 `32633` 事件名/参数过滤未匹配（事件名大小写、参数区间 `iLeftHandType/iRightHandType` 不满足）；③ 表内无该事件记录。本轮 `phase=diag` 同时给出 `map-hit`/`records`/`record-ptr`/`record-hit` 与 `slot-found/reason/buckets/sentinel`，`phase=project-dump` 给出记录表项名与参数区间，`phase=matrix` 直接绕开 43645 记录构造、按 0..12 全网格扫描 `iLeftHandType/iRightHandType` 过滤条件，可区分“表里根本没有该事件”与“参数区间不满足”。
+
+**资源 ID 反查（离线，高置信度）**：`BSResource::ID` 的 `file` = 小写文件名去扩展名的 CRC32；`dir` = 小写、`\` 分隔、从 `meshes\` 开始、无末尾反斜杠、不含 `data\` 的目录 CRC32；`ext` 存明文 `"hkx\0"`。CRC32 为 `RE::detail::GenerateCRC32`（反射 CRC32 poly `0xEDB88320` 初值 0 无最终异或）。验证样例：`crc32("meshes\\actors\\character\\animations")=0xb6aaba92`、`crc32("shd_blockidle")=0x94bf43b8`、`crc32("tor_idle")=0x542d3dbf`。§14 的 3 条命中反查结果：
+
+| 事件（§14） | req / dobj | 12B ID | 反查路径 | 说明 |
+| --- | --- | --- | --- | --- |
+| `ShdEquip` | req5/req63，dobj=81 | `94bf43b8:hk:b6aaba92` | `meshes\actors\character\animations\shd_blockidle.hkx` | 是 `Shd_BlockIdle` 待机 clip，**不是** `shd_equip_1hmout.hkx` |
+| `torchEquip` | req46，dobj=81 | `542d3dbf:hk:b6aaba92` | `meshes\actors\character\animations\tor_idle.hkx` | 是 `Tor_Idle` 待机 clip，**不是** `tor_1hmpose.hkx` |
+
+其余 179 条 `queried=false count=0`（含 dobj=67/68 的 165 条）无 ID 可反查。
+
+### 15.2 新探针设计与日志格式（`NativeQueryMatrixProbe`，默认 false）
+
+- **总开关**：`[Experiment] NativeQueryMatrixProbe=false`（仍需 `NativeQueryProbe=true` + `NativeQueryResourceProbe=true`；启动日志新增 `EXPERIMENT setting NativeQueryMatrixProbe={}`）。`phase=diag` 与 `phase=project-dump` 在 `NativeQueryResourceProbe=true` 时即输出（无需矩阵开关）；`phase=matrix*` 仅 `NativeQueryMatrixProbe=true` 且 43625 `queried=false` 时运行。
+- **`phase=diag`**（每条 `ANIMATION NATIVE RESOURCE` 一次，紧跟在 `phase=result`/释放 out 之后）：`project-data=0x…`、`event-data=0x…`（两个 `BSFixedString::_data`）、`db=0x…`（`[0x3138D58]` 表指针）、`data-global=0x…`（`[0x3138E90]`，判断是否为 dobj 专用表）、`map-hit=`、`records=`（`32665` 第六参数 outInt，未命中为 -1）、`record-ptr=0x…`、`record-hit=`、`slot-found=`、`reason=`、`buckets=0x…`、`bucket-count=`、`sentinel=0x…`（探针只读走 32665 的桶/链/哨兵路径，全部解引用前 `readable`）。
+- **`phase=project-dump`**（每项目每会话一次，成功/未命中各一次；最多 64 条记录 / 1800 字节 items）：`project='…' dobj=… map-hit=… value=0x… records=N dumped=M truncated=… reason=… items=[evt1|evt2;param=name:lo..hi || evtN;…]`。记录步长 0x88，名字/参数都是 interned `BSFixedString`（读 `_data-8` 低 24 位长度，只显示可打印 ASCII），`flags<0` 内联名字；超出预算时 `truncated=true` 且保留已读 items；未命中项目记 `map-hit=false value=0x0 records=0 items=[] reason=…`。**dump 是只读快照，不缓存跨会话**。
+- **`phase=matrix-name-ptrs`**（每会话一次）：`left=0x… right=0x…` 为 `FixedStrings` 里 `iLeftHandType`/`iRightHandType` 的 `_data` 指针，供核对 filter record 名字键。
+- **`phase=matrix`**：每组合 169 次（`left/right` 0..12 全网格，`count=0` 只记命中行，**只打印命中** `hit=true count= ids=[…]`）；`phase=matrix-summary tested= hits=` 汇总；`phase=matrix skipped` 分 `reason=already-queried`（43625 已 `queried=true` 的 ShdEquip/torchEquip 等）、`duplicate`（同一 `event|dobj` 组合第二次进入只记一次 skipped）、`session-cap`（每会话最多 12 个不同 `event|dobj` 组合）；`phase=matrix gate admitted=false reason=…`（FixedStrings 缺失/表或键缺失/name 指针无效）。
+- **安全约束**：全部只读；不调用 `13106/63468/41557`，不写玩家/图/变量，不派发；所有指针解引用前先 `readable()`（`VirtualQuery` 检查 MEM_COMMIT 且无 PAGE_GUARD/PAGE_NOACCESS）；`out` 容器每次 `68160` 初始化、`68175` 释放；矩阵异常被捕获并记 `phase=matrix … outcome=exception`。`matrix` 仅在 `queried==false` 时运行；`queried==true` 只记 `skipped reason=already-queried`。
+- **离线测试**：`run_native_query_probe_test.bat` → `native query probe: 9 constraint cases passed`（新增 `matrix_grid_and_session_cap_are_bounded`、`resource_container_header_matches_the_engine_layout` 及 `admit_resource_query` 边界）；`run_native_query_test.bat` → `native query policy: 10 negative/context cases passed`；既有 `animation_controller_test`/`animation_repair_test` 通过。
+
+### 15.3 构建与测试（2026-12-20 23:43:27 +0800）
+
+| 产物 | 大小（字节） | SHA-256 |
+| --- | --- | --- |
+| `build/Release/CharacterPanel.dll` | 2,452,480 | `16a155b21a5bc012ab0b9c8b223f584b07a2e50f4e86fe2e35db57c473f8ce9c` |
+| `build/Release/CharacterPanel.pdb` | 39,440,384 | `75cc9ad4e43c695a2ac60acd69893cd559b361891ae9916f781f94335968487c` |
+
+- 源码提交 `081b583`（2026-12-20 23:44:04 +0800）；离线测试：`run_native_query_probe_test.bat` = `native query probe: 9 constraint cases passed`；`run_native_query_test.bat` = `native query policy: 10 negative/context cases passed`。
+- 本轮未改任何游戏运行时代码路径，只在 `probe_resource_query` 的 `phase=result` 之后追加只读诊断与可选矩阵。
+
+### 15.4 部署状态（2026-12-20 23:47–23:48 +0800）
+
+部署位：`E:\SkyrimAE\mods\CharacterPanel\SKSE\Plugins\`。
+
+| 文件 | 部署位 SHA-256 | 大小 | 说明 |
+| --- | --- | --- | --- |
+| `CharacterPanel.dll` | `16a155b21a5bc012ab0b9c8b223f584b07a2e50f4e86fe2e35db57c473f8ce9c` | 2,452,480 | 与 `build/Release/CharacterPanel.dll` 一致（旧部署 `b2cbaaa457a6e87565e8302cd5b71505fcc672f50300161a5d21ed230601d928` 已替换） |
+| `CharacterPanel.pdb` | `75cc9ad4e43c695a2ac60acd69893cd559b361891ae9916f781f94335968487c` | 39,440,384 | 与 `build/Release/CharacterPanel.pdb` 一致（旧部署 `d64dcaaded020ed6244108b0484099d44c913ffea677e6e250a5887a38cadec6` 已替换） |
+| `CharacterPanel.ini` | `8855b3ed54724f61eae1bd6fd98329304d2eae00e33567b9d4773fe280130f41` | 21,140 | 旧部署 `31506165d7ddd1ef926d848acceba52b0e896480edf2abe5e5ec7f8de0df22a6`；仅在 `NativeQueryResourceProbe=true` 后插入矩阵注释 8 行 + `NativeQueryMatrixProbe=true` 一行，其余与 `CharacterPanel.3a-round1.ini` 逐字节一致 |
+
+- **已归档**：新部署 INI = `docs/diagnostics/native-query-onsite-20261219/CharacterPanel.3a-round2.ini`（SHA-256 `8855b3ed54724f61eae1bd6fd98329304d2eae00e33567b9d4773fe280130f41`，21,140 B，UTF-8/CRLF 与部署位逐字节一致）。它是在 `CharacterPanel.3a-round1.ini`（3A 实验档：`NativeQueryProbe=true`、`NativeQueryResourceProbe=true`、`DetailedAnimationTrace=true`、`SourceTimeline=on`、`SourceTimelineGraph=DefaultFemale`、`SourcePoseCapture=true`、`SourceTransientWatch=true`、`SourceNodeTrace=true`、`PanelClipProjection=true`、`IndependentGraph=off`）基础上加 `NativeQueryMatrixProbe=true`；与仓库默认档 `config/CharacterPanel.ini` 的区别是该默认档所有诊断/实验开关默认关（`NativeQueryProbe/ResourceProbe/MatrixProbe=false`、`DetailedAnimationTrace=false`、`SourceTimeline=false`、`SourcePoseCapture=false`、`SourceTimelineGraph=` 空、`PanelClipProjection=false`），仅用于开箱默认行为，**部署位用的是本轮实验档而非默认档**。
+- **关键键核对（部署位 INI）**：`NativeQueryProbe=true`、`NativeQueryResourceProbe=true`、`NativeQueryMatrixProbe=true`、`DetailedAnimationTrace=true`、`IndependentGraph=off`、`SourceTimeline=on`、`SourceTransientWatch=true`、`SourceNodeTrace=true`、`PanelClipProjection=true`（另 `SourceTimelineGraph=DefaultFemale`、`SourcePoseCapture=true` 保持 round1 值）。
+- **备份**：旧部署（DLL `b2cbaaa4…` / PDB `d64dcaad…` / INI `31506165…`）已备份到 `E:\SkyrimTools\Proj\CharacterPanel\dist\deploy-backup-3a-round1\`（`dist/` 被 `.gitignore` `/dist/` 整体忽略，不入 git；备份副本哈希与旧部署位逐一一致）。回退时把该目录三文件拷回部署位即可。
+
+### 15.5 上机指引与观察清单
+
+**建议操作（一次开包会话覆盖）**：进游戏开包后，依次做 剑/斧/匕首/钉锤/弩 的装+卸（右手，尽量每类一次 equip + 一次 unequip），再换左手 盾/火把，加若干次空手与左/右手法术（让 `dobj=67/68/81` 的 `WeapEquip`/`Unequip`/`WeapOutRightReplaceForceEquip`/`ShdEquip`/`torchEquip`/`Magic_Equip` 等 event 都出现）；可按需开关面板/切换目标待机。**预计每次 `phase=result` 为 `queried=false` 的首次 event|dobj 组合**会产生：`phase=diag`（每请求一次，即使 `queried=true` 也有）、`phase=project-dump`（每项目每会话仅第一次 `map-hit` 或未命中时一条）、以及 169 行 `phase=matrix` 扫描 + 1 行 `phase=matrix-summary`（仅 `NativeQueryMatrixProbe=true`；大多数组合 `hit=false` 无 `hit=true` 行）。若 `queried=true`（如 §14 的 `ShdEquip`/`torchEquip`），只记 `phase=matrix skipped reason=already-queried`；同一 `event|dobj` 第二次起记 `reason=duplicate`；超过 12 个组合后记 `reason=session-cap`。**每会话最多 12 个组合（169 次/组合）**，超出组合只有 `skipped` 行，属设计上限；一次上机建议保持 ≤12 个不同 `event|dobj` 组合（如只覆盖代表性几类，足够判断 `32665` map 与 `matrix` 网格）。
+
+**重点核对**：
+1. `phase=diag` 的 `db=0x3138D58`、`data-global=0x3138E90` 是否非 0；`map-hit` / `records` / `record-ptr` / `record-hit` 是否一致（`map-hit=true` 而 `record-hit=false` 说明 32665 命中但 32633 事件过滤未过；`map-hit=false` 说明 project key/表问题）。
+2. `slot-found`/`reason`/`buckets`/`bucket-count`/`sentinel` 是否显示桶链正常（`found=true reason=ok` 或 `reason=miss`/`empty-bucket` 给出明确层级）。
+3. `phase=project-dump` 的 `items=[...]` 是否含 `WeapEquip`/`Unequip`/`WeapOutRightReplaceForceEquip`/`ShdEquip`/`torchEquip`/`Magic_Equip` 等事件名，以及 `param=iLeftHandType:…`、`param=iRightHandType:…` 的 `lo..hi` 区间（据此判断实际参数域与虚拟手型矩阵能否命中）。
+4. `phase=matrix` 的命中行 `left=.. right=.. hit=true count=.. ids=[…]`（重点是 `WeapEquip`/`Unequip` 下是否有 0..12 网格命中、以及对应 `BSResource::ID` 反查路径）；`phase=matrix-summary` 的 `tested=169 hits=N`；`phase=matrix-name-ptrs` 的左右 `_data` 是否与 `FixedStrings` 一致。
+5. 任何 `phase=gate admitted=false`、`outcome=exception` 或崩溃：保留完整日志与游戏现场（`Documents\My Games\Skyrim Special Edition\SKSE\CharacterPanel.log`）。
+
+### 15.6 与 §14 的衔接 / 下一步
+
+- **若 `phase=matrix` 在 `WeapEquip`/`Unequip` 上出现命中**：得到虚拟 `iLeftHandType`/`iRightHandType` 取值到资源 ID 的映射矩阵（可反查 clip 路径），进而与 §14 的 `phase=result`（真实手型/43625 路径）对照，判断引擎 `32628` filter 是否依赖 `iLeftHandType`/`iRightHandType` 以及它们取什么值。
+- **若仍全 miss**：用 `phase=diag` 的 `map-hit/record-ptr/record-hit` 与 `phase=project-dump` 的 `items` 判断是 `32665` project key 不命中（表 key 非项目名/路径）还是命中后 `32633` 事件名/参数过滤失败；据此决定下一轮探针（如 `32665` 原生 key 枚举或 `32633` filter 语义细化）。
+- **残留待办（本轮不改代码）**：F7 世界窗口 `pose-snapshot=0`（`SourcePoseCapture=true` 未产出快照）；`h2h_idle → 1hm_turnleft60` PANEL 差异（§14 新见）；`101-weapon-state=5` 的 12 条样本与抽取；以及 `bWantMountedWeaponAnims` transient 未出现等 §14.6 列项。本轮只构建部署探针，没有上机结果。
