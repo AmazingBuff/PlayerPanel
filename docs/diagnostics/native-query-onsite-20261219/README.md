@@ -51,7 +51,7 @@
 - INI：`CharacterPanel.instr.ini`（sha256 `b45b77ee…21aa964`）
 - 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
 
-## 7. 阶段 2 只记录探针（`NativeQueryProbe`，已部署并上机两轮：§10 首跑、§11 持出+世界时间线）
+## 7. 阶段 2 只记录探针（`NativeQueryProbe`，已部署并上机两轮：§10 首跑、§11 持出+世界时间线；阶段 3A 第一轮已采集：§13）
 
 - 开关：`[Experiment] NativeQueryProbe=false`（`src/animation/settings.cpp`，启动日志 `EXPERIMENT setting NativeQueryProbe=...`）。默认关；改后需重启游戏。
 - 调用：仅 `43645`（`REL::ID(43645)`，`(TESObjectREFR*, int32_t*, BSFixedString*)`），从 `AnimationController::State::queue` 的 `ANIMATION QUERY` 处调用；不调用 `43625/13106/63468/41557/58377`，不写玩家变量/图，不派发事件，不推进图。默认对象按请求意图选择：`equip`→81、`unequip`→68、其它→67；`82`/`366` 不查询。
@@ -64,6 +64,7 @@
 - 约束：43645 没有虚拟参数，所以 2a/2b 的“虚拟旧手型/虚拟持出”只在面板侧按 `native_query_policy.h` 求值并记录，日志中与引擎真实读值（597/101/675）分列；不得把虚拟值当作引擎已消费。
 - 离线测试：`tests/native_query_probe_test.cpp`（5 约束用例，`build
 un_native_query_probe_test.bat`）；既有 `native_query_policy_test` 10/10、`animation_controller_test` 13/13、`animation_repair_test` 4/4 仍通过。
+- 阶段 3A 资源查询探针（`NativeQueryResourceProbe`，§12）：第一轮已采集（2026-12-20，§13）——19 条 `phase=result` 全部 `queried=false count=0`，0 条 `phase=gate`/exception；43625 project key 假设未验证成功。
 
 ## 8. M2 世界侧参照运行（2026-12-19 23:13–23:16，v239 + SourceTimeline=on）
 
@@ -275,11 +276,102 @@ un_native_query_probe_test.bat`）；既有 `native_query_policy_test` 10/10、`
 - INI：`CharacterPanel.2a-round2.ini`（sha256 `53d8a92c…ddab85`）
 - 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
 
-## 12. 阶段 3A 资源查询探针（`NativeQueryResourceProbe`，源码已落地，未上机；2026-12-20）
+## 12. 阶段 3A 资源查询探针（`NativeQueryResourceProbe`，第一轮已上机，结果见 §13；2026-12-20）
 
 - 开关：`[Experiment] NativeQueryResourceProbe=false`（`src/animation/settings.cpp`，启动日志 `EXPERIMENT setting NativeQueryResourceProbe=...`）。默认关；改后需重启游戏。`NativeQueryProbe=true` 先通过 43645 解析事件后，才会进入 3A 探针。
 - 调用：在 43645 解析成功之后，调用 `43625`（`Actor*`、project `BSFixedString*`、`int32_t*` dobj、out 容器）；43625 内部走已审计的纯内存链 `32628 → 32665 → 32633 → 32660`，产出 12 字节 `BSResource::ID`（`file u32 + ext[4] + dir u32`）。输出容器按 13106 的镜像初始化（`68160` 把 `+0x18` count 清零，`0x20` 字节零填充；base=`+0x08`、count=`+0x18`），结束后用 `68175` 释放。**不调用 `13106`/`63468`/`41557`**，不派发、不写玩家/图。
 - 日志行：`ANIMATION NATIVE RESOURCE actor=... request=... phase=gate admitted=false reason=...`（运行时/来源/project 缺失）；`phase=call outcome=exception`；`phase=result project='DefaultFemale' event='...' dobj=... queried=true/false count=N ids=[file:ex:dir|...]`（最多记录 64 条）。
-- 关键假设待上机核对：43625 的第二参数（project name）作为 32665 一级哈希键（`BSFixedString` 数据指针）；若 `queried=false`/count=0 说明该键类型假设需复核（不崩溃：指针有效、未命中即返回 false）。43625 收集的是真实 Actor 的左右手图类型（`39195/39196→14220`），**不是调用方给定的虚拟手型**——3A 的“只改局部变量表手型”需要用 32628 直接调用合成 16 字节记录（`{BSFixedString name; int value}`），该记录容器 ABI 尚未上机验证，本轮先以 43625 的“完整表（真实手型）”结果作为第一步证据。
+- 关键假设首轮核对（§13）：43625 的第二参数（project name）作为 32665 一级哈希键（`BSFixedString` 数据指针）；首轮 19 条 `phase=result` 全部 `queried=false count=0 ids=[]`（无 exception），该键类型假设**未验证成功**，下一步需复核 43625 rdx / 32628 key 类型与 32665 比较逻辑。43625 收集的是真实 Actor 的左右手图类型（`39195/39196→14220`），**不是调用方给定的虚拟手型**——3A 的“只改局部变量表手型”需要用 32628 直接调用合成 16 字节记录（`{BSFixedString name; int value}`），该记录容器 ABI 尚未上机验证，本轮先以 43625 的“完整表（真实手型）”结果作为第一步证据。
 - 离线测试：`tests/native_query_probe_test.cpp` 7 约束用例（含 `admit_resource_query`），`native_query_policy_test` 10/10、`animation_controller_test` 13/13、`animation_repair_test` 4/4 通过。
 - 同批（v240）：`4bfa1a4` 把全仓 `actor.IsWeaponDrawn()` 改为 `Util::actor_weapon_drawn()`（`AsActorState()->IsWeaponDrawn()`），修复 AE multi-runtime 基址错位导致的 `source-drawn`/`real-drawn`/`ANIMATION WORLD drawn` 恒 false。
+
+## 13. 阶段 3A 第一轮上机结果（2026-12-20）
+
+补测时间：2026-12-20 14:38:05–14:42:25；插件版本行 `CharacterPanel v1-2-1-0`，构建身份（L53）`CharacterPanel-scenegraph-v239-left-spell-arm-layer-20261219-109f41e372+dirty-cl94faaed0c6-20261220T045141Z`、`runtime=1-6-1170-0`（基于 `109f41e` 的 dirty 构建，含 v240 修复 `4bfa1a4` 与 3A 探针 `5caf005` 的改动；构建标签未改）。部署 DLL sha256 `b2cbaaa457a6e87565e8302cd5b71505fcc672f50300161a5d21ed230601d928`（与 `build/Release/CharacterPanel.dll` 一致）；部署 INI sha256 `31506165d7ddd1ef926d848acceba52b0e896480edf2abe5e5ec7f8de0df22a6`，与 [CharacterPanel.3a.ini](CharacterPanel.3a.ini) 逐字节一致（本轮另存 [CharacterPanel.3a-round1.ini](CharacterPanel.3a-round1.ini)，同哈希）。日志 [CharacterPanel-M2-3a-run-20261220.log](CharacterPanel-M2-3a-run-20261220.log)（3,465 行，912,003 B，sha256 `c4f449f3665a05ec1ce9538ccbbf7b2b21d57b5d9a9b1a599f73d19f2990e123`）；原始位置 `Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`。
+
+### 13.1 运行概览
+
+- 启动打印 `EXPERIMENT setting SourceTimeline=on transient=true node-trace=true graph='DefaultFemale' pose-capture=true`（L15）、`NativeQueryProbe=true`（L18）、`NativeQueryResourceProbe=true`（L19）；`14:39:47.577` `SOURCE TIMELINE invalidated reason=world-reset`（L64）。
+- **0 条 `[E]`、无崩溃/异常**；17 条 `[W]`＝2 条 Studio lights 既有 + 13 条 DAC preview 既有 + 2 条探针 `phase=result outcome=unresolved`（§13.3）。会话时段 14:38:05.527–14:42:25.231。
+- 面板开/关 3 次（3 个开包窗口：14:40:53–14:41:06、14:41:49–14:42:01、14:42:10–14:42:22）：14:40:53.257 rev1 → 14:41:08.223 rev2；14:41:49.143 rev3 → 14:42:03.348 rev4；14:42:10.416 rev5 → 14:42:25.221 rev6。请求 1–9：req1 开包初始待机（14:40:53）、req2 unequip（14:40:57，rev1/2 `equipped=false`）+ 边界待机（14:40:58）；req3 equip（14:41:00，rev3/4 `true`）+ 3 条后续 `weapon-idle`（14:41:01–04）、req4 unequip（14:41:04，rev5/6 `false`）+ 边界待机（14:41:06）；req5 开包初始待机（14:41:49）、req6 equip（14:41:51，rev7/8 `true`）+ 3 条后续 `weapon-idle`（14:41:52–14:42:01）；req7 开包初始待机（14:42:10）、req8 unequip（14:42:15，rev9/10 `false`）+ 边界待机（14:42:16）、req9 equip（14:42:19，rev11/12 `true`）+ 3 条后续 `weapon-idle`（14:42:20–22）。
+- 行数：`ANIMATION QUERY` 21、`ANIMATION WORLD` 9、`ANIMATION NATIVE QUERY` 61（default-object 21 / condition-sources 19 / virtual-context 19 / result 2）、`ANIMATION NATIVE RESOURCE` 19、`PANEL CLIP PROJECTION` 353、`OAR QUERY/CORRECTION/COND` 627/151/32、`SCOPY GEOMETRY` 1,099、`DAC TRACE/DAC OBSERVED` 108/18、`SCOPY SOURCE-NODE/SNAPSHOT/DIFF` 135/9/9；`WINDOW` 0、`SOURCE TRANSIENT` 0，`window-open`/`graph-census`/`node-delta`/`pose-snapshot`/`clock-sample`/`window-closed` 均为 0（本轮无 F7 世界图窗口，`ANIMATION WORLD` 仅面板/换装快照）。
+
+### 13.2 资源探针 19 条结果
+
+`ANIMATION NATIVE RESOURCE` 共 19 行，**全部 `phase=result`；0 条 `phase=gate`、0 条 `outcome=exception`**。19/19 均为 `actor=00000014 project='DefaultFemale' queried=false count=0 ids=[]`：
+
+| event | dobj | 条数 | 时间与行号 |
+| --- | --- | --- | --- |
+| `WeapEquip` | 67 | 15 | 14:40:53.302 L273、14:40:58.844 L650、14:41:01.934 L986、14:41:02.098 L1063、14:41:04.499 L1156、14:41:06.371 L1546、14:41:49.177 L1763、14:41:52.399 L2088、14:41:52.563 L2165、14:42:01.108 L2257、14:42:10.453 L2518、14:42:16.883 L2891、14:42:20.241 L3214、14:42:20.405 L3291、14:42:22.802 L3383 |
+| `Unequip` | 68 | 3 | 14:40:57.305 L403、14:41:04.833 L1299、14:42:15.346 L2650 |
+| `WeapOutRightReplaceForceEquip` | 81 | 1 | 14:41:00.813 L759 |
+
+（核对：15+3+1=19；无 `H2H_Equip`，无 `dobj=82`。）
+
+**样例（req1，L273）：**
+
+```
+[14:40:53.302] [30272] [I] ANIMATION NATIVE RESOURCE actor=00000014 request=1 phase=result project='DefaultFemale' event='WeapEquip' dobj=67 queried=false count=0 ids=[]
+```
+
+**样例（req3，L759）：**
+
+```
+[14:41:00.813] [30272] [I] ANIMATION NATIVE RESOURCE actor=00000014 request=3 phase=result project='DefaultFemale' event='WeapOutRightReplaceForceEquip' dobj=81 queried=false count=0 ids=[]
+```
+
+### 13.3 前提链（default-object → condition-sources → virtual-context → result）与 unresolved 请求
+
+探针每次请求按四条 `ANIMATION NATIVE QUERY` 行推进（以 req1 L270–L273 为例）：
+
+```
+[14:40:53.302] [30272] [I] ANIMATION NATIVE QUERY actor=00000014 request=1 source-generation=1 phase=default-object dobj=67 object=78511 object-editor='ActionDraw' action-index=58 resolved=true event='WeapEquip' action=weapon-idle target=standing bases='' panel-hands=(560c2a4c,00043324) previous-hands=(00000000,00000000) source-drawn=true projected-drawn=true hand-override=false override-hands=(00000000,00000000)
+[14:40:53.302] [30272] [I] ANIMATION NATIVE QUERY actor=00000014 request=1 phase=condition-sources 597-left=12 597-right=1 101-weapon-state=3 101-drawn=true real-drawn=true 675=[bWantMountedWeaponAnims=0,iRightHandType=1,iLeftHandType=9] 664-highprocess=unread panel-old-left=0 panel-old-right=0
+[14:40:53.302] [30272] [I] ANIMATION NATIVE QUERY actor=00000014 request=1 phase=virtual-context virtual-old-right=-1 virtual-old-left=-1 virtual-drawn=true empty-vs-unknown=true old-right-absent=true old-right-eq-own=true old-right-eq-0=false
+[14:40:53.302] [30272] [I] ANIMATION NATIVE RESOURCE actor=00000014 request=1 phase=result project='DefaultFemale' event='WeapEquip' dobj=67 queried=false count=0 ids=[]
+```
+
+- **default-object（43645）**：21 行，19 条 `resolved=true`、2 条 `resolved=false`（req6 14:41:51.294 L1866、req9 14:42:19.116 L2992；均 `dobj=81 ActionForceEquip action-index=38`，当时 `101-weapon-state=0` 已收鞘）。19 条 `resolved=true` 产生的 `event` 分布与 RESOURCE 19 行一致（`WeapEquip` 15、`Unequip` 3、`WeapOutRightReplaceForceEquip` 1）；每次 `equip` 请求仅在持出态（req3，`101-weapon-state=3`）命中 `WeapOutRightReplaceForceEquip`，收鞘态（req6/req9，`101-weapon-state=0`）均 unresolved。
+- **condition-sources**：19 行，与 19 条 `resolved=true` 的 default-object 一一配对。`597-left=12` 恒为左手法术；`597-right` 1/0 随右手剑/空切换；`101-weapon-state` 为 `3`（kDrawn，9 行，窗口 1）或 `0`（kSheathed，10 行，窗口 2/3）；`675` 中 `bWantMountedWeaponAnims=0`、`iLeftHandType=9` 恒定，`iRightHandType` 1/0 随右手剑/空。
+- **virtual-context**：19 行（面板按 `native_query_policy.h` 求值，非引擎消费）；`virtual-drawn` 与 `101-drawn` 19/19 一致；开包首请求 `previous-hands=(0,0)` 时 `virtual-old-right=-1 virtual-old-left=-1`、`empty-vs-unknown=true`，其余与 `previous-hands` 一致（剑→`1/12`，右空左法术→`-1/12`）。
+- **unresolved 请求（未进入 RESOURCE）**：req6 L1867 与 req9 L2993，43645 返回 false，`event=''` 被丢弃，不当作事件名：
+
+```
+[14:41:51.294] [30272] [W] ANIMATION NATIVE QUERY actor=00000014 request=6 phase=result dobj=81 outcome=unresolved event-out-discarded=true
+[14:42:19.116] [30272] [W] ANIMATION NATIVE QUERY actor=00000014 request=9 phase=result dobj=81 outcome=unresolved event-out-discarded=true
+```
+
+- **result（43625→32628/32665/32633/32660）**：19 条均成功执行并返回 `queried=false count=0 ids=[]`，无异常。
+
+### 13.4 v240 修复验证（drawn 状态字段）
+
+§11.4 记录的 AE multi-runtime `Actor::IsWeaponDrawn()` 基址错位问题（旧日志 `source-drawn` 恒 false，1,902 条）在本轮（含 `4bfa1a4` 修复）已确认修复：
+
+| 来源字段 | true | false | 备注 |
+| --- | --- | --- | --- |
+| `ANIMATION QUERY source-drawn`（21） | 9 | 12 | 窗口 1（持出）9 条全 true；窗口 2/3（已收鞘）12 条全 false |
+| `default-object source-drawn`（21） | 9 | 12 | 其中 `resolved=true` 19 条（9/10）；`resolved=false` 2 条（均 false） |
+| `condition-sources 101-drawn`（19） | 9 | 10 | 与 `real-drawn` 同步：9/10 |
+| `condition-sources real-drawn`（19） | 9 | 10 | `AsActorState()->IsWeaponDrawn()` |
+| `virtual-context virtual-drawn`（19） | 9 | 10 | 面板侧（non-engine） |
+| `ANIMATION WORLD drawn`（9） | 4 | 5 | 窗口 1 快照 `MLh_Idle`×4 drawn=true；窗口 2/3 快照 `MT_Idle`×5 drawn=false |
+
+- **配对一致性**：19 条 `resolved=true` default-object 的 `source-drawn` 与其 `condition-sources` 的 `101-drawn` **19/19 一致、0 不一致**（`101-weapon-state=3` 对应 true，`=0` 对应 false；本轮未出现 `5` kSheathing）。与旧轮次（source-drawn 恒 false）对照，v240 修复已上机确认生效。
+- 其余字段：`664-highprocess=unread` 恒为 unread；`panel-old-left/right` 随 `previous-hands` 回填；`ANIMATION WORLD` 9 行与 9 个请求一一对应（reason=`panel-open` 3、`equipment` 6）。
+
+### 13.5 结论与下一步
+
+1. **探针机制执行正常**：19 条 `ANIMATION NATIVE RESOURCE` 全部 `phase=result`（19/19 完成 43625 调用并返回），0 条 `phase=gate`、0 条 `outcome=exception`、0 条 `[E]`/崩溃；前提链 4 个 phase 均按请求落地，配对无误。unresolved 仅 2 条（req6/req9 `dobj=81` 收鞘态），符合 §11 第二轮“入口 81（`ActionForceEquip`/`WeapOutRightReplaceForceEquip`）只在持出（kDrawn）时命中”的既有认识，不是探针故障。
+2. **43625 传入的 `project` key 假设未验证成功**：19/19 `project='DefaultFemale'` 均 `queried=false count=0 ids=[]`。即 43625 rdx（`BSFixedString*` project name）直接作为 32628/32665 一级哈希键的假设未命中（未崩溃，说明指针有效、查询路径已走到未命中返回）。下一步需重新审计：
+   - **43625 rdx 的实参**：调用方传入的是 `BSFixedString*` 还是别的结构（`43625` 的 `rdx` 原样传给 `32628` 的 `a2`，需复核 `32628` 内 `a2→32665 rdx` 的寄存器映射与调用约定）；
+   - **32628 key 类型**：`32665` 一级哈希用 `0xCC8460` 对 `[rcx]` 取哈希、链上 `[+0x10]` 比较 key；需确认 key 是 `BSFixedString`、C 字符串指针、还是固定 8 字节/哈希结构，以及大小写/编码；
+   - **32665 比较逻辑**：确认比较的是 `project name` 还是其他字段（如路径/项目 ID）；必要时用真实存档对照工具或游戏内比对确定该表接受的 key 值。
+3. **3A 的“虚拟手型”仍未进入引擎**：本轮 43625 只按真实 Actor 左右手图类型采集（`39195/39196→14220`，`project='DefaultFemale'`）；32628 直接调用合成 16 字节记录（`{BSFixedString name; int value}`）及其容器 ABI 仍待上机验证，待 43625 的 key 路径查清后再推进。
+4. **世界侧采样**：本轮未开 F7 窗口（`window-*`/`node-delta`/`pose-snapshot`/`clock-sample` 均 0），`ANIMATION WORLD` 9 行仅为面板开包/换装快照；与本轮 3A 结论无关，世界侧 W0/W1/W2 的既有记录仍见 §8–§9。
+
+### 13.6 归档
+
+- 日志：`CharacterPanel-M2-3a-run-20261220.log`（3,465 行，912,003 B，sha256 `c4f449f3665a05ec1ce9538ccbbf7b2b21d57b5d9a9b1a599f73d19f2990e123`）
+- INI：`CharacterPanel.3a-round1.ini`（sha256 `31506165d7ddd1ef926d848acceba52b0e896480edf2abe5e5ec7f8de0df22a6`，与 `CharacterPanel.3a.ini` 逐字节一致）
+- 部署 DLL：sha256 `b2cbaaa457a6e87565e8302cd5b71505fcc672f50300161a5d21ed230601d928`（与 `build/Release/CharacterPanel.dll` 一致）
+- 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`

@@ -10,7 +10,7 @@
 
 [上机采集清单（阶段 0 参照 + 阶段 2 指定上下文）](native-query-stage1-20261219/ONSITE-capture-list.md)　M2（W0/W1/W2/P）、M3 弩对照的采集步骤与字段；阶段 2 的 2a–2d 虚拟上下文实验表与判据；每组归档/回传要求。
 
-[M2/M3 上机运行记录（2026-12-19，v239）](native-query-onsite-20261219/README.md)　面板侧 M2（剑+左法术→空→剑→空）与 M3（空手→弩→空手）已采：M2 两次卸剑均为 `1HM_Unequip`→`MLh_Idle`、无左手法术 Equip；M3 弩卸装 `speed=-1`/`reversed=true`、挂点 `WEAPON→WeaponBow→WEAPON`；0 条 `[E]`。**世界侧 W0/W1/W2 未采**（`SourceTimeline=off`）；§7 已落地阶段 2 只记录探针源码（`NativeQueryProbe`，仅调用 43645），待部署新构建后采集。
+[M2/M3 上机运行记录（2026-12-19，v239）](native-query-onsite-20261219/README.md)　面板侧 M2（剑+左法术→空→剑→空）与 M3（空手→弩→空手）已采：M2 两次卸剑均为 `1HM_Unequip`→`MLh_Idle`、无左手法术 Equip；M3 弩卸装 `speed=-1`/`reversed=true`、挂点 `WEAPON→WeaponBow→WEAPON`；0 条 `[E]`。**世界侧 W0/W1/W2 未采**（`SourceTimeline=off`）；§7 阶段 2 只记录探针（`NativeQueryProbe`，仅调用 43645）已上机两轮（§10/§11），阶段 3A 资源查询探针（`NativeQueryResourceProbe`，43625）第一轮已采集（§13）：19 条 `phase=result` 全 `queried=false count=0`，0 条 gate/exception，v240 drawn 修复已验证。
 
 ## 上机测试条例与当前调查（2026-12-14）
 
