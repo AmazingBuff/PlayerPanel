@@ -240,6 +240,6 @@
 | 阶段 2 只记录探针（`NativeQueryProbe`，仅调用 43645） | **已上机两轮（2026-12-20）**：源码+离线约束 5 用例；首轮 2a–2d 探针首跑（收鞘 68/67 校准、2a 虚拟上下文、equip 81 在收鞘态 unresolved）；第二轮持出态 + F7 世界时间线（81 命中 `WeapOutRightReplaceForceEquip`、2b 持出/收鞘对照、2c 世界换装、2d 待机查询）。见 onsite README §10/§11 | `src/animation/native_query_probe.cpp/.h`、`tests/native_query_probe_test.cpp`、onsite README §10–§11 |
 | 实际游戏内验证（阶段 2–6、W0/W1/W2/P/A/B/N/G） | **未做**（需要上机） | 可行性文档 §5 |
 
-**下一步**：阶段 1 无未完成离线项；阶段 2 探针已上机两轮（onsite README §10–§11），2a/2b/2c/2d 均有样本；待查项：`source-drawn`/`real-drawn` 字段在 AE multi-runtime 下疑似读错基址（恒 false，以 `AsActorState()->GetWeaponState()` 为准），以及 A 资源 ID 到项目路径映射与 B 只读实验需上机。
+**下一步**：阶段 1 无未完成离线项；阶段 2 探针已上机两轮（onsite README §10–§11），2a/2b/2c/2d 均有样本；v240 已修 `Actor::IsWeaponDrawn()` 基址问题（`4bfa1a4`）；阶段 3A 资源查询探针 `NativeQueryResourceProbe`（43625→32628/32665/32633/32660，只记录）源码已落地（`5caf005`，onsite README §12），待部署上机；A 资源 ID 到项目路径映射与 B 只读实验仍需上机。
 
 

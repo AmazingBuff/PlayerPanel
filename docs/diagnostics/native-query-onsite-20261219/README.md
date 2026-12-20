@@ -274,3 +274,12 @@ un_native_query_probe_test.bat`）；既有 `native_query_policy_test` 10/10、`
 - 日志：`CharacterPanel-M2-2a-round2-run-20261220.log`（sha256 `06fa99a9…7ec9a49`）
 - INI：`CharacterPanel.2a-round2.ini`（sha256 `53d8a92c…ddab85`）
 - 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
+
+## 12. 阶段 3A 资源查询探针（`NativeQueryResourceProbe`，源码已落地，未上机；2026-12-20）
+
+- 开关：`[Experiment] NativeQueryResourceProbe=false`（`src/animation/settings.cpp`，启动日志 `EXPERIMENT setting NativeQueryResourceProbe=...`）。默认关；改后需重启游戏。`NativeQueryProbe=true` 先通过 43645 解析事件后，才会进入 3A 探针。
+- 调用：在 43645 解析成功之后，调用 `43625`（`Actor*`、project `BSFixedString*`、`int32_t*` dobj、out 容器）；43625 内部走已审计的纯内存链 `32628 → 32665 → 32633 → 32660`，产出 12 字节 `BSResource::ID`（`file u32 + ext[4] + dir u32`）。输出容器按 13106 的镜像初始化（`68160` 把 `+0x18` count 清零，`0x20` 字节零填充；base=`+0x08`、count=`+0x18`），结束后用 `68175` 释放。**不调用 `13106`/`63468`/`41557`**，不派发、不写玩家/图。
+- 日志行：`ANIMATION NATIVE RESOURCE actor=... request=... phase=gate admitted=false reason=...`（运行时/来源/project 缺失）；`phase=call outcome=exception`；`phase=result project='DefaultFemale' event='...' dobj=... queried=true/false count=N ids=[file:ex:dir|...]`（最多记录 64 条）。
+- 关键假设待上机核对：43625 的第二参数（project name）作为 32665 一级哈希键（`BSFixedString` 数据指针）；若 `queried=false`/count=0 说明该键类型假设需复核（不崩溃：指针有效、未命中即返回 false）。43625 收集的是真实 Actor 的左右手图类型（`39195/39196→14220`），**不是调用方给定的虚拟手型**——3A 的“只改局部变量表手型”需要用 32628 直接调用合成 16 字节记录（`{BSFixedString name; int value}`），该记录容器 ABI 尚未上机验证，本轮先以 43625 的“完整表（真实手型）”结果作为第一步证据。
+- 离线测试：`tests/native_query_probe_test.cpp` 7 约束用例（含 `admit_resource_query`），`native_query_policy_test` 10/10、`animation_controller_test` 13/13、`animation_repair_test` 4/4 通过。
+- 同批（v240）：`4bfa1a4` 把全仓 `actor.IsWeaponDrawn()` 改为 `Util::actor_weapon_drawn()`（`AsActorState()->IsWeaponDrawn()`），修复 AE multi-runtime 基址错位导致的 `source-drawn`/`real-drawn`/`ANIMATION WORLD drawn` 恒 false。
