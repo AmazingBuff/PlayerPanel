@@ -1,6 +1,6 @@
 # PlayerPanel 产品范围与验收
 
-当前交付为背包里的单角色预览。下列功能需求和后续交互保留为产品约束，实际支持以[测试结果](diagnostics/README.md)为准。章节沿用原编号，便于回查需求。设计演变和早期试验已并入[历史结论](history.md)。
+当前交付为背包里的单角色预览。下列功能需求和后续交互保留为产品约束，实际支持以[测试结果](README.md#results)为准。章节沿用原编号，便于回查需求。设计演变和早期试验见[历史结论](https://github.com/AmazingBuff/PlayerPanel/blob/4bddf1dd7e6366a854565ba465a2af7271e5d470/docs/history.md)。
 
 ## 1. 产品目标与术语
 
@@ -281,7 +281,7 @@ CommonLibSSE-NG 暴露的菜单场景、相机、动画和渲染提交接口可�
 
 ### 9.7 按使用场景保留两种展示后端（2026-10-13，用户决定）
 
-历史后端路由、交易与搜刮方案要点见[展示方向总结](history.md)，详细设计与后续验收原件由[来源索引](history-sources.md)恢复。
+历史后端路由、交易与搜刮方案要点见[历史设计](https://github.com/AmazingBuff/PlayerPanel/blob/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs/player-panel-prd.md)，详细设计与后续验收原件由[来源索引](https://github.com/AmazingBuff/PlayerPanel/blob/4bddf1dd7e6366a854565ba465a2af7271e5d470/docs/history-sources.md)恢复。
 本节确认产品方向与选择规则，不表示非玩家来源、双人物或尸体刷新已经实现，也不改变当前 AFP／S1 优先级。
 
 | 展示对象 | 后端 | 更新规则 |

@@ -2,7 +2,7 @@
 
 PlayerPanel 是 Skyrim 的 SKSE 背包角色预览插件。默认使用第三人称场景树副本，面板自行控制动作顺序，OAR 选择替换，DAC 在受限范围内暂时管理来源角色的相位效果。当前预览不创建第二个 Actor。
 
-**[文档导航](docs/README.md) · [测试结果](docs/diagnostics/README.md) · [v238 上机检查](docs/diagnostics/v238-unequip-staff-torch/README.md)**
+**[文档导航](docs/README.md) · [按功能查结果](docs/README.md#results) · [v238 上机检查](docs/testing.md#v238)**
 
 ## 使用与构建
 
@@ -18,8 +18,8 @@ cmake --build --preset Release
 
 ## 当前边界
 
-- 实验投影在样例 INI 中默认关闭。[v237](docs/diagnostics/v237-retained-left-unequip/README.md) 的投影实测仅覆盖部分组合。v238 修正收鞘查询、IED 初始化和火把混合，仍需游戏验证。
+- 实验投影在样例 INI 中默认关闭。[v237](docs/animation.md#retained-left) 的投影实测仅覆盖部分组合。v238 修正收鞘查询、IED 初始化和火把混合，仍需游戏验证。
 - [动作编排方案](docs/native-animation-query-feasibility.md)按每段意图验收。原生查询替代投影尚未在游戏内验证。
-- 已装载候选图和普通副本各有保留成本。历史关包崩溃尚未排除探针因素，日常回归关闭两项全局记录器。详见[隔离条例](docs/diagnostics/world-staff-crossbow-20261213/README.md#probe-isolation)。
+- 已装载候选图和普通副本各有保留成本。历史关包崩溃尚未排除探针因素，日常回归关闭两项全局记录器。详见[隔离条例](docs/testing.md#probe-isolation)。
 
-[产品需求](docs/player-panel-prd.md) · [维护入口](docs/code-maintenance.md) · [原始证据恢复](docs/history.md) · [变更历史](CHANGELOG.md)
+[产品需求](docs/player-panel-prd.md) · [维护入口](docs/build.md#maintenance) · [原始证据恢复](docs/README.md#archive) · [变更历史](CHANGELOG.md)

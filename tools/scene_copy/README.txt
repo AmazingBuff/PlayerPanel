@@ -1,6 +1,6 @@
-Current v20 entry test (2026-10-27):
+Historical v20 entry notes (2026-10-27). For current results see docs/README.md.
   docs/independent-behavior-graph.md#g2-v20-generation-entry
-  docs/behavior-graph-construction-audit.md#audit22
+  docs/independent-behavior-graph.md#audit22
 Latest actual run is v19; v20 awaits its first runtime log, G2 has not passed.
 Only exact1170 inject restores63589(&mode0), behind a private-state guard.
 No manager registration, fake sink, directSDK Generate or header seeding.
@@ -15,13 +15,13 @@ CharacterPanel — SceneGraph runtime notes
 Build setup and pinned dependencies: docs/build.md
 Current architecture/actions: docs/scene-graph.md and docs/animation.md
 Native DAC dependency/session/restore: docs/dac.md
-Log navigation and hash conventions: docs/code-maintenance.md
-Historical research summaries/source recovery: docs/history.md and docs/history-sources.md
+Log navigation and hash conventions: docs/build.md#maintenance
+Historical research summaries/source recovery: docs/README.md#archive
 
 Research status: docs/independent-behavior-graph.md#current-status
 G1 passes revised Option A only; loaded teardown/global counts/convergence and
 fullG3-G6 remain unverified. Actual v18/v19 logs exist; latest actualrunv19 did
-not passG2. Their dated packages/identities remain in docs/build.md/history.
+not passG2. Their dated packages/identities remain in the Git archive (docs/README.md#archive).
 Current handoff is v20 above, pending its first raw result. The initial v18
 cd364569 package record is historical, not the current test-package identity.
 Return complete CharacterPanel.log, actual build identity/manifest and first
@@ -127,7 +127,7 @@ Two game follow-up categories (r4 is partial evidence, not complete acceptance):
   2. Copied-graph presentation/lifetime: F7 compatible-loop preservation, F8, close/reopen/
      load boundaries, appearance, attachments, framing and transparency.
 
-r4 (docs/diagnostics/display-issues-2026-10-22.md#r4-session) records shield9515,
+r4 (docs/animation.md#r4-session) records shield9515,
 torch composed rows and five matched restores. Torch-only removal was not covered.
 Raw nonuniform scale and read_pose's scalar x are evidence to compare against
 native semantics and phase-aligned world/panel transforms, not a proven root cause.

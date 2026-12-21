@@ -12,9 +12,11 @@
 
 <a id="native-ied-placement-conditions-2026-10-21"></a>
 
+<a id="placement"></a>
+
 ## IED 挂点
 
-The preview query explicitly audits three condition schemas from `OpenAnimationReplacer-IEDConditionExtensions`, with loaded provider version **1.0.2.0** (`0x01000020`) and required condition version **1.0.0.0** for those schemas. The supplied archive is labelled **1.0.3**; its embedded SKSE version is 1.0.2.0. Admission uses module/SKSE metadata cached at PostPostLoad hook installation, then checks the exact ordered public component signature:
+`OpenAnimationReplacer-IEDConditionExtensions` 归档标为 1.0.3，内嵌 SKSE 版本为 1.0.2.0（`0x01000020`）。三种条件要求 1.0.0.0。PostPostLoad 缓存模块和提供方元数据，按下表顺序逐项检查组件。历史挂点读取接口另在 DataLoaded 校验。
 
 | Condition | Components (type / name) |
 | --- | --- |
@@ -24,13 +26,15 @@ The preview query explicitly audits three condition schemas from `OpenAnimationR
 
 [适配器](../src/animation/oar/ied_conditions.h)先检查提供方、版本、名称和组件布局。相同手位用原生值。变化手只允许同一把武器、同一侧、同一查询的旧值。0 是合法挂点值，缺失不得伪造为 0。换装、中断或卸装结束后清理旧值。保留原条件的比较、禁用和取反。
 
-v237 的历史接口不可用，盾剑与钉锤候选存在拒绝。v238 将原有读取钩子的安装延后至 DataLoaded，保持提供方和接口身份校验。先查启动 reason，再查历史读取和清理行。只有 available 不足以证明命中。[复测步骤](diagnostics/v238-unequip-staff-torch/README.md)列出负例与成功条件。
+[L183 请求 7](https://github.com/AmazingBuff/PlayerPanel/blob/4bddf1dd7e6366a854565ba465a2af7271e5d470/docs/diagnostics/v237-retained-left-unequip/CharacterPanel-v237-run-20261218-0015.log#L4428) 使用旧双手和未持出状态。两项 Smooth 非战斗候选缺历史挂点，基础候选在 `IsWeaponDrawn` 失败。v237 全部 12 次卸装共有 109 条 `OAR QUERY` 因历史挂点缺失拒绝，已排除提案重复摘要。不能由此断定修复后必选某个包。
+
+[IED 在 PostPostLoad 发布接口](https://github.com/SlavicPotato/ied-dev/blob/master/ImmersiveEquipmentDisplays/IED/Main.cpp)，旧版同阶段读取可能过早。v238 延后安装原有读取钩子。离线模拟值 0 和 2 时匹配武器可用，换手、错 ID、清理后拒绝。实机依次确认 `available phase=data-loaded`、`source=historical` 和正常完成或中断的清理原因。`ShowIEDDisplays` 只控制额外模型。见[上机检查](testing.md#v238)。
 
 <a id="native-clip-activation-test"></a>
 
 ## 证据边界
 
-正常验证关闭 ClipActivateWatch 和 WorldEquipProbe。世界绑定、面板查询、私有图捕获的基名分属不同阶段。旧全局观察器有崩溃疑点，按[隔离条例](diagnostics/world-staff-crossbow-20261213/README.md#probe-isolation)单独复测。
+正常验证关闭 ClipActivateWatch 和 WorldEquipProbe。世界绑定、面板查询、私有图捕获的基名分属不同阶段。旧全局观察器有崩溃疑点，按[隔离条例](testing.md#probe-isolation)单独复测。
 
 ### 归档 3.1.6 身份
 

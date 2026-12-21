@@ -49,12 +49,8 @@ EXPECTED = {
     "c2_json": "B670782A38D975303AFE4F8B3A166DEC7D510E55B9851C7008B6EB33FDBC54A7",
 }
 
-BUILTIN_TRUTH = os.path.normpath(os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "docs", "diagnostics",
-    "g5-cal2-20261115", "mt_idle_female_truth_grid121.txt"))
-BUILTIN_C2 = os.path.normpath(os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "docs", "diagnostics",
-    "g5-cal2-20261115", "batch-3of3-adjudication", "cal2-adjudication.json"))
+BUILTIN_TRUTH = c2.DEFAULT_TRUTH
+BUILTIN_C2 = os.path.join(c2.FIXTURE_DIR, "cal2-adjudication.json")
 
 SUMMARY_LIMIT = 200
 

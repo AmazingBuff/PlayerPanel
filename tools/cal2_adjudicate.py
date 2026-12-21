@@ -78,9 +78,8 @@ REGISTERED_BUILD_IDENTITY = (
     "cl94faaed0c6-20261115T073547Z"
 )
 
-DEFAULT_TRUTH = os.path.normpath(os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "docs", "diagnostics",
-    "g5-cal2-20261115", "mt_idle_female_truth_grid121.txt"))
+FIXTURE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "calibration", "fixtures")
+DEFAULT_TRUTH = os.path.join(FIXTURE_DIR, "mt_idle_female_truth_grid121.txt")
 
 SUMMARY_LINE_BUDGET = 200
 OAR_ERROR = "failed to get plugin info for OpenAnimationReplacer"

@@ -29,7 +29,7 @@ cl /nologo /std:c++latest /EHsc /W4 /WX /I src tests/dac_event_match_test.cpp /F
 ./build/investigation-20261022/dac_event_match_test.exe
 ```
 
-No test framework, CMake target or runtime dependency is added. Game verification must show the original mixed-case event in `native call completed`, an observed marker revision and a subsequent actual Loop selection. The [axe pose/projection probe](world-equip-behavior.md) separately investigates the immediate equip size report; the matching fix is not evidence of a visual correction.
+No test framework, CMake target or runtime dependency is added. Game verification must show the original mixed-case event in `native call completed`, an observed marker revision and a subsequent actual Loop selection. The [axe pose/projection probe](animation.md#world) separately investigates the immediate equip size report; the matching fix is not evidence of a visual correction.
 
 ## Original binary compatibility and provenance
 
@@ -99,6 +99,13 @@ Only original bytes and paired symbols establish compatibility. A maintainer mus
 
 只按受支持动作包的 Smooth_loop 规则走原生处理。替换文件、效果状态和最终画面分开核对。查询排除已驱散实例，保留相同效果中仍有效的实例。查看 DAC OBSERVED、OAR CORRECTION、实际 Start/Loop 接受序列及关包 DAC restore。signature 变化优先时，缺少单独 correction-change 行不能判定修正失败。
 
-[已测结果](diagnostics/README.md)包括 r4 恢复 5 次、v128 的 8 个可判定请求和 v237 恢复 4 次。恢复匹配只覆盖已纳入的受控效果。待验证项包括中断重入、自定义规则、缺少原生依赖时的回退与异构模组环境。
+| [日志](log-index.tsv) | 实际观察 | 判断边界 |
+| --- | --- | --- |
+| L133 | 关闭候选姿态后出现 36 次边界，双手武器等有起手重复。同一标记组合下不同武器可分别选 Loop 和 Start | `DisplayPose=true` 会提前返回，跳过面板 OAR 播放器。仅靠优先级或标记不能解释差异 |
+| L162 | 世界 722 行旧 `phase` 均为 unknown。按 `markers` 十六进制末三位重算，仅 801 有 24 行，801 与 802 共存 401 行，仅 802 为 0 行，两者皆无 297 行 | 世界可在标记共存时进入 Loop。不能据此给玩家额外派发清除效果 |
+| L136–137 | v128 的 8 个可判定请求都从 Start 到 Loop，26 次观察没有单独的 correction-change。v130 有 `OAR CORRECTION` 记录 | 改善有样本，单一原因未证 |
+| L001、L132、L183 | r4、G6 第三轮、v237 的恢复匹配分别有 5、9、4 次 | 只覆盖纳入的受控效果。中断重入、自定义规则、依赖缺失和其他模组组合仍需复测 |
+
+如需单独复核世界标记，`WorldPhaseProbe` 默认关闭。开启后不开面板，收刀站立至少 5 秒，拔刀站立至少 15 秒，走动 5 秒后停 10 秒，再做两轮收拔。每 250 ms 至多一行，核对原始标记与录像，不能把相位标签当成实际绑定。按[新增探针条例](testing.md#probe-isolation)隔离。
 
 [会话](../src/animation/dac/session.cpp) · [原生边界](../src/animation/dac/native.cpp) · [脚本附件检查](../src/animation/dac/script_attachment.cpp) · [许可](../src/animation/dac/MIT-DAC.txt)
