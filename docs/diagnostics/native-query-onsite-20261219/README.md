@@ -4,6 +4,8 @@
 
 **范围说明**：用户说 M2/M3 已采集。本日志为**面板侧**运行（`SourceTimeline=off`，无 `SOURCE TIMELINE`/`graph-census`/`window-closed`），**世界侧 W0/W1/W2 参照未采集**；`CharacterManager equipment` 行只显示世界侧换装发生过，但没有世界图时间线/姿态采样。以下为面板侧结果。
 
+**最新一轮（2026-12-21）**：阶段 3A 第二轮上机已采集，结果见 **§16**（150 条 `ANIMATION NATIVE RESOURCE`：148 条 `queried=false`、2 条 `ShdEquip` `queried=true count=1`；`phase=diag` 150/150 `map-hit=true`；`phase=project-dump` 仅首 10 条；3 组合 507 次合成手型矩阵 0 命中，根因指向 32633 参数 filter 未含第三参数 `iWantMountedWeaponAnims:0..0`）。
+
 ## 1. 运行概览
 
 - 0 条 `[E]`；`[W]`：Studio lights 提示（L65–66）、DAC 预览规则 `unsupported`（L73–86，既有）、`SCOPY PARK diagnostic-threshold=12`（L5545）。
@@ -51,7 +53,7 @@
 - INI：`CharacterPanel.instr.ini`（sha256 `b45b77ee…21aa964`）
 - 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
 
-## 7. 阶段 2 只记录探针（`NativeQueryProbe`，已部署并上机两轮：§10 首跑、§11 持出+世界时间线；阶段 3A 第一轮已采集：§13，补采：§14；阶段 3A 第二轮诊断+dump+手型矩阵探针已构建并部署，等待上机：§15）
+## 7. 阶段 2 只记录探针（`NativeQueryProbe`，已部署并上机两轮：§10 首跑、§11 持出+世界时间线；阶段 3A 第一轮已采集：§13，补采：§14；阶段 3A 第二轮诊断+dump+手型矩阵探针已上机：§16）
 
 - 开关：`[Experiment] NativeQueryProbe=false`（`src/animation/settings.cpp`，启动日志 `EXPERIMENT setting NativeQueryProbe=...`）。默认关；改后需重启游戏。
 - 调用：仅 `43645`（`REL::ID(43645)`，`(TESObjectREFR*, int32_t*, BSFixedString*)`），从 `AnimationController::State::queue` 的 `ANIMATION QUERY` 处调用；不调用 `43625/13106/63468/41557/58377`，不写玩家变量/图，不派发事件，不推进图。默认对象按请求意图选择：`equip`→81、`unequip`→68、其它→67；`82`/`366` 不查询。
@@ -64,7 +66,7 @@
 - 约束：43645 没有虚拟参数，所以 2a/2b 的“虚拟旧手型/虚拟持出”只在面板侧按 `native_query_policy.h` 求值并记录，日志中与引擎真实读值（597/101/675）分列；不得把虚拟值当作引擎已消费。
 - 离线测试：`tests/native_query_probe_test.cpp`（5 约束用例，`build
 un_native_query_probe_test.bat`）；既有 `native_query_policy_test` 10/10、`animation_controller_test` 13/13、`animation_repair_test` 4/4 仍通过。
-- 阶段 3A 资源查询探针（`NativeQueryResourceProbe`，§12）：第一轮已采集（2026-12-20，§13）——19 条 `phase=result` 全部 `queried=false count=0`，0 条 `phase=gate`/exception；补采（§14）——182 条 `phase=result` 中 179 条 `queried=false count=0`、**3 条 `queried=true count=1`（均为 dobj=81 的 `ShdEquip`/`torchEquip`）**，0 条 `phase=gate`/exception；43625 key 路径对 dobj=81 已命中，对 dobj=67/68 仍未命中。**阶段 3A 第二轮（2026-12-20，commit `081b583`）**新增只读诊断 `phase=diag`、项目记录表 `phase=project-dump` 与合成手型矩阵 `phase=matrix*`（开关 `NativeQueryMatrixProbe=false` 默认关），已构建并部署、等待上机，详见 §15。
+- 阶段 3A 资源查询探针（`NativeQueryResourceProbe`，§12）：第一轮已采集（2026-12-20，§13）——19 条 `phase=result` 全部 `queried=false count=0`，0 条 `phase=gate`/exception；补采（§14）——182 条 `phase=result` 中 179 条 `queried=false count=0`、**3 条 `queried=true count=1`（均为 dobj=81 的 `ShdEquip`/`torchEquip`）**，0 条 `phase=gate`/exception；43625 key 路径对 dobj=81 已命中，对 dobj=67/68 仍未命中。**阶段 3A 第二轮（2026-12-20，commit `081b583`）**新增只读诊断 `phase=diag`、项目记录表 `phase=project-dump` 与合成手型矩阵 `phase=matrix*`（开关 `NativeQueryMatrixProbe=false` 默认关），已于 2026-12-21 上机（§16）：148/150 `queried=false`、2/150 `ShdEquip` 命中；`phase=diag` 150/150 `map-hit=true`，`phase=project-dump` 仅首 10 条（`truncated=true`），507 次矩阵 0 命中；根因指向 32633 参数 filter 缺少 `iWantMountedWeaponAnims`。
 
 ## 8. M2 世界侧参照运行（2026-12-19 23:13–23:16，v239 + SourceTimeline=on）
 
@@ -276,7 +278,7 @@ un_native_query_probe_test.bat`）；既有 `native_query_policy_test` 10/10、`
 - INI：`CharacterPanel.2a-round2.ini`（sha256 `53d8a92c…ddab85`）
 - 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`
 
-## 12. 阶段 3A 资源查询探针（`NativeQueryResourceProbe`，第一轮已上机，结果见 §13；补采见 §14；第二轮诊断+dump+手型矩阵已构建并部署，见 §15；2026-12-20）
+## 12. 阶段 3A 资源查询探针（`NativeQueryResourceProbe`，第一轮已上机，结果见 §13；补采见 §14；第二轮诊断+dump+手型矩阵已上机，结果见 §16；2026-12-20/21）
 
 - 开关：`[Experiment] NativeQueryResourceProbe=false`（`src/animation/settings.cpp`，启动日志 `EXPERIMENT setting NativeQueryResourceProbe=...`）。默认关；改后需重启游戏。`NativeQueryProbe=true` 先通过 43645 解析事件后，才会进入 3A 探针。
 - 调用：在 43645 解析成功之后，调用 `43625`（`Actor*`、project `BSFixedString*`、`int32_t*` dobj、out 容器）；43625 内部走已审计的纯内存链 `32628 → 32665 → 32633 → 32660`，产出 12 字节 `BSResource::ID`（`file u32 + ext[4] + dir u32`）。输出容器按 13106 的镜像初始化（`68160` 把 `+0x18` count 清零，`0x20` 字节零填充；base=`+0x08`、count=`+0x18`），结束后用 `68175` 释放。**不调用 `13106`/`63468`/`41557`**，不派发、不写玩家/图。
@@ -583,3 +585,114 @@ v240 修复在本轮保持有效：drawn 三源（`source-drawn`/`101-drawn`/`re
 - **若 `phase=matrix` 在 `WeapEquip`/`Unequip` 上出现命中**：得到虚拟 `iLeftHandType`/`iRightHandType` 取值到资源 ID 的映射矩阵（可反查 clip 路径），进而与 §14 的 `phase=result`（真实手型/43625 路径）对照，判断引擎 `32628` filter 是否依赖 `iLeftHandType`/`iRightHandType` 以及它们取什么值。
 - **若仍全 miss**：用 `phase=diag` 的 `map-hit/record-ptr/record-hit` 与 `phase=project-dump` 的 `items` 判断是 `32665` project key 不命中（表 key 非项目名/路径）还是命中后 `32633` 事件名/参数过滤失败；据此决定下一轮探针（如 `32665` 原生 key 枚举或 `32633` filter 语义细化）。
 - **残留待办（本轮不改代码）**：F7 世界窗口 `pose-snapshot=0`（`SourcePoseCapture=true` 未产出快照）；`h2h_idle → 1hm_turnleft60` PANEL 差异（§14 新见）；`101-weapon-state=5` 的 12 条样本与抽取；以及 `bWantMountedWeaponAnims` transient 未出现等 §14.6 列项。本轮只构建部署探针，没有上机结果。
+
+
+## 16. 阶段 3A 第二轮上机结果（诊断 + 记录表 dump + 手型矩阵）— 2026-12-21
+
+采集时间：2026-12-21 22:10:41–22:18:45（约 8 分 04 秒）；插件版本行 `CharacterPanel v1-2-1-0`（L1/L3），构建身份（L54）`CharacterPanel-scenegraph-v239-left-spell-arm-layer-20261219-109f41e372+dirty-cl94faaed0c6-20261220T045141Z runtime=1-6-1170-0`（v239 源码 + v240 drawn 修复 + 3A 探针；与 §15 预期部署一致）。部署位 `E:\SkyrimAE\mods\CharacterPanel\SKSE\Plugins\` 实测 SHA-256：`CharacterPanel.dll`=`16a155b21a5bc012ab0b9c8b223f584b07a2e50f4e86fe2e35db57c473f8ce9c`（2,452,480 B）、`CharacterPanel.pdb`=`75cc9ad4e43c695a2ac60acd69893cd559b361891ae9916f781f94335968487c`（39,440,384 B）、`CharacterPanel.ini`=`8855b3ed54724f61eae1bd6fd98329304d2eae00e33567b9d4773fe280130f41`（21,140 B）——三者与 §15.3/§15.4 记录以及仓库 `build/Release/CharacterPanel.dll`/`.pdb` 完全一致。INI 关键键核对：`DetailedAnimationTrace=true`、`IndependentGraph=off`、`SourceTimeline=on`、`SourceTransientWatch=true`、`SourceNodeTrace=true`、`PanelClipProjection=true`、`NativeQueryProbe=true`、`NativeQueryResourceProbe=true`、`NativeQueryMatrixProbe=true`；部署 INI 与已归档 [CharacterPanel.3a-round2.ini](CharacterPanel.3a-round2.ini) 逐字节一致（同 sha256 `8855b3ed…`），本轮未另存 INI 副本。`skse64.log`（mtime 2026-12-21 22:18:45，171,631 B）L36 `checking plugin CharacterPanel.dll`、L323 `loading plugin "CharacterPanel"`、L325 `plugin CharacterPanel.dll (00000001 CharacterPanel 01020010) loaded correctly (handle 30)`，无加载失败/错误行。日志 [CharacterPanel-M2-3a-round2-run-20261221.log](CharacterPanel-M2-3a-round2-run-20261221.log)（**67,447 行，21,350,743 B**，mtime 2026-12-21 22:18:45 +0800，sha256 `7369f5a86cee3e7b82772b030bf894d36133b13ab56350ac77da0e5b2c242e16`）；原始位置 `Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`。
+
+### 16.1 运行概览
+
+- 启动打印（L9–L21）：`DIAGNOSTICS setting DetailedAnimationTrace=true`、`EXPERIMENT setting IndependentGraph=off`、`SourceTimeline=on transient=true node-trace=true graph='DefaultFemale' pose-capture=true`、`NativeQueryProbe=true`、`NativeQueryResourceProbe=true`、`NativeQueryMatrixProbe=true`、`PanelClipProjection=true equipped-write=weapon-type`。L65 `22:13:08.456 SOURCE TIMELINE invalidated reason=world-reset`。
+- **0 条 `[E]`、无崩溃/异常/`outcome=exception`/`phase=gate`/`phase=matrix gate`**；39 条 `[W]`＝2 条 Studio lights 既有 + 13 条 DAC native preview 既有 + 1 条 `SCOPY PARK diagnostic-threshold=12`（L5589）+ **23 条探针 `ANIMATION NATIVE QUERY phase=result outcome=unresolved`**（全为 dobj=81，见 §16.5）。末行 L67446 `22:18:45.023 Panel menu opening=false revision=6`，紧随 L67447 `ANIMATION actor=00000014 request=64 lifetime reset`，正常关闭、无中断迹象。主线程 `32688`（67,354 行；其余短线程 15264=49、26972=23、19908=18、14664=2）。
+- 面板开/关 3 次（开 22:13:55 rev1 / 关 22:16:53 rev2；开 22:16:57 rev3 / 关 22:18:00 rev4；开 22:18:03 rev5 / 关 22:18:45 rev6）。**请求 1–64 连续无缺号**（`ANIMATION NATIVE QUERY` 64 个请求全出现；`ANIMATION NATIVE RESOURCE phase=result` 64 个请求全有值）。
+- 行数：`ANIMATION NATIVE RESOURCE` **313**＝`phase=result` 150 + `phase=diag` 150 + `phase=project-dump` 1 + `phase=matrix-start` 3 + `phase=matrix-name-ptrs` 1 + `phase=matrix-summary` 3 + `phase=matrix skipped` 5。**`phase=matrix`（hit=true）0 条、`phase=matrix gate admitted=false` 0 条、`outcome=exception` 0 条、`phase=gate` 0 条**。
+- 其他主要 tag 行数：`ANIMATION NATIVE QUERY` 496（`default-object` 173、`condition-sources` 150、`virtual-context` 150、`result` 23）、`ANIMATION QUERY` 173、`ANIMATION WORLD` 64（全 `snapshot=paused-source`：`reason=equipment` 61、`reason=panel-open` 3）、`PANEL CLIP PROJECTION` 3,404、`OAR QUERY`/`OAR CORRECTION`/`OAR COND` 3,167/884/225、`SCOPY GEOMETRY` 7,629、`DAC TRACE`/`DAC OBSERVED` 778/136、`ANIMATION DECISION` 592、`ANIMATION LOAD` 940、`ANIMATION REBIND` 278、`ANIMATION EFFECT-REV` 129、`ANIMATION HANDOFF` 144、`ANIMATION PANEL` 144、`ANIMATION TORCH` 36、`SCOPY SOURCE-NODE`/`SOURCE-SNAPSHOT`/`SOURCE-DIFF` 960/64/64。`WINDOW` 0、`SOURCE TRANSIENT` 0、`window-open`/`graph-census`/`node-delta`/`pose-snapshot`/`clock-sample`/`window-closed` 全 0（本轮未按 F7 开世界图时间线）。
+
+### 16.2 `phase=diag` 分析（150 条，逐请求一一对应）
+
+`phase=diag` 字段样例（L269，req1 `WeapEquip` dobj=67）：
+
+```
+[22:13:55.294] [32688] [I] ANIMATION NATIVE RESOURCE actor=00000014 request=1 phase=diag project-data=0x000001d5f9690a18 event-data=0x000001e0c9f71d68 db=0x7ff62238ca20 data-global=0x7ff6223d9560 map-hit=true records=362 record-ptr=0x0 record-hit=false slot-found=true reason=ok buckets=0x1e0c9e30800 bucket-count=64 sentinel=0x7ff6212407d0
+```
+
+- **两个全局都不为 0**：`db=0x7ff62238ca20`（`[0x3138D58]` 资源表）与 `data-global=0x7ff6223d9560`（`[0x3138E90]`），150/150 同值；因此 43625 的 `[0x3138D58]==0`/`[0x3138E90]==0` 提前返回路径未触发。`project-data=0x000001d5f9690a18`（`DefaultFemale` 的 interned `_data`，150/150 相同）、`buckets=0x1e0c9e30800`、`bucket-count=64`、`sentinel=0x7ff6212407d0` 恒定；**自检桶链遍历 150/150 `slot-found=true reason=ok`**，与引擎 `32665` 一级 map 结果一致（探针 CRC32/桶/链遍历与 32665 同规则，`map-hit` 恒等于自检 slot 命中）。
+- **分布**（150 条 diag 按事件归类，配对同请求的 `phase=result`）：
+
+| event | dobj | diag 条数 | `map-hit` | `records` | `record-ptr` | `record-hit` | `slot-found`/`reason` | `result queried` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `WeapEquip` | 67 | 113 | true 113 | 362 113 | `0x0` 113 | false 113 | true/ok 113 | false 113 (`count=0`) |
+| `Unequip` | 68 | 24 | true 24 | 362 24 | `0x0` 24 | false 24 | true/ok 24 | false 24 (`count=0`) |
+| `WeapOutRightReplaceForceEquip` | 81 | 11 | true 11 | 362 11 | `0x0` 11 | false 11 | true/ok 11 | false 11 (`count=0`) |
+| `ShdEquip` | 81 | 2 | true 2 | 362 2 | `0x1e0ccb2a400` 2 | true 2 | true/ok 2 | **true 2 (`count=1`)** |
+
+- **关键结论**：
+  1. `map-hit=true records=362` 150/150：`32665` 一级 project map 对 `DefaultFemale` 全部命中，表 `value=0x1e0c9dc24e0`，记录总数 362；`record-ptr=0x0` 表示 `32633` 未选到记录（返回 -1），不是 map 未命中。
+  2. 2 条 `record-hit=true` 仅 `ShdEquip`（req37 22:16:45.517，req38 22:16:49.611，L27694/L29038），`record-ptr=0x1e0ccb2a400`，`event-data=0x000001e0c9fa9768`；两者 `phase=result` 同刻 `queried=true count=1 ids=[94bf43b8:hk:b6aaba92]`（`shd_blockidle.hkx`，与 §14 相同）。
+  3. 其余 148 条（113 `WeapEquip`/67、24 `Unequip`/68、11 `WeapOutRightReplaceForceEquip`/81）变化只在 `event-data`：`WeapEquip=0x1e0c9f71d68`、`Unequip=0x1d5f96ab198`、`WeapOutRightReplaceForceEquip=0x1e0c9de92d8`（各事件全部请求内恒定），均 `map-hit=true` 但 `record-hit=false record-ptr=0x0`，即 **32665 命中项目 map、362 条记录表可读，但 `32633` 事件/参数过滤返回 -1**；不是 project map miss，也不是事件记录不存在（362 条内包含 `WeapEquip`/`WeapOut*ReplaceForceEquip` 等，见 §16.3）。
+
+### 16.3 `phase=project-dump` 内容摘要（1 条，首请求 req1）
+
+只有一条（L270，22:13:55.295），`project='DefaultFemale' dobj=67 map-hit=true value=0x1e0c9dc24e0 records=362 dumped=10 truncated=true reason=ok`；`items` 长度 1,793 字符（`RecordsBudget=1800` 触发截断），日志中实际可见 9 个非空记录（`dumped=10` 为计数器值，末尾多一个 ` || ` 分隔符后 break，见 §16.6 备注）；`truncated=true`：**未到 64 条上限**，是 1800 字节预算先截断；只反映记录表前 10 条（按记录表顺序），不是全表枚举。
+
+已见 `items`（`|` 分隔事件名、`;param=` 为参数区间）：
+
+1. `MagicWeap_ForceEquip|swimForceEquip|WeapEquip|WeapOutLeftReplaceForceEquip|WeapOutRightReplaceForceEquip|WeapSoloEquip; param=iLeftHandType:2..4; iRightHandType:1..4; iWantMountedWeaponAnims:0..0`
+2. 同事件集合 `MagicWeap_ForceEquip|swimForceEquip|WeapEquip|WeapOutLeftReplaceForceEquip|WeapOutRightReplaceForceEquip|WeapSoloEquip; iLeftHandType:1..4; iRightHandType:2..4; iWantMountedWeaponAnims:0..0`
+3. 同事件集合 `MagicWeap_ForceEquip|swimForceEquip|WeapEquip|WeapOutLeftReplaceForceEquip|WeapOutRightReplaceForceEquip|WeapSoloEquip; iLeftHandType:1..1; iRightHandType:1..1; iWantMountedWeaponAnims:0..0`
+4. `MagicWeap_ForceEquip|swimForceEquip|WeapEquip|WeapOutLeftReplaceForceEquip|WeapOutRightReplaceForceEquip; iLeftHandType:9..9; iRightHandType:1..4; iWantMountedWeaponAnims:0..0`
+5. `MagicWeap_ForceEquip|swimForceEquip|WeapEquip|WeapOutLeftReplaceForceEquip|WeapOutRightReplaceForceEquip; iLeftHandType:10..10; iRightHandType:1..4; iWantMountedWeaponAnims:0..0`
+6. `MagicWeap_ForceEquip|swimForceEquip|WeapEquip|WeapOutLeftReplaceForceEquip|WeapOutRightReplaceForceEquip|WeapSoloEquip; iLeftHandType:0..0; iRightHandType:1..4; iWantMountedWeaponAnims:0..0`
+7. `MagicWeap_ForceEquip|swimForceEquip|WeapEquip|WeapOutLeftReplaceForceEquip|WeapOutRightReplaceForceEquip; iLeftHandType:8..8; iRightHandType:1..4; iWantMountedWeaponAnims:0..0`
+8. `MagicWeap_ForceEquip|swimForceEquip|torchForceEquip|WeapEquip|WeapOutLeftReplaceForceEquip|WeapOutRightReplaceForceEquip; iLeftHandType:11..11; iRightHandType:1..4; iWantMountedWeaponAnims:0..0`
+9. `MagicWeap_ForceEquip|swimForceEquip|WeapEquip|WeapOutRightReplaceForceEquip; iLeftHandType:5..5; iRightHandType:5..5; iWantMountedWeaponAnims:0..0`
+
+**对照关键事件**：`WeapEquip` 出现在全部 9 条可见记录；`WeapOutRightReplaceForceEquip` 全部 9 条；`WeapOutLeftReplaceForceEquip` 前 8 条；`MagicWeap_ForceEquip`/`swimForceEquip` 全部 9 条；`torchForceEquip` 第 8 条；`WeapSoloEquip` 第 1/2/3/6 条。**未出现**：`Unequip`、`ShdEquip`、`torchEquip`、`Magic_Equip`、`MagicForceEquipRight/Left`、`H2H_Equip`（仅 `torchForceEquip`，无 `torchEquip`）。**每条可见记录都带第三个参数 `param=iWantMountedWeaponAnims`（区间 `lo..hi` 均为 `0..0`）**（9/9），所有 `iLeftHandType`/`iRightHandType` 区间在 0..11 内（`2..4`、`1..4`、`9..9`、`10..10`、`0..0`、`11..11`、`8..8`、`5..5`、`1..1`）——覆盖本轮实测 675 的大部分取值（实测 675 出现 `iLeftHandType=9/10/11/12`、`iRightHandType=0..4/7/12`，注意 `12` 不在可见区间内）。
+
+**与 43625 filter 的对照**：§15.1 复核 `43625` 的 filter 构造为 2 条 16B 记录（`FixedStrings` 偏移 `+0x388`/`+0x390`，即 `iLeftHandType`、`iRightHandType`，容量 2，`r8d=2`）；`32633` 对每条记录的 `+0x28` param_count 与 `+0x18` params 数组逐个匹配（`param +8 = lo`、`+0x0C = hi`，filter 的值需在 lo..hi 内；记录参数未在 filter 中给出时经 `[r14]` manager 解析或 `[rsi+0x80]` 回退，匹配失败返回 `al=0` 即不满足）。**记录有 3 个参数（含 `iWantMountedWeaponAnims`），43625 只传 2 个**；因此即便事件名命中（`WeapEquip`/`WeapOutRightReplaceForceEquip`/`WeapOutLeftReplaceForceEquip` 都在记录里），`32633` 的参数检查仍会拒绝（第三参数未在 filter 中提供）。这是 148 条 `queried=false` 的**首要根因**（与 `ShdEquip` 记录不需该参数/不在可见 9 条内而成功命中一致）；另有 `iLeftHandType=12` 的区间差异待全表核对，但矩阵 0..12 全网格也 0 命中说明不只是取值问题。
+
+### 16.4 `phase=matrix*` 结果（3 组合 × 169 = 507 次调用，0 命中）
+
+`phase=matrix-name-ptrs`（L272，每会话一次）：
+
+```
+[22:13:55.295] [32688] [I] ANIMATION NATIVE RESOURCE actor=00000014 request=1 phase=matrix-name-ptrs left=0x1e0c9f73ec8 right=0x1e0c9f73e98
+```
+
+- `left=0x1e0c9f73ec8`（`iLeftHandType` 的 `_data`）、`right=0x1e0c9f73e98`（`iRightHandType` 的 `_data`），非空、互异；与 `FixedStrings+0x388/0x390` 的字段顺序一致（`iLeftHandType` 在 0x388，`iRightHandType` 在 0x390）。
+- **`phase=matrix`（hit=true）0 条**；`phase=matrix-summary` 3 条：
+  - L273 `request=1 event='WeapEquip' dobj=67 tested=169 hits=0`（`matrix-start` L271 `origin-queried=false grid=13x13 range=0..12 combos=12`）
+  - L411 `request=2 event='Unequip' dobj=68 tested=169 hits=0`（`matrix-start` L410）
+  - L32493 `request=41 event='WeapOutRightReplaceForceEquip' dobj=81 tested=169 hits=0`（`matrix-start` L32492）
+- **`phase=matrix skipped` 5 条**：L654 req2 `WeapEquip|67 reason=duplicate completed=2`；L1201 req4 `Unequip|68 reason=duplicate completed=2`；L27695 req37 `ShdEquip|81 reason=already-queried`；L29039 req38 `ShdEquip|81 reason=already-queried`；L35165 req43 `WeapOutRightReplaceForceEquip|81 reason=duplicate completed=3`。无 `session-cap`（仅 3 组合 < 12），无 `matrix gate admitted=false`，无 `outcome=exception`。
+- **各 `event|dobj` 组合结果清单**：
+
+| 组合 | 43625 `result` | `phase=matrix` 覆盖 | 命中 | 备注 |
+| --- | --- | --- | --- | --- |
+| `WeapEquip|67` | false count=0（113 条） | 是（req1，169 次） | 0 | 后续请求均 `skipped reason=duplicate` |
+| `Unequip|68` | false count=0（24 条） | 是（req2，169 次） | 0 | 后续请求均 `duplicate` |
+| `ShdEquip|81` | **true count=1**（2 条，`94bf43b8:hk:b6aaba92`） | 否（`already-queried`） | — | 设计：43625 已命中不跑矩阵 |
+| `WeapOutRightReplaceForceEquip|81` | false count=0（11 条） | 是（req41，169 次） | 0 | 后续 req43 `duplicate` |
+| 其他事件（`WeapOutLeftReplaceForceEquip`、`torchEquip`、`Magic_Equip`、`MagicForceEquipRight/Left` 等） | 本轮未出现（0 条 result） | 未覆盖 | — | 本轮未采集到这些事件 |
+
+- 资源 ID 反查（CRC32 规则已验证：`crc32("meshes\actors\character\animations")=0xb6aaba92`、`crc32("shd_blockidle")=0x94bf43b8`、`crc32("tor_idle")=0x542d3dbf`）：2 条 `ShdEquip` `queried=true count=1` 的 `94bf43b8:hk:b6aaba92` 仍是 `meshes\actors\character\animations\shd_blockidle.hkx`（待机 clip，非装备片段，与 §14 一致）。矩阵 0 命中，无新 ID 可反查。
+
+### 16.5 其他回归指标
+
+- **drawn 三源一致性**：150 条 resolved 请求（default-object 与 condition-sources 按请求顺序配对）中 `source-drawn` vs `101-drawn` **0 不一致**、`101-drawn` vs `real-drawn` **0 不一致**、`virtual-drawn` vs `101-drawn` **0 不一致**；150 条 `source-drawn`=false 83 / true 67，`101-drawn` 同，`virtual-drawn` 同。`ANIMATION QUERY` 173 条：`source-drawn` false 106 / true 67，`projected-drawn` true 173/173。**`ANIMATION WORLD`** 64 条全 `snapshot=paused-source`：`drawn=true` 26、`drawn=false` 38（`reason=equipment` 61 中 true 24/false 37；`reason=panel-open` 3 中 true 2/false 1）。
+- **`101-weapon-state`**：`0` 83、`3` 67；无 `5`（本轮未出现收鞘中状态）。
+- **`unresolved`**：23 条，全为 `ANIMATION NATIVE QUERY phase=result dobj=81 outcome=unresolved event-out-discarded=true`（`resolved=false event=''`），请求号 3/5/7/9/11/13/15/17/19/21/23/25/26/27/28/29/30/31/32/33/34/35/36；对应 default-object 全部 `dobj=81 object=175601 object-editor='ActionForceEquip' action-index=38 resolved=false action=equip`、全部 `source-drawn=false`（收鞘态 81 未解析），与 §14 同模式。
+- **`H2H_Equip` / `dobj=82`**：`H2H_Equip` 全文 **0 次**（`ANIMATION NATIVE QUERY`/`RESOURCE` 与任何节点/日志均无）；`dobj=82` **0 次**（按设计不查询 82）。
+- **F7 / WINDOW**：`WINDOW` 0、`SOURCE TRANSIENT` 0、`window-open`/`graph-census`/`node-delta`/`pose-snapshot`/`clock-sample`/`window-closed` 全 0；仅 L65 一条 `SOURCE TIMELINE invalidated reason=world-reset`。本轮**未开 F7 世界窗口**（符合预期）。
+- **v239 左臂层（回归）**：`ANIMATION TORCH` 36 条全 `outcome=composed`、`mask=left-arm`（body：`1hm_idle.hkx` 28，其余 `1hm_equip`/`1hm_unequip`/`Mac_equip`/`Mac_unequip`/`dag_equip`/`dag_unequip`/`Axe_equip`/`Axe_unequip` 各 1；arm：`mlh_Idle.hkx` 22、`tor_1hmpose.hkx` 14）。无异常/`[E]`。
+- **其他回归**：`ANIMATION HANDOFF` 144 全 `reversed=false`（action weapon-idle 84 / equip 36 / unequip 24）；`ANIMATION PANEL` 144 中 logical vs bound 不同 75（同 basename 不同 OAR 路径为主，如 `16031909\mlh_idle.HKX` → `16031909\1hm_idle.hkx` 18 条、空 logical 9 条等，属既有 OAR 绑定差异）；`PANEL CLIP PROJECTION` 中 `outcome=unavailable` 1 条（`reason=no-standing-equip-activation` 1 条；其余为常规 recorded/matched/complete/stable 等）；`OAR QUERY` 3,167（`native-false` 2,369、`unsupported-or-metadata` 608、`accepted` 190）；无 `selector-miss`/`[E]`。
+
+### 16.6 结论与下一步
+
+**明确回答**：
+1. **43625 对 67/68（148/150）`queried=false` 的根因不是 project map miss，也不是事件记录不存在**：`phase=diag` 150/150 `map-hit=true`、`records=362`、`slot-found=true reason=ok`，桶链/哨兵自检与引擎 32665 一致；`record-hit=false` 仅落在 `32633` 过滤层（返回 -1），且 `phase=project-dump` 显示记录表前 9 条里含 `WeapEquip`/`WeapOut*ReplaceForceEquip` 事件、但每条都带第三参数 **`param=iWantMountedWeaponAnims:0..0`**，而 43625 的 filter 只有 `iLeftHandType`/`iRightHandType` 两项（容量 2，`r8d=2`），`32633` 参数过滤因缺少该参数而拒绝是当前证据支持的直接原因；另有 `iLeftHandType` 实测出现 `12`（dump 前 9 条最大 11）的区间差异待全表核对。
+2. **手型矩阵没有找到可命中的手型组合**：3 个 `queried=false` 组合（`WeapEquip|67`、`Unequip|68`、`WeapOutRightReplaceForceEquip|81`）各 169 次全网格调用 `hits=0`（合计 507 次 0 命中、0 exception、0 gate 拒绝）；`ShdEquip|81` 因 43625 已命中 `queried=true` 被 `already-queried` 跳过（设计如此）。0..12 网格本身非瓶颈——即使覆盖所有手型值，`32633` 的 filter 语义/第三参数缺失仍使查询返回 -1。
+3. **3A 是否可收尾/下一步**：**3A 探针不能收尾，尚不能进入 3B**。建议下一步（不要求马上重上机）：
+   - 先做离线/源码修正：把 `43625` 合成 filter 从 2 项扩展为 3 项（加入 `FixedStrings` 的 `iWantMountedWeaponAnims`/对应第三参数，值与记录区间 `0..0` 或实测值一致），再上机复核 `WeapEquip`/`Unequip`/`WeapOut*ReplaceForceEquip` 是否转为 `record-hit=true`；同时给 `project-dump` 的 10 条预算增加/分页（1800 字节只能看前 9 条，需枚举 64 条或至少包含 `Unequip`/`ShdEquip`/`torchEquip` 记录）。
+   - 若扩展第三参数后仍 `record-hit=false`，再做 `32633` filter/字段语义细化（`+0x80` 标志、`r14` manager 解析路径），并补采 `WeapOutLeftReplaceForceEquip`/`torchEquip`/`Magic_Equip` 等事件样本（本轮未出现）。
+   - 另留意：`phase=project-dump` 行 `dumped=10` 但 `items` 仅 9 条非空（`... || ` 尾随空项），是预算检查在追加分隔符后 break 的小瑕疵，不影响本次结论，修 dump 时可一并整理。
+   - 3A 完全命中前不建议做 3B（B 路径 `32693/32696` 只读实验）与 3A 的联动结论；drawn 三源、v239 左臂层、unresolved 与 §14 一致，回归无新增退化。
+
+### 16.7 归档与提交
+
+- 日志：`docs/diagnostics/native-query-onsite-20261219/CharacterPanel-M2-3a-round2-run-20261221.log`（67,447 行，21,350,743 B，sha256 `7369f5a86cee3e7b82772b030bf894d36133b13ab56350ac77da0e5b2c242e16`，mtime 2026-12-21 22:18:45 +0800）。
+- INI：与 [CharacterPanel.3a-round2.ini](CharacterPanel.3a-round2.ini) 逐字节一致（sha256 `8855b3ed54724f61eae1bd6fd98329304d2eae00e33567b9d4773fe280130f41`，21,140 B），未新增副本。
+- 部署 DLL：`16a155b21a5bc012ab0b9c8b223f584b07a2e50f4e86fe2e35db57c473f8ce9c`；PDB：`75cc9ad4e43c695a2ac60acd69893cd559b361891ae9916f781f94335968487c`。
+- 原始日志位置：`Documents/My Games/Skyrim Special Edition/SKSE/CharacterPanel.log`；`skse64.log` L325 加载确认。
+- 提交：见本次 `docs(native-query): archive the stage-3A round-2 run and results` 提交。

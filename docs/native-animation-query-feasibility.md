@@ -170,7 +170,7 @@
 
 - [阶段 1 离线审计](diagnostics/native-query-stage1-20261219/README.md)：默认对象 67/68/81/82 在实际加载顺序下的 226 条获胜 IDLE、A/B 路径签名与所有权、条件依赖表、安全退出规则及八类离线负例（`src/animation/native_query_policy.h` + `tests/native_query_policy_test.cpp`）；B 路径 `UtilsClipData+0x18` 为单字节非 float，`GetClipInfo` AE relocation=0。
 - [上机采集清单](diagnostics/native-query-stage1-20261219/ONSITE-capture-list.md)：M2（W0/W1/W2/P）、M3 采集步骤与字段，2a–2d 虚拟上下文表。
-- [M2/M3 与阶段 2/3A 上机运行记录](diagnostics/native-query-onsite-20261219/README.md)：面板侧 M2/M3 已采（0 条 `[E]`；M2 两次卸剑均 `1HM_Unequip`→`MLh_Idle`、无左手法术 Equip；M3 弩 `speed=-1`/`reversed=true`、挂点 `WEAPON→WeaponBow→WEAPON`）；世界侧 W0/W1/W2 未采（`SourceTimeline=off`）。阶段 2 只记录探针（`NativeQueryProbe`）已上机两轮（§10–§11）；阶段 3A `NativeQueryResourceProbe` 第一轮 19/19 `queried=false count=0`，补采 182 条中 3 条命中（dobj=81 `ShdEquip`/`torchEquip` 反查为 `shd_blockidle.hkx`/`tor_idle.hkx` 待机 clip，dobj=67/68 全未命中）；阶段 3A 第二轮诊断+记录表 dump+手型矩阵探针（`NativeQueryMatrixProbe`，commit `081b583`）已构建并部署，等待上机（§15）。
+- [M2/M3 与阶段 2/3A 上机运行记录](diagnostics/native-query-onsite-20261219/README.md)：面板侧 M2/M3 已采（0 条 `[E]`；M2 两次卸剑均 `1HM_Unequip`→`MLh_Idle`、无左手法术 Equip；M3 弩 `speed=-1`/`reversed=true`、挂点 `WEAPON→WeaponBow→WEAPON`）；世界侧 W0/W1/W2 未采（`SourceTimeline=off`）。阶段 2 只记录探针（`NativeQueryProbe`）已上机两轮（§10–§11）；阶段 3A `NativeQueryResourceProbe` 第一轮 19/19 `queried=false count=0`，补采 182 条中 3 条命中（dobj=81 `ShdEquip`/`torchEquip` 反查为 `shd_blockidle.hkx`/`tor_idle.hkx` 待机 clip，dobj=67/68 全未命中）；阶段 3A 第二轮诊断+记录表 dump+手型矩阵探针（`NativeQueryMatrixProbe`，commit `081b583`）已上机（§16，2026-12-21）：150 条 `phase=result` 中 148 条 `queried=false`、2 条 `ShdEquip` 命中；`phase=diag` 150/150 `map-hit=true`，`phase=project-dump` 显示记录含第三参数 `iWantMountedWeaponAnims:0..0`；507 次矩阵调用 0 命中，根因指向 32633 参数 filter 缺少该参数。
 
 <a id="prediction"></a>
 
@@ -275,7 +275,7 @@ M1–M3 用于第一轮决策。**M2 是判断能否用原生查询替代私有�
 | 方案要求改写真实玩家，或只能照搬左手法术 Equip | 此场景不接管。保留先收剑的展示要求，继续调查缺失上下文 |
 | 多条路线均通过 | 比较隔离性、复杂度、可维护性和开销。移除私有图作为可选优化单独决策 |
 
-**当前下一步**　阶段 1 离线审计已完成；按 [v238 复测清单](testing.md#v238)与 v239 实机反馈固定 P 的 OAR、IED 与左臂表现，按[运行记录](diagnostics/native-query-onsite-20261219/README.md)补采世界侧 W0/W1/W2，并对已部署的阶段 3A 第二轮探针执行上机观察。
+**当前下一步**　阶段 1 离线审计已完成；按 [v238 复测清单](testing.md#v238)与 v239 实机反馈固定 P 的 OAR、IED 与左臂表现；阶段 3A 第二轮上机已完成（[§16](diagnostics/native-query-onsite-20261219/README.md)），下一步为 32628/32633 补全参数 filter（至少加入 `iWantMountedWeaponAnims`）后再验证 67/68/81 的资源 ID；世界侧 W0/W1/W2 补采仍按[运行记录](diagnostics/native-query-onsite-20261219/README.md)执行。
 
 <a id="driver"></a>
 
