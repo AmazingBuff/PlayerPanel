@@ -1,0 +1,77 @@
+# 上机测试与崩溃隔离
+
+[v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
+
+正常复测先跑 02。保持同一 DLL、存档、动作包和加载顺序。每次切换配置先备份 `CharacterPanel.log` 和实际 INI，完全退出游戏再重启。记录构建、请求号、前后双手、实际绑定、可见交接和关包后表现。保留录像时间点，不覆盖原存档。崩溃时暂停该组，先按[隔离条例](#probe-isolation)保存现场。
+
+<a id="v238"></a>
+
+## v238 五组检查
+
+**已上机（2026-12-19 12:42–12:53，日志 [CharacterPanel-v238-run-20261219-1253.log](diagnostics/v238-unequip-staff-torch/CharacterPanel-v238-run-20261219-1253.log)，sha256 `904d993a…`，70030 行，请求 1–96，0 条 `[E]`，无崩溃）。** 通过项：IED 历史挂点 `available phase=data-loaded`（L40）；盾+剑卸装两轮完整（请求 3/5：`projected-drawn=true`、`IsUnequipping=1`、Smooth `1hm_unequip.hkx` 替换、`weaponSheathe`、`cleared=unequip-complete`、待机 `hand-override=false`）；剑/钉锤+火把仍为 `Tor_1HMPose`；弩卸装 `reversed=true` / `speed=-1`；待机 `IsUnequipping=0`。部分通过：7 条 `source=historical`（盾+剑 3/5/8、火把+剑/钉锤 46/50/53/57），配盾卸钉锤与配法术卸钉锤未测，中途换武器 `cleared=equipment-change` 仅弩 1 次；法杖+火把 `outcome=composed` 5 次（body=`staffright_idle.hkx`、arm=`tor_idle.hkx`），但 `transition=unequip form=staff` 为 0，卸杖未测；左手杖/双持/卷轴卸剑/普通弓未测；5 次配剑/钉锤卸盾落 `unequip-route-unavailable`。**实机发现**：右手法杖 + 左手法术/卷轴（请求 85–91）只播 `StaffRight_Idle`，缺世界侧的 `MLh_Idle` 左臂层 → [v239 左手法术左臂层](diagnostics/v239-left-spell-arm-layer/README.md)（已上机，用户反馈仍有多处问题，暂缓处理）。Release 构建及 18 个离线测试程序通过；游戏内使用 Skyrim AE 1.6.1170，测试包内含 DLL 和 [02-panel 配置](../config/test-profiles/02-panel.ini)，可作为单独模组覆盖测试，禁用测试包后重启恢复，未修改仓库默认 INI。
+
+- 构建标识 `CharacterPanel-scenegraph-v238-unequip-staff-torch-6f2aa0eb1b+dirty-cl94faaed0c6-20261218T025718Z`
+- DLL SHA-256 `F75B7918C6B88405A59F37163F415A5B6A14BD72F4B998C4D184EE32BA12D142`
+- INI SHA-256 `B45B77EE22815767A87EE0529D58DCF60D8DADDE780C535A23593C60C21AA964`
+
+离线已按 [v237 的 12 次右手卸装](animation.md#retained-left)回放，路由、持出、收鞘和交接手均符合预期。模拟挂点的准入与拒绝不代表真实 IED 已接入。
+
+完全重启游戏，确认 `PanelClipProjection=true`、`DetailedAnimationTrace=true`、`IndependentGraph=off`。保持 `ClipActivateWatch`、`WorldEquipProbe`、`DisplayShadow` 关闭。与 v237 使用同一存档和加载顺序。每一步等到待机后再等 3 秒，记录请求号。
+
+- [ ] **启动**　查找 `OAR IED historical placement available phase=data-loaded`。若 unavailable，保留完整的 `reason` 和错误码或提供方版本。其余场景可继续，历史挂点项记为未通过。`ShowIEDDisplays` 控制额外模型显示，不能代替此检查。
+- [ ] **盾牌 + 剑**　保留盾牌，装备、卸下右手剑两轮。查看 `pending-action=unequip` 的 `projected-drawn=true`、`IsUnequipping=1` 和 `override-hands`。核对绑定路径、收剑方向、`weaponSheathe`、模型隐藏和盾牌待机。与世界侧同装备收鞘录像比较，分别记录 Smooth 与其他候选被拒的原因。
+- [ ] **历史挂点**　分别配盾牌、火把和法术卸钉锤。查找 `OAR IED PLACEMENT ... source=historical`，核对武器 ID 和手位。完整播放后查 `cleared=unequip-complete`，再测中途换武器的 `cleared=equipment-change`。只看到 available 仍不足以确认条件实际使用了历史挂点。
+- [ ] **法杖 + 火把**　先持火把，装备右手杖，等到待机，关包再开包，卸杖。观察左臂、手指、火把位置和右手动作。持杖时应见 `ANIMATION TORCH ... outcome=composed`，核对手臂片段来自 TOR_Idle 或其 OAR 替换。卸杖后火把独立待机，重装杖后单独卸火把应清除左臂层。
+- [ ] **回归**　剑或钉锤配火把仍使用 Tor_1HMPose。补测左手杖、双持和卷轴保留时卸剑。对照普通弓和弩的卸装方向及注释。核对待机恢复 `hand-override=false` 和 `IsUnequipping=0`。
+
+每次关包核对 DAC 恢复，观察至少 10 秒。保存实际 INI、完整日志、录像和异常时间。若崩溃，暂停该组并按[隔离条例](#probe-isolation)保留现场。本轮未改变原生查询路线或图的生命周期。
+
+<a id="profiles"></a>
+
+## 配置与扩展回归
+
+把所选文件复制为模组中的 `SKSE/Plugins/CharacterPanel.ini`，先备份原配置。六份样例均关闭两项全局记录器，按启动日志确认生效。测试后恢复原 INI 并重启。
+
+| 配置 | 单独验证的内容 |
+| --- | --- |
+| [01-world](../config/test-profiles/01-world.ini) | 面板外 [F7 世界时间线](animation.md#crossbow)。另按 [M2](native-animation-query-feasibility.md#m2) 录制自然换装、旧组合主动收鞘与新组合稳定待机 |
+| [02-panel](../config/test-profiles/02-panel.ini) | [装卸与混持](animation.md)。补测空手往返匕首、斧、双手剑和双手斧，剑切法杖或法术，同款与异款双持各卸一手 |
+| [03-loaded](../config/test-profiles/03-loaded.ini) 和 [04-shadow](../config/test-profiles/04-shadow.ini) | [常驻图加载与并行对照](independent-behavior-graph.md#shadow)，覆盖换装中断、F7、重开与读档 |
+| [05-mt-idle](../config/test-profiles/05-mt-idle.ini) | 世界侧分别收起、持出后开包，切换剑、弓、弩。保持 MT_Idle，刷新模型，不重播取弩 |
+| [06-ied](../config/test-profiles/06-ied.ini) | 安装 IED 时对照 02，收藏、取消收藏、再装备世界侧可见物品，检查重复和残留。与[历史条件读取](oar-hooks.md#placement)分开验收 |
+
+<a id="probe-isolation"></a>
+
+## 上机测试条例（新增探针与崩溃隔离）
+
+每次加入或扩大探针后，若出现新的崩溃，先保留故障进程的日志、INI 和构建身份。把新增记录路径列为待检验因素。功能验收与稳定性分开记账，探针开启时的功能通过不能替代关闭探针的稳定性回归。
+
+**固定条件**　沿用同一份 v232 DLL、同一存档、模组顺序、Scrap 在场的 Folgunthur 场景，保持 `PanelAnimationMode=equipment`、`PanelClipProjectionShell=separate`、`PanelClipProjectionModeGate=looping` 和 `DetailedAnimationTrace=true`。每次完全退出并重启游戏，按启动日志核对 `SCENEGRAPH BUILD`、三个开关和安装结果。仓库默认 INI 关闭投影，不可直接代替本次配置。
+
+**复现步骤**　左手保留法术，右手从剑换至法杖，卸下、装回、再卸下、再装回。每步等面板回到待机。最后持杖关面板，立即转身、后退并走动至少 10 秒，覆盖原 6 秒窗口。每轮重新从相同存档起步，不覆盖原档。不要把弩用例混入本轮。
+
+| 组别 | PanelClipProjection | ClipActivateWatch | WorldEquipProbe | 目的 |
+| --- | --- | --- | --- | --- |
+| A 首测 | true | false | false | 保留投影，关闭两项记录。用本轮启动日志确认 |
+| B | true | true | false | 对比 A，单独观察全局片段记录 |
+| C | true | false | true | 对比 A，观察世界采样和派发事件记录，片段记录关闭 |
+| D | true | true | true | 原事故配置，检查两项同时运行时的影响 |
+| E | false | false | false | 若 A 复现，对比 A 隔离投影及其钩子 |
+| F | 插件禁用 | — | — | 若 E 仍复现，用原生背包完成相同换装，记录没有面板预览这一差异 |
+
+[安装顺序](../src/main.cpp#L52)决定 A 和 C 仍有投影用的 Activate 钩子。`ClipActivateWatch=false` 只停止常规激活后的 [record](../src/animation/oar/clip_activate.cpp#L306)。C 可能报告钩子已安装，不能据此认为有片段记录。A 和 B 应有 `WORLD EQUIP probe=off`，C 和 D 需确认 `event-channel=dispatch-58377`。F 通过模块清单确认 DLL 未加载。
+
+**执行与判读**
+
+1. 先跑 A。计划每个启用的组做 3 次独立冷启动，记实测分母。若某组崩溃，立即保存该轮日志并暂停该组，避免启动覆盖现场。原 D 会话单列为历史样本。配置不符、场景缺失或观察未完成且无崩溃的轮次标为无效。
+2. 若 A 未复现，只报“本组 0/N”。有必要且能安全复测时，再做 B、C，最后视需要做 D，每次与 A 比较。只在 B 或 C 复现时优先审查对应路径，仅 D 复现时检查组合时序。修复或更换 DLL 后另建批次，重新跑 A。日常回归结束恢复 A，勿常开全局探针。
+3. 若 A 同签名复现，说明关闭两项记录仍可触发，按 E、F 继续隔离。若 F 仍复现，再逐个隔离第三方因素。任一组单次成败都不能独立归因或排除整个插件。
+4. 同签名要求同一运行时、同一动画作业调用链、同一函数内 `+02F77A6` 或 `+02F77A9`，并核对 Scrap 身份和场景。其他崩溃单独记录。保留每轮构建标识、开关实值、组号、关面板与故障时间、窗口状态、观察秒数、结果及对应 CharacterPanel 和 CrashLogger 日志。无转储时将内存损坏来源保留为未知。
+
+- **崩溃现场约束**　`CrashLogger.ini` 里 `Crash Log Write Minidump = false`，本次事故无转储可做对象级取证。若下一步仍需内存证据，开启该项后复现一次（转储 500 MB–2 GB，需用户同意）。
+
+### v232 事故依据
+
+[L187 插件日志](https://github.com/AmazingBuff/PlayerPanel/blob/4bddf1dd7e6366a854565ba465a2af7271e5d470/docs/diagnostics/world-staff-crossbow-20261213/CharacterPanel-v232-transition-edge-20261214-0023.log#L40)两项记录均开启，关包后进入 6000 ms 窗口，最后采样为 2519 ms，缺关闭摘要。[L188 崩溃报告](https://github.com/AmazingBuff/PlayerPanel/blob/4bddf1dd7e6366a854565ba465a2af7271e5d470/docs/diagnostics/world-staff-crossbow-20261213/crash-2026-12-14-00-23-29-v232.log#L52)显示约 2.5 秒后动画作业线程在 `SkyrimSE.exe+02F77A6` 读空指针。Scrap `FF00715A` 来自 HLIORemi.esp，场景 Folgunthur01。栈中没有面板帧，仍须排查之前或其他线程的活动。
+
+12 月 13 日另一次报告指向同一函数 `+02F77A9`，早于 v232 的选片变更，缺同次构建和原始配置。片段记录器曾出现的堆损坏另计。全局派发与开关窗共享的 `armed/count/rows` 有竞争风险。828 条片段行只有 8 种组合，另有 95 条截断。重复采样增加负载，不能当作激活次数，也不能证明已经越界。事故原因仍未确定。

@@ -1,0 +1,52 @@
+# PlayerPanel 文档
+
+每项功能在同一篇里维护现行规则、测试证据和未决问题。复测后直接更新对应小节，写明构建、场景、请求号和原始证据位置。跨功能的测试顺序和崩溃隔离统一放在[上机测试](testing.md)。
+
+<a id="results"></a>
+
+## 按问题查阅
+
+| 要查什么 | 当前结论与入口 |
+| --- | --- |
+| 实际支持哪些功能 | [产品需求](player-panel-prd.md)区分当前单角色预览与后续交易、多角色等需求 |
+| 如何编译、定位故障 | [构建与维护](build.md)含依赖、离线测试、日志字段和代码入口 |
+| 人物、装备模型或透明效果异常 | [场景副本与渲染](scene-graph.md)说明捕获、挂点、合成和停放成本。地点相关亮度仍待查 |
+| 装卸顺序、弩反放、火把和法杖 | [面板动画](animation.md)按装备组合给出判据。[v237](animation.md#retained-left) 的 12 次右手卸装交接正确；[v238](testing.md#v238) 已上机（盾+剑 Smooth 替换、法杖+火把 TOR_Idle 层通过）；[v239](diagnostics/v239-left-spell-arm-layer/README.md) 补左手法术/卷轴 `MLh_Idle` 左臂层，实机反馈仍待处理 |
+| 替换包或历史挂点不符 | [OAR 与 IED](oar-hooks.md)区分条件拒绝、历史读取和最终绑定 |
+| 起手重复、相位或关包残留 | [DAC](dac.md)记录标记、作用域、恢复与待机实测 |
+| 私有图能做到什么 | [独立行为图](independent-behavior-graph.md)汇总构造、站立投影、G1–G6 和并行验证。严格逐轨精度失败，限已登记例外验收 |
+| 能否交给引擎选动作 | [原生查询可行性](native-animation-query-feasibility.md)含引擎调用链、分段编排与阶段判据。阶段 1 离线审计完成，阶段 2/3A 只记录探针已上机（[运行记录](diagnostics/native-query-onsite-20261219/README.md)），阶段 3A 第二轮探针已部署待上机；两条替代路线仍待游戏验证 |
+| 下一轮怎么测 | [v238 五组检查](testing.md#v238)已上机（2026-12-19）；[v239 左手法术左臂层](diagnostics/v239-left-spell-arm-layer/README.md) 已上机但暂时搁置。[关包崩溃](testing.md#probe-isolation)先排查新增探针 |
+
+## 日志判读
+
+[逐份索引](log-index.tsv)保留 188 份日志的判据、读数、原路径和 Git 对象。L001–L188 是索引编号，证据列的 L 加数字是文件内行号。计数覆盖整份文件并标首个命中行，单条摘要取对应事件末次记录。同轮插件日志与崩溃报告只算一次事故。29 份日志各有一次 OAR 信息读取失败，校准时允许停用 OAR 的例外只适用于对应批次。
+
+判定须写明版本、操作、预期、实际与分母。没有错误行、请求被接受、最后回到待机都不足以证明过渡正确。目测、静态分析、离线回放和游戏实测分开，缺原件或采样窗口错位时保留待证。
+
+## 原生查询与 v239 本地记录
+
+以下本地新增证据未纳入 4bddf1d 的 188 份索引，保留在当前工作树：
+
+- [阶段 1 离线审计（默认对象 67/68/81/82 · IDLE 获胜树 · A/B 路径 · 条件依赖 · 离线负例）](diagnostics/native-query-stage1-20261219/README.md)　实际加载顺序下的 226 条获胜 IDLE（5 个插件覆盖）；A 路径事件解析签名/所有权与资源 ID 列表；B 路径 `UtilsClipData+0x18` 为单字节非 float（`0x53FE91`/`0xBC7412`）且 `GetClipInfo` AE relocation=0；八类离线负例已落地为 `src/animation/native_query_policy.h` + `tests/native_query_policy_test.cpp`（10 用例通过）。静态审计，未上机。
+- [上机采集清单（阶段 0 参照 + 阶段 2 指定上下文）](diagnostics/native-query-stage1-20261219/ONSITE-capture-list.md)　M2（W0/W1/W2/P）、M3 弩对照的采集步骤与字段；阶段 2 的 2a–2d 虚拟上下文实验表与判据；每组归档/回传要求。
+- [M2/M3 上机运行记录（2026-12-19，v239）](diagnostics/native-query-onsite-20261219/README.md)　面板侧 M2（剑+左法术→空→剑→空）与 M3（空手→弩→空手）已采：M2 两次卸剑均为 `1HM_Unequip`→`MLh_Idle`、无左手法术 Equip；M3 弩卸装 `speed=-1`/`reversed=true`、挂点 `WEAPON→WeaponBow→WEAPON`；0 条 `[E]`。**世界侧 W0/W1/W2 未采**（`SourceTimeline=off`）；§7 阶段 2 只记录探针（`NativeQueryProbe`，仅调用 43645）已上机两轮（§10/§11），阶段 3A 资源查询探针（`NativeQueryResourceProbe`，43625）第一轮已采集（§13）：19 条 `phase=result` 全 `queried=false count=0`，0 条 gate/exception，v240 drawn 修复已验证；补采（§14，2026-12-20 18:11–18:23，70 请求、2 次 F7 世界窗口）：182 条 `phase=result` 中 3 条 `queried=true count=1`（dobj=81 `ShdEquip`/`torchEquip`），179 条仍 `queried=false count=0`（dobj=67/68 全未命中）；`101-weapon-state=5` 首次出现 12 条，drawn 三源 0 不一致，v239 左臂层 18 composed+2 layer-refresh 无异常。**阶段 3A 第二轮探针（诊断+dump+合成手型矩阵，commit `081b583`）已构建并部署、等待上机**：新增 `NativeQueryMatrixProbe=true`、`phase=diag`（project/event `_data`、`db=0x3138D58`、`data-global=0x3138E90`、32665 `map-hit/records/record-ptr/record-hit` 与桶/哨兵自检）、每项目一次 `phase=project-dump` 与 0..12 全网格 `phase=matrix*`（169 次/组合、每会话上限 12 组合，见 §15）；离线反查 §14 两条命中为 `shd_blockidle.hkx`/`tor_idle.hkx`（待机 clip，非 equip 片段）。
+- [v238 卸装查询与法杖持火把复测运行日志](diagnostics/v238-unequip-staff-torch/CharacterPanel-v238-run-20261219-1253.log)　已上机（2026-12-19 12:42–12:53，请求 1–96，0 条 `[E]`）：IED 历史挂点 available、盾+剑卸装 Smooth 替换通过、法杖+火把 TOR_Idle 左臂层生效；发现右手法杖+左手法术缺 `MLh_Idle` 左臂层（v239 修复，见上）。
+- [v239 左手法术左臂层](diagnostics/v239-left-spell-arm-layer/README.md)　左手法术/卷轴对右手单手武器、法杖、法术待机合成 `MLh_Idle` 左臂层（`panel_left_arm_bases`），火把层与过渡行为不变。离线测试通过；2026-12-19 已上机但用户反馈仍有多处问题，暂缓处理。
+
+<a id="archive"></a>
+
+## 恢复原始证据
+
+从仓库根目录按索引的“位置”和“原路径”取单份日志，或把整理前的文档和配套工具解压到独立目录。需要本地 Git 历史包含对应提交。目标目录已存在时改用空目录。
+
+```powershell
+git show 4bddf1d:docs/diagnostics/v237-retained-left-unequip/CharacterPanel-v237-run-20261218-0015.log
+New-Item -ItemType Directory -Force -Path build | Out-Null
+git archive --format=zip --output=build/docs-4bddf1d.zip 4bddf1d docs tools
+Expand-Archive -LiteralPath build/docs-4bddf1d.zip -DestinationPath build/docs-4bddf1d
+```
+
+- [4bddf1d 原目录](https://github.com/AmazingBuff/PlayerPanel/tree/4bddf1dd7e6366a854565ba465a2af7271e5d470/docs)包含本轮合并前的 237 个文件。源代码注释及校准工具中的旧 `docs/diagnostics/` 协议路径按这个提交查阅。需要重算时使用解压目录中的同版工具与输入，见[复验命令](independent-behavior-graph.md#replay)。
+- [13f5832 完整目录](https://github.com/AmazingBuff/PlayerPanel/tree/13f5832b3b2241a16b8eafb60f7e5372c39a56c1/docs)包含上一轮移出的 306 个文件。按[归并清单](https://github.com/AmazingBuff/PlayerPanel/blob/4bddf1dd7e6366a854565ba465a2af7271e5d470/docs/archive.tsv)回查原路径与对象。工作树 SHA-256 包括当时换行，Git 对象可能已规范化。
+- 更早的实验见[历史来源](https://github.com/AmazingBuff/PlayerPanel/blob/4bddf1dd7e6366a854565ba465a2af7271e5d470/docs/history-sources.md)和[恢复表](https://github.com/AmazingBuff/PlayerPanel/blob/4bddf1dd7e6366a854565ba465a2af7271e5d470/docs/history.md)。只有旧报告的实验不补算样本。原始交互清单、配置校验值和测试包身份见[旧测试包目录](https://github.com/AmazingBuff/PlayerPanel/tree/4bddf1dd7e6366a854565ba465a2af7271e5d470/docs/diagnostics/game-tests-20261214)。
