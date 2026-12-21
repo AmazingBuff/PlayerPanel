@@ -1,16 +1,6 @@
 src/animation/behavior_graph/pose_capture_policy.h text eol=lf
-tests/pose_calibration_capture.cpp text eol=lf
-tools/calibration/calibrate_pose.py text eol=lf
-tools/cal2_adjudicate.py text eol=lf
-tools/cal2_adjudicate_test.py text eol=lf
-tools/cal1b_calibrate.py text eol=lf
-tools/cal1b_calibrate_test.py text eol=lf
-tools/cal1c_time.py text eol=lf
-tools/cal1c_time_test.py text eol=lf
 tools/gate4_pair.py text eol=lf
 tools/gate4_pair_test.py text eol=lf
-tools/gate4_clock.py text eol=lf
-tools/gate4_clock_test.py text eol=lf
 src/animation/behavior_graph/pose_content_policy.h text eol=crlf
 src/animation/behavior_graph/independent_graph.cpp text eol=crlf
 src/animation/behavior_graph/source_timeline.cpp text eol=crlf
@@ -23,6 +13,5 @@ config/CharacterPanel.ini text eol=crlf
 config/test-profiles/*.ini -text whitespace=cr-at-eol
 docs/diagnostics/**/*.log -text whitespace=cr-at-eol,-blank-at-eof
 docs/diagnostics/**/*.bin -text -diff
-tools/calibration/fixtures/* text eol=lf
 docs/independent-behavior-graph.md text eol=lf
 docs/log-index.tsv text eol=lf

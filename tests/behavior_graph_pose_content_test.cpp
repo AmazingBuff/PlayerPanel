@@ -1,13 +1,12 @@
-//
-// Created by AmazingBuff on 2026/10/27.
-//
 #define PLUGIN_NAMESPACE_BEGIN namespace test_plugin {
 #define PLUGIN_NAMESPACE_END }
+#include "animation/behavior_graph/clip_reference_policy.h"
+#include "animation/behavior_graph/pose_capture_policy.h"
 #include "animation/behavior_graph/pose_content_policy.h"
 
+#include <array>
 #include <cassert>
 #include <cmath>
-#include <iostream>
 #include <limits>
 #include <string>
 #include <vector>
@@ -115,11 +114,88 @@ void pose_content_distinguishes_finite_change_and_alias()
     assert(!pose_buffer_alias(nullptr, nullptr));
     assert(pose_buffer_alias(&object, &object));
     assert(!pose_buffer_alias(&object, nullptr));
+}
 
-    std::cout << "1 parameterized pose-content policy case passed (36 assertions, engine-free)\n";
+namespace
+{
+    using test_plugin::animation::behavior_graph::clip_reference_agrees;
+    using test_plugin::animation::behavior_graph::ClipReferenceMatch;
+    using test_plugin::animation::behavior_graph::kClipPositionEpsilon;
+    using test_plugin::animation::behavior_graph::pose_component_delta;
+    using test_plugin::animation::behavior_graph::pose_rotation_agreement_error;
+}
+
+void clip_reference_distinguishes_rotation_sign_and_accumulates()
+{
+    constexpr float kSqrtHalf = 0.70710678f;
+    const PoseSample unit = sample(0.0f);
+
+    // Rotations are compared through |dot| of the unit quaternions, so neither the sign nor
+    // the length of the input can turn an identical rotation into a mismatch.
+    assert(pose_rotation_agreement_error(unit.rotation, unit.rotation) == 0.0f);
+    const std::array<float, 4> negated{ 0.0f, 0.0f, 0.0f, -1.0f };
+    assert(pose_rotation_agreement_error(unit.rotation, negated) == 0.0f);
+    const std::array<float, 4> doubled{ 0.0f, 0.0f, 0.0f, 2.0f };
+    assert(pose_rotation_agreement_error(unit.rotation, doubled) == 0.0f);
+
+    // 90 degrees: |dot| = sqrt(1/2), so the error is 1 - sqrt(1/2).
+    const std::array<float, 4> quarter{ 0.0f, 0.0f, kSqrtHalf, kSqrtHalf };
+    const float quarter_error = pose_rotation_agreement_error(unit.rotation, quarter);
+    assert(std::abs(quarter_error - (1.0f - kSqrtHalf)) < 1.0e-6f);
+
+    // Degenerate operands are infinitely different, never "equal".
+    const std::array<float, 4> broken{ std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f, 1.0f };
+    assert(!std::isfinite(pose_rotation_agreement_error(unit.rotation, broken)));
+    const std::array<float, 4> zero{ 0.0f, 0.0f, 0.0f, 0.0f };
+    assert(!std::isfinite(pose_rotation_agreement_error(unit.rotation, zero)));
+
+    // Translation and scale are plain component deltas.
+    assert(pose_component_delta(unit.translation, unit.translation) == 0.0f);
+    assert(pose_component_delta(unit.translation, sample(0.5f).translation) == 0.5f);
+    PoseSample broken_position = unit;
+    broken_position.translation[2] = std::numeric_limits<float>::infinity();
+    assert(!std::isfinite(pose_component_delta(unit.translation, broken_position.translation)));
+
+    // Aggregation over three entries: one disagrees on translation only, and the maximum must
+    // still record it even though the two others agreed.
+    ClipReferenceMatch match;
+    assert(clip_reference_agrees(match, unit, unit));
+    assert(clip_reference_agrees(match, unit, sample(0.0f, -1.0f)));
+    assert(!clip_reference_agrees(match, unit, sample(0.01f)));
+    assert(match.compared == 3);
+    assert(match.agreed == 2);
+    assert(match.unmapped == 0);
+    assert(std::abs(match.max_position - 0.01f) < 1.0e-6f);
+    assert(match.max_rotation == 0.0f);
+    assert(match.max_scale == 0.0f);
+    assert(kClipPositionEpsilon < 0.01f);
+}
+
+void captured_pose_excludes_padding_and_preserves_component_order()
+{
+    using namespace test_plugin::animation::behavior_graph;
+    struct alignas(16) Transform
+    {
+        std::array<float, 4> translation, rotation, scale;
+    };
+    static_assert(sizeof(Transform) == 0x30 && alignof(Transform) == 16);
+    static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
+    const Transform input{
+        { 3.125f, -4.25f, 12.5f, std::numeric_limits<float>::quiet_NaN() },
+        { 0.0f, 0.0f, 0.6f, -0.8f },
+        { 0.75f, 1.0f, 1.25f, std::numeric_limits<float>::infinity() }
+    };
+    const auto pose = capture_pose_sample(input);
+    assert(pose_sample_finite(pose));
+    assert(pose.rotation == input.rotation);
+    assert(format_source_pose_track(7, pose) ==
+        "SOURCE TIMELINE pose-snapshot track=7 trans=3.125000,-4.250000,12.500000 "
+        "rot=0.000000,0.000000,0.600000,-0.800000 scale=0.750000,1.000000,1.250000");
 }
 
 int main()
 {
     pose_content_distinguishes_finite_change_and_alias();
+    clip_reference_distinguishes_rotation_sign_and_accumulates();
+    captured_pose_excludes_padding_and_preserves_component_order();
 }

@@ -21,13 +21,7 @@ Recapture, appearance/equipment changes, source graph replacement and temporary 
 
 Every case variant of a matching rule enters the existing whole-event loop. Any rejection, non-entry spell/cost or unrelated keyword collision still prevents the entire native call; touched groups, snapshots, menu/world/request guards and restoration are unchanged. Case-insensitive matching must not be applied only to an allowlist while leaving unsafe aliases invisible.
 
-The [two focused cases](../tests/dac_event_match_test.cpp), `mixed_case_annotation_matches_native_rule` and `loop_off_event_remains_distinct`, call the production comparator with assertions enabled. The old exact string comparison rejects the first pair. These tests cover the matching boundary only: preservation of whole-event rejection and original dispatch spelling is source-reviewed, not an offline execution of Actor preflight or native DAC. From an MSVC x64 developer prompt using toolset 14.44, at the repository root:
-
-```powershell
-New-Item -ItemType Directory -Force build/investigation-20261022 | Out-Null
-cl /nologo /std:c++latest /EHsc /W4 /WX /I src tests/dac_event_match_test.cpp /Fobuild/investigation-20261022/dac_event_match_test.obj /Febuild/investigation-20261022/dac_event_match_test.exe
-./build/investigation-20261022/dac_event_match_test.exe
-```
+[DAC 离线测试](../tests/dac_test.cpp)覆盖事件名大小写、完整标签、驱散效果、同名有效效果与脚本附件。按[构建说明](build.md)运行，测试会在 build 下创建模拟插件。真实 Actor 的预检、原生调用和恢复仍需实机验证。
 
 No test framework, CMake target or runtime dependency is added. Game verification must show the original mixed-case event in `native call completed`, an observed marker revision and a subsequent actual Loop selection. The [axe pose/projection probe](animation.md#world) separately investigates the immediate equip size report; the matching fix is not evidence of a visual correction.
 

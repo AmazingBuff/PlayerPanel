@@ -27,20 +27,28 @@ cmake --build --preset Release
 
 ## 离线检查
 
-在 x64 开发者 PowerShell 中从根目录运行。以下为不依赖游戏的代表用例。断言必须启用。
+在 MSVC x64 开发者 PowerShell 中从仓库根目录运行。以下命令执行独立 C++ 测试和 Python 配对、精度测试。保持断言启用。
 
 ```powershell
 New-Item -ItemType Directory -Force -Path build/checks | Out-Null
-foreach ($name in 'animation_repair','animation_controller','panel_clip_projection','ied_condition_adapter','base_animation_cache') {
-    cl.exe /nologo /std:c++latest /EHsc /W4 /WX /utf-8 /Isrc "/Fobuild/checks/$name.obj" "/Febuild/checks/$name.exe" "tests/${name}_test.cpp"
+$cases = Get-ChildItem tests -File -Filter '*_test.cpp' | Where-Object Name -ne 'snapshot_transform_test.cpp'
+if (-not $cases) { throw '没有找到独立测试' }
+foreach ($case in $cases) {
+    $name = $case.BaseName
+    cl.exe /nologo /std:c++latest /EHsc /W4 /WX /utf-8 /Isrc "/Fobuild/checks/$name.obj" "/Febuild/checks/$name.exe" $case.FullName
     if ($LASTEXITCODE) { throw "编译失败 $name" }
     & "./build/checks/$name.exe"
     if ($LASTEXITCODE) { throw "断言失败 $name" }
 }
+foreach ($test in Get-ChildItem tools -File -Filter '*_test.py') {
+    python -I -X utf8 -B $test.FullName
+    if ($LASTEXITCODE) { throw "测试失败 $($test.Name)" }
+}
 ```
 
-校准与配对测试使用 Python 3，逐个运行 `tools/*_test.py`。完整编译记录与旧散列按[归档基线](README.md#archive)查阅。工具链警告与运行时异常分别记录。
+[场景快照集成测试](../tests/snapshot_transform_test.cpp)单独构建。沿用插件的编译定义、生成的 plugin.h、预编译头和 CommonLibSSE 依赖，链接 event_clock、d3d11_util 与对应的 D3D 库。测试通过 WARP 创建设备，覆盖场景变换、OAR、透明绘制与渲染状态恢复。
 
+装卸和火把的历史修复用例并入 [torch_shield_policy](../tests/torch_shield_policy_test.cpp)。行为图按显示、候选、域同步、观察和姿态分组。探针分别检查[采样窗口和参数](../tests/probe_liveness_test.cpp)、[姿态比较](../tests/probe_pose_test.cpp)与[世界时间线](../tests/source_timeline_test.cpp)。旧版测试与工具可用 `git archive --format=zip --output=build/tests-tools-b973dc2.zip b973dc2 tests tools` 提取。
 
 <a id="maintenance"></a>
 

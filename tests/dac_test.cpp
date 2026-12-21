@@ -1,12 +1,50 @@
-//
-// Created by AmazingBuff on 2026/10/21.
-//
 #define PLUGIN_NAMESPACE_BEGIN namespace test_plugin {
 #define PLUGIN_NAMESPACE_END }
+#include "animation/dac/effect_presence.h"
+#include "animation/dac/event_match.h"
 #include "animation/dac/script_attachment.cpp"
+
+#include <array>
 #include <cassert>
-#include <iostream>
 #include <span>
+
+#ifdef NDEBUG
+#error This test requires assertions.
+#endif
+
+void mixed_case_annotation_matches_native_rule()
+{
+    assert(test_plugin::dac::event_matches("Smooth_loop", "Smooth_Loop"));
+}
+
+void loop_off_event_remains_distinct()
+{
+    assert(!test_plugin::dac::event_matches("Smooth_loop", "Smooth_Loop_off"));
+}
+
+using test_plugin::dac::dispelled_effect_corrections;
+using test_plugin::dac::EffectCorrection;
+using test_plugin::dac::ObservedEffectPresence;
+
+void dispelled_managed_effect_is_excluded()
+{
+    constexpr std::uint32_t effect = 0x12000804;
+    std::array effects{ ObservedEffectPresence{ effect, true, true, false } };
+
+    const std::vector<EffectCorrection> expected{ { effect, true, true } };
+    assert(dispelled_effect_corrections(effects) == expected);
+}
+
+void live_same_effect_from_another_spell_still_counts()
+{
+    constexpr std::uint32_t effect = 0x12000804;
+    std::array effects{
+        ObservedEffectPresence{ effect, true, true, false },
+        ObservedEffectPresence{ effect, false, false, false }
+    };
+
+    assert(dispelled_effect_corrections(effects).empty());
+}
 
 namespace
 {
@@ -70,6 +108,7 @@ namespace
         append_u32(plugin, 0);
         append_u32(plugin, 0);
         for (Bytes const& record : records) plugin.insert(plugin.end(), record.begin(), record.end());
+        std::filesystem::create_directories(path.parent_path());
         std::ofstream output(path, std::ios::binary);
         output.write(reinterpret_cast<char const*>(plugin.data()), static_cast<std::streamsize>(plugin.size()));
         assert(output);
@@ -124,7 +163,10 @@ namespace
 
 int main()
 {
+    mixed_case_annotation_matches_native_rule();
+    loop_off_event_remains_distinct();
+    dispelled_managed_effect_is_excluded();
+    live_same_effect_from_another_spell_still_counts();
     script_free_markers_dispatch_despite_vm_handle();
     scripted_winning_override_rejects_without_running_instance();
-    std::cout << "dac_script_attachment_test: 2 cases passed\n";
 }

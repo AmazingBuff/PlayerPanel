@@ -115,7 +115,9 @@ v234 已实现并行记录，03/04 的同环境实机对照仍待做。`DisplayP
 
 ## 离线复验
 
-现行 CAL1-B 和 CAL2 工具从 [tools/calibration/fixtures](../tools/calibration/fixtures/) 读取真值网格和裁定 JSON。复现旧批次时，先[恢复 4bddf1d 的 docs 和 tools](README.md#archive)，再从当前仓库根执行以下命令。
+当前 K5 采样仍可用 [k5_reconcile](../tools/k5_reconcile.py) 核对登记的资源身份、[gate4_pair](../tools/gate4_pair.py) 配对、[gate5_ver](../tools/gate5_ver.py) 检查端点精度。资源集合和容差只适用于对应的登记批次。姿态分量、填充和日志格式由[姿态测试](../tests/behavior_graph_pose_content_test.cpp)直接验证。
+
+旧版校准脚本、固定的 v104 数据和阶段分析工具已随原件归档。复现时先[恢复 4bddf1d 的 docs 和 tools](README.md#archive)，使用同版路径。若需要校准 A 的 C++ 采集程序，同步提取该提交的 tests 和 src。以下命令从当前仓库根执行。
 
 ```powershell
 python -X utf8 -B build/docs-4bddf1d/docs/diagnostics/g5-transition-window-rejudge-20261121/rejudge.py
