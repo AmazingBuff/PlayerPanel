@@ -173,6 +173,7 @@
 - [v241 复测](testing.md#v241)按投影事件选择真实角色对照。WeapEquip 和 Magic_Equip 对应 67，收回对应 68，其他装备对照使用 81。待机不查询。若没有投影参考，装备只做 81 对照。43645 仍读取真实 Actor，597 是根据表单分类的估计，664 未读取。面板的持出与覆盖手位单列。
 - D 组单独向 32628 传片段的图手型，区分法术图值 9、弩图值 12 和条件 597 的数值。固定同一事件及手型，对照缺少 `iWantMountedWeaponAnims` 和补 0 两种输入，片段实值另测 1。整数过滤键与 IDLE 条件的 `bWantMountedWeaponAnims` 分开记录。每进程最多 12 个项目、事件与默认对象组合，每个网格 338 次调用。每张表最多 512 行，单行最多 32 个名字、16 个参数，超限记录截断。
 - `event-source=actor` 使用真实事件，`projection` 使用面板已知事件，`both` 表示同名。真实解析失败时丢弃事件输出，仍可单独测试已有投影事件。依赖投影输入得到的结果只作对照，不能算作独立预测或直接接管播放。
+- [v241 上机归档（2026-12-23）](diagnostics/native-query-onsite-v241-20261223/README.md)：仅 C 组日志留存（`phase=result` 8/8 `queried=false count=0`，`project-dump` `partial=1 truncated=true`）；A/B/D 日志已覆盖，须重采后再判读。
 
 <a id="prediction"></a>
 
