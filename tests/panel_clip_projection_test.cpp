@@ -26,6 +26,8 @@ namespace
             projection::ProjectedClip capture;
             capture.base = "Animations\\Example.hkx";
             capture.request = 23;
+            capture.event = "Unequip";
+            capture.segment_hands = { EquippedHand{ 12, Type::e_sword }, EquippedHand{ 34, Type::e_magic } };
             projection::ProjectedPlayback reading{};
             reading.slot = 2;
             reading.node_id = 31;
@@ -42,6 +44,9 @@ namespace
             capture.playback->activated.triggers[0].event_id = 0;
         }
         assert(queued.request == 23 && queued.base == "Animations\\Example.hkx");
+        assert(queued.event == "Unequip");
+        assert(queued.segment_hands[projection::Left_Hand].type == Type::e_magic);
+        assert(queued.segment_hands[projection::Right_Hand].type == Type::e_sword);
         assert(queued.matching_nodes == 1 && queued.playback);
         assert(queued.playback->node_id == 31 && queued.playback->slot == 2);
         assert(queued.playback->activated.triggers[0].event_id == 50);

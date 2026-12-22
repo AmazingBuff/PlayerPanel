@@ -15,8 +15,8 @@
 | 替换包或历史挂点不符 | [OAR 与 IED](oar-hooks.md)区分条件拒绝、历史读取和最终绑定 |
 | 起手重复、相位或关包残留 | [DAC](dac.md)记录标记、作用域、恢复与待机实测 |
 | 私有图能做到什么 | [独立行为图](independent-behavior-graph.md)汇总构造、站立投影、G1–G6 和并行验证。严格逐轨精度失败，限已登记例外验收 |
-| 能否交给引擎选动作 | [原生查询可行性](native-animation-query-feasibility.md)含引擎调用链、分段编排与阶段判据。阶段 1 离线审计完成，阶段 2/3A 只记录探针已上机（[运行记录](diagnostics/native-query-onsite-20261219/README.md)）；阶段 3A 第二轮诊断+dump+手型矩阵已上机（§16：507 次合成矩阵 0 命中，根因指向 32633 参数 filter 缺 `iWantMountedWeaponAnims`）；两条替代路线仍待游戏验证 |
-| 下一轮怎么测 | [v238 五组检查](testing.md#v238)已上机（2026-12-19）；[v239 左手法术左臂层](diagnostics/v239-left-spell-arm-layer/README.md) 已上机但暂时搁置。[关包崩溃](testing.md#probe-isolation)先排查新增探针 |
+| 能否交给引擎选动作 | [原生查询可行性](native-animation-query-feasibility.md#resource)记录阶段 2 与 3A 的限制。旧双参数矩阵 507 次零命中，第三参数假设尚待对照，当前仍使用私有图投影 |
+| 下一轮怎么测 | [v241 分组复测](testing.md#v241)先核对意图与旧手位，再测记录表和第三参数。发生[关包崩溃](testing.md#probe-isolation)先排查新增探针 |
 
 ## 日志判读
 

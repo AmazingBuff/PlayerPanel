@@ -1,8 +1,26 @@
 # 上机测试与崩溃隔离
 
-[v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
+[v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
 
 正常复测先跑 02。保持同一 DLL、存档、动作包和加载顺序。每次切换配置先备份 `CharacterPanel.log` 和实际 INI，完全退出游戏再重启。记录构建、请求号、前后双手、实际绑定、可见交接和关包后表现。保留录像时间点，不覆盖原存档。崩溃时暂停该组，先按[隔离条例](#probe-isolation)保存现场。
+
+<a id="v241"></a>
+
+## v241 原生查询分组复测
+
+**待上机。** AE 1.6.1170，第三人称站立，沿用同一存档和加载顺序。每组使用相同 DLL 和 02 面板设置，开启详细跟踪与投影。关闭全局记录器、世界时间线、常驻图。每次换组完全重启，记录实际 INI、启动构建标识和完整日志。遇到异常立即停组并回到前一组隔离。
+
+| 组 | NativeQueryProbe | NativeQueryResourceProbe | NativeQueryMatrixProbe | 检查重点 |
+| --- | --- | --- | --- | --- |
+| A 基线 | false | false | false | 无原生查询行，面板照常装卸 |
+| B 意图 | true | false | false | 待机仅有 `phase=intent skipped=no-transition`。过渡分开记录真实角色、面板上下文、事件是否相符 |
+| C 资源 | true | true | false | `phase=result` 为真实角色查询，`phase=diag filter=empty` 为另一次空过滤检查。首个有效项目查 `project-record` 和 `project-dump` |
+| D 矩阵 | true | true | true | `segment-filter` 比较两项、三项值 0、三项值 1，`matrix-summary` 检查同一事件 169 对结果 |
+
+1. **左手保留法术，右手剑装卸两轮。** 收鞘状态开包，卸剑时 `panel-hands` 右手已空，`virtual-hands` 保留旧剑。检查 `virtual-drawn=true`、`graph-left=9 graph-right=1`（按字段名读）、`dobj=68`。收剑后进入法术待机，不再查询 67。另在持出状态重复。
+2. **左手盾牌不变，空右手装剑。** 比较单独装盾和保盾装剑。后者投影为 WeapEquip 时查 67，记录真实事件是否仍为 ShdEquip。另测空手单装火把。只回待机的操作按投影结果单列。
+3. **判断资源覆盖。** 查 `records=dumped`、`partial=0`、`truncated=false` 和行号连续后，再判断表内是否有 Unequip、WeapEquip、ShdEquip、torchEquip。每项核对事件指针、参数名、范围和实际 ID。记录缺失或截断时保留待证。
+4. **判断第三参数。** `mounted=-1` 表示没有传该项。比较 `hits-two`、`hits-three`、`gained` 和 `lost`。同一事件和手型仅在补 0 后命中才支持该假设。值 1 可能命中另一条骑乘记录。核对返回资源是过渡还是待机，并单独判断 [3A 判据](native-animation-query-feasibility.md#resource)。关包至少观察 10 秒。
 
 <a id="v238"></a>
 

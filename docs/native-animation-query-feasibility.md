@@ -166,11 +166,13 @@
 
 **分流**　列表只证明资源可加载、候选有歧义或仅取第一项才能工作，判“仅候选”。方向、贡献或绑定信息不足时进入 3B 或 G。弩的两个方向即使共用文件也要分别取证。
 
-**阶段 1 离线审计与阶段 2/3A 上机记录（2026-12-19/20）**
+**现有证据与 v241 对照**
 
-- [阶段 1 离线审计](diagnostics/native-query-stage1-20261219/README.md)：默认对象 67/68/81/82 在实际加载顺序下的 226 条获胜 IDLE、A/B 路径签名与所有权、条件依赖表、安全退出规则及八类离线负例（`src/animation/native_query_policy.h` + `tests/native_query_policy_test.cpp`）；B 路径 `UtilsClipData+0x18` 为单字节非 float，`GetClipInfo` AE relocation=0。
-- [上机采集清单](diagnostics/native-query-stage1-20261219/ONSITE-capture-list.md)：M2（W0/W1/W2/P）、M3 采集步骤与字段，2a–2d 虚拟上下文表。
-- [M2/M3 与阶段 2/3A 上机运行记录](diagnostics/native-query-onsite-20261219/README.md)：面板侧 M2/M3 已采（0 条 `[E]`；M2 两次卸剑均 `1HM_Unequip`→`MLh_Idle`、无左手法术 Equip；M3 弩 `speed=-1`/`reversed=true`、挂点 `WEAPON→WeaponBow→WEAPON`）；世界侧 W0/W1/W2 未采（`SourceTimeline=off`）。阶段 2 只记录探针（`NativeQueryProbe`）已上机两轮（§10–§11）；阶段 3A `NativeQueryResourceProbe` 第一轮 19/19 `queried=false count=0`，补采 182 条中 3 条命中（dobj=81 `ShdEquip`/`torchEquip` 反查为 `shd_blockidle.hkx`/`tor_idle.hkx` 待机 clip，dobj=67/68 全未命中）；阶段 3A 第二轮诊断+记录表 dump+手型矩阵探针（`NativeQueryMatrixProbe`，commit `081b583`）已上机（§16，2026-12-21）：150 条 `phase=result` 中 148 条 `queried=false`、2 条 `ShdEquip` 命中；`phase=diag` 150/150 `map-hit=true`，`phase=project-dump` 显示记录含第三参数 `iWantMountedWeaponAnims:0..0`；507 次矩阵调用 0 命中，根因指向 32633 参数 filter 缺少该参数。
+- [阶段 1 审计](diagnostics/native-query-stage1-20261219/README.md)和[上机清单](diagnostics/native-query-stage1-20261219/ONSITE-capture-list.md)给出条件来源与实验分组。[旧运行记录](diagnostics/native-query-onsite-20261219/README.md)第 8、9 节已补世界参照，主动收鞘、直接换装与目标姿态须分别判读。
+- 第二轮 150 条资源查询中 113 条来自待机。两个 ShdEquip 命中均指向盾牌待机，含保盾装剑的请求 38。空过滤查表命中项目 150/150，但这次独立调用不能还原 43625 内部的实际过滤结果。旧日志只显示了 362 条中的 9 条完整记录，其中未见 Unequip。第三参数缺失是待验证解释。
+- [v241 复测](testing.md#v241)按投影事件选择真实角色对照。WeapEquip 和 Magic_Equip 对应 67，收回对应 68，其他装备对照使用 81。待机不查询。若没有投影参考，装备只做 81 对照。43645 仍读取真实 Actor，597 是根据表单分类的估计，664 未读取。面板的持出与覆盖手位单列。
+- D 组单独向 32628 传片段的图手型，区分法术图值 9、弩图值 12 和条件 597 的数值。固定同一事件及手型，对照缺少 `iWantMountedWeaponAnims` 和补 0 两种输入，片段实值另测 1。整数过滤键与 IDLE 条件的 `bWantMountedWeaponAnims` 分开记录。每进程最多 12 个项目、事件与默认对象组合，每个网格 338 次调用。每张表最多 512 行，单行最多 32 个名字、16 个参数，超限记录截断。
+- `event-source=actor` 使用真实事件，`projection` 使用面板已知事件，`both` 表示同名。真实解析失败时丢弃事件输出，仍可单独测试已有投影事件。依赖投影输入得到的结果只作对照，不能算作独立预测或直接接管播放。
 
 <a id="prediction"></a>
 

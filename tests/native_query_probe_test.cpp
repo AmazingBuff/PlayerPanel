@@ -19,26 +19,32 @@ namespace nq = test_plugin::animation::native_query;
 
 namespace
 {
-    // The probe's default-object intent mapping: equip -> 81, unequip -> 68, otherwise 67.
-    // 82 is never selected until a shield transition is identified; 366 is refused.
     void intent_maps_to_an_admitted_default_object()
     {
-        auto intent_object = [](std::uint32_t action_kind) {
-            if (action_kind == 3u) return nq::DefaultObject_ActionSheath;
-            if (action_kind == 2u) return nq::DefaultObject_ActionForceEquip;
-            return nq::DefaultObject_ActionDraw;
-        };
-        // ActionKind order: 0 standing-idle, 1 weapon-idle, 2 equip, 3 unequip.
-        assert(intent_object(0) == 67);
-        assert(intent_object(1) == 67);
-        assert(intent_object(2) == 81);
-        assert(intent_object(3) == 68);
-        assert(nq::admit_default_object(intent_object(0)).admitted);
-        assert(nq::admit_default_object(intent_object(2)).admitted);
-        assert(nq::admit_default_object(intent_object(3)).admitted);
-        // The shield-change default has no IDLE tree and is not probed by the stage-2 build.
-        assert(intent_object(0) != 82 && intent_object(3) != 82);
+        using animation::ActionKind;
+        using nq::intent_default_object;
+        assert(!intent_default_object(ActionKind::e_standing_idle, ""));
+        assert(!intent_default_object(ActionKind::e_weapon_idle, "WeapEquip"));
+        assert(intent_default_object(ActionKind::e_unequip, "Unequip") == 68u);
+        assert(intent_default_object(ActionKind::e_equip, "WeapEquip") == 67u);
+        assert(intent_default_object(ActionKind::e_equip, "Magic_Equip") == 67u);
+        assert(intent_default_object(ActionKind::e_equip, "WeapOutLeftReplaceForceEquip") == 81u);
+        assert(intent_default_object(ActionKind::e_equip, "MagicForceEquipRight") == 81u);
+        assert(intent_default_object(ActionKind::e_equip, "torchEquip") == 81u);
+        assert(intent_default_object(ActionKind::e_equip, "") == 81u);
         assert(!nq::admit_default_object(366).admitted);
+    }
+
+    void m2_uses_the_projected_segment_then_drops_the_override()
+    {
+        constexpr nq::PanelHands before{ 0x560c2a4c, 0x43324 };
+        constexpr nq::PanelHands after{ 0, 0x43324 };
+        const auto sheath = nq::segment_context(after, before, true);
+        assert(sheath.hands == before && sheath.drawn);
+        const auto idle = nq::segment_context(after, std::nullopt, false);
+        assert(idle.hands == after && !idle.drawn);
+        const auto equip = nq::segment_context(before, std::nullopt, true);
+        assert(equip.hands == before && equip.drawn);
     }
 
     // The probe refuses a missing default object before 43645 (the manager bit and the object
@@ -154,25 +160,49 @@ namespace
 
     // The synthetic filter and resource output share one 0x20-byte container header:
     // allocator +0x00 (zero), data +0x08, capacity +0x10, size +0x18. The matrix filter
-    // passes two 16-byte records (iLeftHandType, iRightHandType) with capacity 2.
+    // compares two and three 16-byte records with identical hand inputs.
     void resource_container_header_matches_the_engine_layout()
     {
         const auto empty = nq::make_resource_array_header(0, 0, 0);
         assert(empty[0] == 0 && empty[1] == 0 && empty[2] == 0 && empty[3] == 0);
-        std::uint64_t records[2]{};
-        const auto filter = nq::make_resource_array_header(
-            reinterpret_cast<std::uint64_t>(records), 2, 2);
-        assert(filter[0] == 0);
-        assert(filter[1] == reinterpret_cast<std::uint64_t>(records));
-        assert((filter[2] & 0xFFFFFFFFu) == 2);
-        assert((filter[3] & 0xFFFFFFFFu) == 2);
+        std::uint64_t records[6]{};
+        for (auto const& input : nq::filter_pair(9, 1))
+        {
+            const auto filter = nq::make_resource_array_header(
+                reinterpret_cast<std::uint64_t>(records), input.size(), input.size());
+            assert(filter[0] == 0);
+            assert(filter[1] == reinterpret_cast<std::uint64_t>(records));
+            assert(filter[2] == (input.mounted ? 3u : 2u));
+            assert(filter[3] == filter[2]);
+        }
         assert(sizeof(std::array<std::uint64_t, 4>) == 0x20);
+    }
+
+    void filter_variants_change_only_the_integer_mounted_field()
+    {
+        assert(nq::MountedParameter == "iWantMountedWeaponAnims");
+        assert(nq::ProjectRecordLimit >= 362);
+        std::size_t cells = 0;
+        for (int left = 0; left <= 12; ++left)
+            for (int right = 0; right <= 12; ++right)
+            {
+                const auto [control, standing] = nq::filter_pair(left, right);
+                assert(control.left == left && control.right == right);
+                assert(control.size() == 2 && !control.mounted);
+                assert(standing.left == left && standing.right == right);
+                assert(standing.size() == 3 && standing.mounted == 0);
+                ++cells;
+            }
+        assert(cells == 169);
+        const nq::FilterCase mounted{ 9, 1, 1 };
+        assert(mounted.size() == 3 && mounted.mounted == 1);
     }
 }
 
 int main()
 {
     intent_maps_to_an_admitted_default_object();
+    m2_uses_the_projected_segment_then_drops_the_override();
     probe_gates_missing_default_object_before_the_call();
     virtual_context_keeps_previous_hands_separate_from_real_hands();
     probe_result_is_bound_to_the_current_request_generation();
@@ -181,5 +211,6 @@ int main()
     resource_query_admission_is_bounded();
     matrix_grid_and_session_cap_are_bounded();
     resource_container_header_matches_the_engine_layout();
-    std::cout << "native query probe: 9 constraint cases passed\n";
+    filter_variants_change_only_the_integer_mounted_field();
+    std::cout << "native query probe: 11 constraint cases passed\n";
 }

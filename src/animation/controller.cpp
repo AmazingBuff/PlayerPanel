@@ -416,6 +416,7 @@ public:
     std::uint64_t source_generation = 0;
     SourceObservation observed;
     std::array<RE::FormID, 2> previous_hands{};
+    bool has_previous_hands = false;
     oar::IedWeaponPlacements equipped_ied_placements{};
     std::optional<std::array<std::uint32_t, 2>> unequip_hands;
     bool has_observation = false;
@@ -686,11 +687,22 @@ public:
             probe_context.actor_id = actor_id;
             probe_context.request = generation;
             probe_context.source_generation = source_generation;
-            probe_context.action_kind = static_cast<std::uint32_t>(action.kind);
-            const char* const action_text = action_name(action.kind) == "standing-idle" ? "standing-idle" :
-                action_name(action.kind) == "weapon-idle" ? "weapon-idle" :
-                action_name(action.kind) == "equip" ? "equip" : action_name(action.kind) == "unequip" ? "unequip" : "unknown";
-            probe_context.action_name = action_text;
+            probe_context.action_kind = action.kind;
+            probe_context.action_name = action_name(action.kind);
+            probe_context.reason = choice_reason_name(reason);
+            probe_context.target = weapon_form_name(target.form);
+            probe_context.bases = requested_bases;
+            probe_context.panel_hands = observed.hands;
+            probe_context.has_previous = has_previous_hands;
+            if (!proposal->projection.event.empty())
+            {
+                namespace projection_policy = behavior_graph::panel_clip_projection;
+                const auto& segment = proposal->projection;
+                probe_context.origin = segment.request;
+                probe_context.panel_event = segment.event;
+                probe_context.graph_left = static_cast<std::int32_t>(segment.segment_hands[projection_policy::Left_Hand].type);
+                probe_context.graph_right = static_cast<std::int32_t>(segment.segment_hands[projection_policy::Right_Hand].type);
+            }
             probe_context.current_hands = { {
                 static_cast<std::uint32_t>(right ? right->GetFormID() : 0),
                 static_cast<std::uint32_t>(left ? left->GetFormID() : 0) } };
@@ -991,6 +1003,7 @@ void AnimationController::request(RE::Actor& source, SourceObservation const& ob
     const WeaponForm previous_form = state.has_observation ? state.observed.form : WeaponForm::kNone;
     const std::array<RE::FormID, 2> previous_hands = state.has_observation ? state.observed.hands : std::array<RE::FormID, 2>{};
     state.previous_hands = previous_hands;
+    state.has_previous_hands = had_observation;
     const oar::IedWeaponPlacements previous_ied_placements = state.equipped_ied_placements;
     state.actor_id = source.GetFormID();
     state.source_handle = source.GetHandle();

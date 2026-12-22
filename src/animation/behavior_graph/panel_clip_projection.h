@@ -48,6 +48,10 @@ namespace animation::behavior_graph::panel_clip_projection
     struct ProjectedClip
     {
         std::string base;
+        // The route names are string literals. Keep the exact inputs of this segment
+        // through asynchronous loading and refresh, including the pre-removal hands.
+        std::string_view event;
+        EquipmentHands segment_hands{};
         std::uint64_t request{};
         std::size_t matching_nodes{};
         std::optional<ProjectedPlayback> playback;

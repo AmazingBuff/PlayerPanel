@@ -2269,6 +2269,8 @@ namespace animation::behavior_graph::panel_clip_projection
         // holds several selected clips, the one on the shallowest chain names the base.
         ProjectedClip resolved;
         resolved.base = base.name();
+        resolved.event = equipment->event;
+        resolved.segment_hands = selected_hands;
         resolved.request = request;
         for (std::size_t index = 0; index < window.dispatch_count; ++index)
         {

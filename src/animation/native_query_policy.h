@@ -20,6 +20,8 @@
 //
 #pragma once
 
+#include "animation/action.h"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -43,6 +45,30 @@ namespace animation::native_query
     inline constexpr std::uint32_t DefaultObject_ActionForceEquip = 81;
     inline constexpr std::uint32_t DefaultObject_ActionShieldChange = 82;
     inline constexpr std::uint32_t DefaultObject_TotalProbe = 0x16E;
+
+    // This selects a real-actor comparison only. A stable idle is not a draw.
+    [[nodiscard]] constexpr std::optional<std::uint32_t> intent_default_object(
+        ActionKind kind, std::string_view panel_event) noexcept
+    {
+        if (kind == ActionKind::e_unequip) return DefaultObject_ActionSheath;
+        if (kind != ActionKind::e_equip) return std::nullopt;
+        if (panel_event == "WeapEquip" || panel_event == "Magic_Equip") return DefaultObject_ActionDraw;
+        return DefaultObject_ActionForceEquip;
+    }
+
+    using PanelHands = std::array<std::uint32_t, 2>;
+
+    struct SegmentContext
+    {
+        PanelHands hands;
+        bool drawn;
+    };
+
+    [[nodiscard]] constexpr SegmentContext segment_context(PanelHands current,
+        std::optional<PanelHands> override_hands, bool projected_drawn) noexcept
+    {
+        return { override_hands.value_or(current), projected_drawn };
+    }
 
     struct DefaultObjectAdmission
     {
@@ -354,18 +380,31 @@ namespace animation::native_query
     }
 
     // ---------------------------------------------------------------------------------
-    // Stage-3A round-2 hand-type matrix and resource container helpers. The matrix is a
-    // read-only grid sweep over the two synthetic engine filter records iLeftHandType /
-    // iRightHandType (each a 16-byte {name, value, padding} entry). Values 0..12 cover
-    // empty, the nine WEAPON_TYPE slots (1..9), shield (10), torch (11) and the first
-    // spell school (12); the grid is 13 x 13 = 169 pure-memory queries. At most 12
-    // distinct (event, default object) combinations run per session.
+    // The resource table takes graph types (magic 9, crossbow 12), not the
+    // equipped-item condition values above. Compare identical grid cells with
+    // and without the integer mounted parameter. No graph word is changed.
     // ---------------------------------------------------------------------------------
     inline constexpr std::int32_t MatrixHandMin = 0;
     inline constexpr std::int32_t MatrixHandMax = 12;
     inline constexpr std::size_t MatrixHandCount = static_cast<std::size_t>(MatrixHandMax - MatrixHandMin + 1);
     inline constexpr std::size_t MatrixCellCount = MatrixHandCount * MatrixHandCount;
     inline constexpr std::size_t MatrixSessionComboLimit = 12;
+    inline constexpr std::string_view MountedParameter = "iWantMountedWeaponAnims";
+    inline constexpr std::size_t ProjectRecordLimit = 512;
+
+    struct FilterCase
+    {
+        std::int32_t left;
+        std::int32_t right;
+        std::optional<std::int32_t> mounted;
+
+        [[nodiscard]] constexpr std::uint32_t size() const noexcept { return mounted ? 3u : 2u; }
+    };
+
+    [[nodiscard]] constexpr std::array<FilterCase, 2> filter_pair(std::int32_t left, std::int32_t right)
+    {
+        return { FilterCase{ left, right, std::nullopt }, FilterCase{ left, right, 0 } };
+    }
 
     [[nodiscard]] constexpr bool matrix_hand_in_range(std::int32_t a_value) noexcept
     {

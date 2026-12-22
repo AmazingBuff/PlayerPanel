@@ -8,6 +8,7 @@
 //
 #pragma once
 
+#include "animation/action.h"
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -26,12 +27,20 @@ namespace animation
         std::uint32_t actor_id = 0;
         std::uint64_t request = 0;
         std::uint64_t source_generation = 0;
-        // 0 = standing idle, 1 = weapon idle, 2 = equip, 3 = unequip (panel ActionKind order).
-        std::uint32_t action_kind = 0;
-        const char* action_name = "unknown";
+        ActionKind action_kind = ActionKind::e_standing_idle;
+        std::string_view action_name;
+        std::string_view reason;
+        std::string_view target;
+        std::string_view bases;
+        std::string_view panel_event;
+        std::uint64_t origin = 0;
+        std::int32_t graph_left = -1;
+        std::int32_t graph_right = -1;
         // Panel hand slots: [0] right, [1] left (panel order, not engine order).
         std::array<std::uint32_t, 2> current_hands{};
+        std::array<std::uint32_t, 2> panel_hands{};
         std::array<std::uint32_t, 2> previous_hands{};
+        bool has_previous = false;
         bool source_drawn = false;
         bool projected_drawn = false;
         bool hand_override = false;
