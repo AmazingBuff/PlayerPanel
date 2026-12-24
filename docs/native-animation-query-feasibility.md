@@ -173,7 +173,7 @@
 - [v241 复测](testing.md#v241)按投影事件选择真实角色对照。WeapEquip 和 Magic_Equip 对应 67，收回对应 68，其他装备对照使用 81。待机不查询。若没有投影参考，装备只做 81 对照。43645 仍读取真实 Actor，597 是根据表单分类的估计，664 未读取。面板的持出与覆盖手位单列。
 - D 组单独向 32628 传片段的图手型，区分法术图值 9、弩图值 12 和条件 597 的数值。固定同一事件及手型，对照缺少 `iWantMountedWeaponAnims` 和补 0 两种输入，片段实值另测 1。整数过滤键与 IDLE 条件的 `bWantMountedWeaponAnims` 分开记录。每进程最多 12 个项目、事件与默认对象组合，每个网格 338 次调用。每张表最多 512 行，单行最多 32 个名字、16 个参数，超限记录截断。
 - `event-source=actor` 使用真实事件，`projection` 使用面板已知事件，`both` 表示同名。真实解析失败时丢弃事件输出，仍可单独测试已有投影事件。依赖投影输入得到的结果只作对照，不能算作独立预测或直接接管播放。
-- [v241 上机归档（2026-12-23）](diagnostics/native-query-onsite-v241-20261223/README.md)：仅 C 组日志留存（`phase=result` 8/8 `queried=false count=0`，`project-dump` `partial=1 truncated=true`）；A/B/D 日志已覆盖，须重采后再判读。
+- [v241 上机归档（2026-12-23）](diagnostics/native-query-onsite-v241-20261223/README.md)：仅 C 组日志留存（`phase=result` 8/8 `queried=false count=0`），C 组 `project-record` 362 条中仅 row=0 `truncated=true`（`project-dump partial=1 truncated=true reason=partial-row`），表中 `Unequip` 0 次；A/B/D 日志已覆盖，只有完整性摘要，不推断业务结果。第三参数缺失仍是待验证假设，D 组未证实。下一步按 [WinDbg 采集](testing.md#windbg)反汇编后再决定是否重采。
 
 <a id="prediction"></a>
 
@@ -278,7 +278,7 @@ M1–M3 用于第一轮决策。**M2 是判断能否用原生查询替代私有�
 | 方案要求改写真实玩家，或只能照搬左手法术 Equip | 此场景不接管。保留先收剑的展示要求，继续调查缺失上下文 |
 | 多条路线均通过 | 比较隔离性、复杂度、可维护性和开销。移除私有图作为可选优化单独决策 |
 
-**当前下一步**　阶段 1 离线审计已完成；按 [v238 复测清单](testing.md#v238)与 v239 实机反馈固定 P 的 OAR、IED 与左臂表现；阶段 3A 第二轮上机已完成（[§16](diagnostics/native-query-onsite-20261219/README.md)），下一步为 32628/32633 补全参数 filter（至少加入 `iWantMountedWeaponAnims`）后再验证 67/68/81 的资源 ID；世界侧 W0/W1/W2 补采仍按[运行记录](diagnostics/native-query-onsite-20261219/README.md)执行。
+**当前下一步**　阶段 1 离线审计已完成；按 [v238 复测清单](testing.md#v238)与 v239 实机反馈固定 P 的 OAR、IED 与左臂表现。[v241 复测](testing.md#v241)已于 2026-12-23 上机（[归档](diagnostics/native-query-onsite-v241-20261223/README.md)）：仅 C 组日志留存（`phase=result` 8/8 `queried=false count=0`），C 组 `project-record` 全表 362 条中仅 row=0 `truncated=true`（`events=[?]`、`names=1 params=0 flag80=4`，`project-dump partial=1 truncated=true reason=partial-row`）；表中 `Unequip` 0 次，`WeapEquip` 23、`WeapOutLeftReplaceForceEquip` 13、`WeapOutRightReplaceForceEquip` 18、`ShdEquip` 2、`torchEquip` 1、`H2H_Equip` 0、`Magic_Equip` 19；42 条 3 参数记录中 `iWantMountedWeaponAnims` 为 0..0 的 30 条、1..1 的 5 条、2..2 的 7 条。A/B/D 原日志已被覆盖，只有完整性摘要，不推断其业务结果；第三参数缺失目前只是待验证假设，未获 D 组证实，3B gate-only 仍未实现。当前优先按 [WinDbg 指令采集](testing.md#windbg)保存八个函数的运行时反汇编，再决定是否以 C 组 INI 为底、仅开启 `NativeQueryMatrixProbe=true` 重采 D 组；世界侧 W0/W1/W2 补采仍按[运行记录](diagnostics/native-query-onsite-20261219/README.md)执行。
 
 <a id="driver"></a>
 

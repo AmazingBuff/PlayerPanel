@@ -1,0 +1,906 @@
+Opened log file 'C:\PPTrace\PlayerPanel-AE1170_1e30_2026-12-24_23-34-51-225.txt'
+Current expression evaluator: MASM - Microsoft Assembler expressions
+Browse full module list
+start             end                 module name
+00007ff6`806b0000 00007ff6`83f20000   SkyrimSE   (deferred)             
+    Image path: E:\SteamLibrary\steamapps\common\Skyrim Special Edition\SkyrimSE.exe
+    Image name: SkyrimSE.exe
+    Browse all global symbols  functions  data
+    Timestamp:        Tue Jan 16 11:15:33 2024 (65A5F4D5)
+    CheckSum:         00000000
+    ImageSize:        03870000
+    File version:     1.6.1170.0
+    Product version:  1.6.1170.0
+    File flags:       0 (Mask 17)
+    File OS:          4 Unknown Win32
+    File type:        1.0 App
+    File date:        00000000.00000000
+    Translations:     0409.04b0
+    Information from resource tables:
+        CompanyName:      Bethesda Softworks
+        ProductName:      TESV: Skyrim
+        InternalName:     Skyrim
+        OriginalFilename: TESV.exe
+        ProductVersion:   1.6.1170.0
+        FileVersion:      1.6.1170.0
+        FileDescription:  Skyrim
+        LegalCopyright:   Copyright 2009-2012 ZeniMax Media Incorporated. All Rights Reserved.
+Browse full module list
+start             end                 module name
+00007ffc`71910000 00007ffc`74006000   CharacterPanel   (deferred)             
+==== AE 32633 filter ====
+*** WARNING: Unable to verify checksum for E:\SteamLibrary\steamapps\common\Skyrim Special Edition\SkyrimSE.exe
+*** ERROR: Module load completed but symbols could not be loaded for E:\SteamLibrary\steamapps\common\Skyrim Special Edition\SkyrimSE.exe
+SkyrimSE+0x53c320:
+00007ff6`80bec320 48894c2408      mov     qword ptr [rsp+8],rcx
+00007ff6`80bec325 55              push    rbp
+00007ff6`80bec326 4154            push    r12
+00007ff6`80bec328 4155            push    r13
+00007ff6`80bec32a 4156            push    r14
+00007ff6`80bec32c 4883ec48        sub     rsp,48h
+00007ff6`80bec330 4c8bea          mov     r13,rdx
+00007ff6`80bec333 bdffffffff      mov     ebp,0FFFFFFFFh
+00007ff6`80bec338 488bd1          mov     rdx,rcx
+00007ff6`80bec33b 4d8bf1          mov     r14,r9
+00007ff6`80bec33e 8b4910          mov     ecx,dword ptr [rcx+10h]
+00007ff6`80bec341 458be0          mov     r12d,r8d
+00007ff6`80bec344 894c2424        mov     dword ptr [rsp+24h],ecx
+00007ff6`80bec348 8bc5            mov     eax,ebp
+00007ff6`80bec34a 443bc1          cmp     r8d,ecx
+00007ff6`80bec34d 0f83c6010000    jae     SkyrimSE+0x53c519 (00007ff6`80bec519)
+00007ff6`80bec353 48895c2478      mov     qword ptr [rsp+78h],rbx
+00007ff6`80bec358 4889742440      mov     qword ptr [rsp+40h],rsi
+00007ff6`80bec35d 48897c2438      mov     qword ptr [rsp+38h],rdi
+00007ff6`80bec362 4c897c2430      mov     qword ptr [rsp+30h],r15
+00007ff6`80bec367 660f1f840000000000 nop   word ptr [rax+rax]
+00007ff6`80bec370 418bfc          mov     edi,r12d
+00007ff6`80bec373 3bc5            cmp     eax,ebp
+00007ff6`80bec375 0f858a010000    jne     SkyrimSE+0x53c505 (00007ff6`80bec505)
+00007ff6`80bec37b 418bc4          mov     eax,r12d
+00007ff6`80bec37e 498bcd          mov     rcx,r13
+00007ff6`80bec381 4869f088000000  imul    rsi,rax,88h
+00007ff6`80bec388 32db            xor     bl,bl
+00007ff6`80bec38a 480332          add     rsi,qword ptr [rdx]
+00007ff6`80bec38d e82e067b00      call    SkyrimSE+0xcec9c0 (00007ff6`8139c9c0)
+00007ff6`80bec392 85c0            test    eax,eax
+00007ff6`80bec394 7517            jne     SkyrimSE+0x53c3ad (00007ff6`80bec3ad)
+00007ff6`80bec396 498b4608        mov     rax,qword ptr [r14+8]
+00007ff6`80bec39a 83781800        cmp     dword ptr [rax+18h],0
+00007ff6`80bec39e 760d            jbe     SkyrimSE+0x53c3ad (00007ff6`80bec3ad)
+00007ff6`80bec3a0 8b4628          mov     eax,dword ptr [rsi+28h]
+00007ff6`80bec3a3 41b701          mov     r15b,1
+00007ff6`80bec3a6 83f801          cmp     eax,1
+00007ff6`80bec3a9 734e            jae     SkyrimSE+0x53c3f9 (00007ff6`80bec3f9)
+00007ff6`80bec3ab eb4e            jmp     SkyrimSE+0x53c3fb (00007ff6`80bec3fb)
+00007ff6`80bec3ad 448b5e10        mov     r11d,dword ptr [rsi+10h]
+00007ff6`80bec3b1 4532ff          xor     r15b,r15b
+00007ff6`80bec3b4 4533c0          xor     r8d,r8d
+00007ff6`80bec3b7 8bd5            mov     edx,ebp
+00007ff6`80bec3b9 4585db          test    r11d,r11d
+00007ff6`80bec3bc 0f8429010000    je      SkyrimSE+0x53c4eb (00007ff6`80bec4eb)
+00007ff6`80bec3c2 418bc0          mov     eax,r8d
+00007ff6`80bec3c5 3bd5            cmp     edx,ebp
+00007ff6`80bec3c7 752d            jne     SkyrimSE+0x53c3f6 (00007ff6`80bec3f6)
+00007ff6`80bec3c9 833e00          cmp     dword ptr [rsi],0
+00007ff6`80bec3cc 4c8d4e08        lea     r9,[rsi+8]
+00007ff6`80bec3d0 7c04            jl      SkyrimSE+0x53c3d6 (00007ff6`80bec3d6)
+00007ff6`80bec3d2 4c8b4e08        mov     r9,qword ptr [rsi+8]
+00007ff6`80bec3d6 418bc8          mov     ecx,r8d
+00007ff6`80bec3d9 8bd0            mov     edx,eax
+00007ff6`80bec3db 498b4500        mov     rax,qword ptr [r13]
+00007ff6`80bec3df 41ffc0          inc     r8d
+00007ff6`80bec3e2 493904c9        cmp     qword ptr [r9+rcx*8],rax
+00007ff6`80bec3e6 0f45d5          cmovne  edx,ebp
+00007ff6`80bec3e9 453bc3          cmp     r8d,r11d
+00007ff6`80bec3ec 72d4            jb      SkyrimSE+0x53c3c2 (00007ff6`80bec3c2)
+00007ff6`80bec3ee 3bd5            cmp     edx,ebp
+00007ff6`80bec3f0 0f84f5000000    je      SkyrimSE+0x53c4eb (00007ff6`80bec4eb)
+00007ff6`80bec3f6 8b4628          mov     eax,dword ptr [rsi+28h]
+00007ff6`80bec3f9 b301            mov     bl,1
+00007ff6`80bec3fb 4533c9          xor     r9d,r9d
+00007ff6`80bec3fe 33ed            xor     ebp,ebp
+00007ff6`80bec400 44898c2480000000 mov     dword ptr [rsp+80h],r9d
+00007ff6`80bec408 85c0            test    eax,eax
+00007ff6`80bec40a 0f84d6000000    je      SkyrimSE+0x53c4e6 (00007ff6`80bec4e6)
+00007ff6`80bec410 84db            test    bl,bl
+00007ff6`80bec412 0f84cb000000    je      SkyrimSE+0x53c4e3 (00007ff6`80bec4e3)
+00007ff6`80bec418 4d8b5e08        mov     r11,qword ptr [r14+8]
+00007ff6`80bec41c 4533c0          xor     r8d,r8d
+00007ff6`80bec41f 8bdd            mov     ebx,ebp
+00007ff6`80bec421 b9ffffffff      mov     ecx,0FFFFFFFFh
+00007ff6`80bec426 48c1e304        shl     rbx,4
+00007ff6`80bec42a 8bc1            mov     eax,ecx
+00007ff6`80bec42c 48035e18        add     rbx,qword ptr [rsi+18h]
+00007ff6`80bec430 418b7b18        mov     edi,dword ptr [r11+18h]
+00007ff6`80bec434 85ff            test    edi,edi
+00007ff6`80bec436 742c            je      SkyrimSE+0x53c464 (00007ff6`80bec464)
+00007ff6`80bec438 458bd0          mov     r10d,r8d
+00007ff6`80bec43b 3bc1            cmp     eax,ecx
+00007ff6`80bec43d 7527            jne     SkyrimSE+0x53c466 (00007ff6`80bec466)
+00007ff6`80bec43f 498b4b08        mov     rcx,qword ptr [r11+8]
+00007ff6`80bec443 418bc2          mov     eax,r10d
+00007ff6`80bec446 418bd0          mov     edx,r8d
+00007ff6`80bec449 41ffc0          inc     r8d
+00007ff6`80bec44c 48c1e204        shl     rdx,4
+00007ff6`80bec450 488b0c0a        mov     rcx,qword ptr [rdx+rcx]
+00007ff6`80bec454 48390b          cmp     qword ptr [rbx],rcx
+00007ff6`80bec457 b9ffffffff      mov     ecx,0FFFFFFFFh
+00007ff6`80bec45c 0f45c1          cmovne  eax,ecx
+00007ff6`80bec45f 443bc7          cmp     r8d,edi
+00007ff6`80bec462 72d4            jb      SkyrimSE+0x53c438 (00007ff6`80bec438)
+00007ff6`80bec464 3bc1            cmp     eax,ecx
+00007ff6`80bec466 0f95c2          setne   dl
+00007ff6`80bec469 742a            je      SkyrimSE+0x53c495 (00007ff6`80bec495)
+00007ff6`80bec46b 8bc8            mov     ecx,eax
+00007ff6`80bec46d 498b4308        mov     rax,qword ptr [r11+8]
+00007ff6`80bec471 4803c9          add     rcx,rcx
+00007ff6`80bec474 448b4cc808      mov     r9d,dword ptr [rax+rcx*8+8]
+00007ff6`80bec479 44898c2480000000 mov     dword ptr [rsp+80h],r9d
+00007ff6`80bec481 84d2            test    dl,dl
+00007ff6`80bec483 7451            je      SkyrimSE+0x53c4d6 (00007ff6`80bec4d6)
+00007ff6`80bec485 443b4b08        cmp     r9d,dword ptr [rbx+8]
+00007ff6`80bec489 7c4b            jl      SkyrimSE+0x53c4d6 (00007ff6`80bec4d6)
+00007ff6`80bec48b 443b4b0c        cmp     r9d,dword ptr [rbx+0Ch]
+00007ff6`80bec48f 7f45            jg      SkyrimSE+0x53c4d6 (00007ff6`80bec4d6)
+00007ff6`80bec491 b301            mov     bl,1
+00007ff6`80bec493 eb43            jmp     SkyrimSE+0x53c4d8 (00007ff6`80bec4d8)
+00007ff6`80bec495 498b0e          mov     rcx,qword ptr [r14]
+00007ff6`80bec498 4885c9          test    rcx,rcx
+00007ff6`80bec49b 741d            je      SkyrimSE+0x53c4ba (00007ff6`80bec4ba)
+00007ff6`80bec49d 4c8d842480000000 lea     r8,[rsp+80h]
+00007ff6`80bec4a5 488bd3          mov     rdx,rbx
+00007ff6`80bec4a8 e8f3a56700      call    SkyrimSE+0xbb6aa0 (00007ff6`81266aa0)
+00007ff6`80bec4ad 448b8c2480000000 mov     r9d,dword ptr [rsp+80h]
+00007ff6`80bec4b5 0fb6d0          movzx   edx,al
+00007ff6`80bec4b8 ebc7            jmp     SkyrimSE+0x53c481 (00007ff6`80bec481)
+00007ff6`80bec4ba 4584ff          test    r15b,r15b
+00007ff6`80bec4bd 74c2            je      SkyrimSE+0x53c481 (00007ff6`80bec481)
+00007ff6`80bec4bf 83be8000000000  cmp     dword ptr [rsi+80h],0
+00007ff6`80bec4c6 74b9            je      SkyrimSE+0x53c481 (00007ff6`80bec481)
+00007ff6`80bec4c8 448b4b08        mov     r9d,dword ptr [rbx+8]
+00007ff6`80bec4cc 44898c2480000000 mov     dword ptr [rsp+80h],r9d
+00007ff6`80bec4d4 ebaf            jmp     SkyrimSE+0x53c485 (00007ff6`80bec485)
+00007ff6`80bec4d6 32db            xor     bl,bl
+00007ff6`80bec4d8 ffc5            inc     ebp
+00007ff6`80bec4da 3b6e28          cmp     ebp,dword ptr [rsi+28h]
+00007ff6`80bec4dd 0f822dffffff    jb      SkyrimSE+0x53c410 (00007ff6`80bec410)
+00007ff6`80bec4e3 418bfc          mov     edi,r12d
+00007ff6`80bec4e6 bdffffffff      mov     ebp,0FFFFFFFFh
+00007ff6`80bec4eb 488b542470      mov     rdx,qword ptr [rsp+70h]
+00007ff6`80bec4f0 41ffc4          inc     r12d
+00007ff6`80bec4f3 84db            test    bl,bl
+00007ff6`80bec4f5 8bc7            mov     eax,edi
+00007ff6`80bec4f7 0f44c5          cmove   eax,ebp
+00007ff6`80bec4fa 443b642424      cmp     r12d,dword ptr [rsp+24h]
+00007ff6`80bec4ff 0f826bfeffff    jb      SkyrimSE+0x53c370 (00007ff6`80bec370)
+00007ff6`80bec505 488b7c2438      mov     rdi,qword ptr [rsp+38h]
+00007ff6`80bec50a 488b742440      mov     rsi,qword ptr [rsp+40h]
+00007ff6`80bec50f 488b5c2478      mov     rbx,qword ptr [rsp+78h]
+00007ff6`80bec514 4c8b7c2430      mov     r15,qword ptr [rsp+30h]
+00007ff6`80bec519 4883c448        add     rsp,48h
+00007ff6`80bec51d 415e            pop     r14
+00007ff6`80bec51f 415d            pop     r13
+00007ff6`80bec521 415c            pop     r12
+00007ff6`80bec523 5d              pop     rbp
+00007ff6`80bec524 c3              ret
+==== AE 32665 project lookup ====
+SkyrimSE+0x53d570:
+00007ff6`80bed570 48895c2408      mov     qword ptr [rsp+8],rbx
+00007ff6`80bed575 48896c2410      mov     qword ptr [rsp+10h],rbp
+00007ff6`80bed57a 4889742420      mov     qword ptr [rsp+20h],rsi
+00007ff6`80bed57f 57              push    rdi
+00007ff6`80bed580 4883ec40        sub     rsp,40h
+00007ff6`80bed584 488bea          mov     rbp,rdx
+00007ff6`80bed587 488bf9          mov     rdi,rcx
+00007ff6`80bed58a 488b11          mov     rdx,qword ptr [rcx]
+00007ff6`80bed58d 498bf1          mov     rsi,r9
+00007ff6`80bed590 488d4c2460      lea     rcx,[rsp+60h]
+00007ff6`80bed595 498bd8          mov     rbx,r8
+00007ff6`80bed598 e8c3ae7800      call    SkyrimSE+0xcc8460 (00007ff6`81378460)
+00007ff6`80bed59d 488b4b28        mov     rcx,qword ptr [rbx+28h]
+00007ff6`80bed5a1 4885c9          test    rcx,rcx
+00007ff6`80bed5a4 7430            je      SkyrimSE+0x53d5d6 (00007ff6`80bed5d6)
+00007ff6`80bed5a6 448b4b0c        mov     r9d,dword ptr [rbx+0Ch]
+00007ff6`80bed5aa 8b442460        mov     eax,dword ptr [rsp+60h]
+00007ff6`80bed5ae 41ffc9          dec     r9d
+00007ff6`80bed5b1 4c23c8          and     r9,rax
+00007ff6`80bed5b4 4b8d0449        lea     rax,[r9+r9*2]
+00007ff6`80bed5b8 48837cc11000    cmp     qword ptr [rcx+rax*8+10h],0
+00007ff6`80bed5be 488d0cc1        lea     rcx,[rcx+rax*8]
+00007ff6`80bed5c2 7412            je      SkyrimSE+0x53d5d6 (00007ff6`80bed5d6)
+00007ff6`80bed5c4 488b17          mov     rdx,qword ptr [rdi]
+00007ff6`80bed5c7 483911          cmp     qword ptr [rcx],rdx
+00007ff6`80bed5ca 7421            je      SkyrimSE+0x53d5ed (00007ff6`80bed5ed)
+00007ff6`80bed5cc 488b4910        mov     rcx,qword ptr [rcx+10h]
+00007ff6`80bed5d0 483b4b18        cmp     rcx,qword ptr [rbx+18h]
+00007ff6`80bed5d4 75f1            jne     SkyrimSE+0x53d5c7 (00007ff6`80bed5c7)
+00007ff6`80bed5d6 33c0            xor     eax,eax
+00007ff6`80bed5d8 488b5c2450      mov     rbx,qword ptr [rsp+50h]
+00007ff6`80bed5dd 488b6c2458      mov     rbp,qword ptr [rsp+58h]
+00007ff6`80bed5e2 488b742468      mov     rsi,qword ptr [rsp+68h]
+00007ff6`80bed5e7 4883c440        add     rsp,40h
+00007ff6`80bed5eb 5f              pop     rdi
+00007ff6`80bed5ec c3              ret
+00007ff6`80bed5ed 488b5908        mov     rbx,qword ptr [rcx+8]
+00007ff6`80bed5f1 4885db          test    rbx,rbx
+00007ff6`80bed5f4 74e0            je      SkyrimSE+0x53d5d6 (00007ff6`80bed5d6)
+00007ff6`80bed5f6 8b4b10          mov     ecx,dword ptr [rbx+10h]
+00007ff6`80bed5f9 4c8d4c2420      lea     r9,[rsp+20h]
+00007ff6`80bed5fe 488b442478      mov     rax,qword ptr [rsp+78h]
+00007ff6`80bed603 4533c0          xor     r8d,r8d
+00007ff6`80bed606 488bd5          mov     rdx,rbp
+00007ff6`80bed609 4889742428      mov     qword ptr [rsp+28h],rsi
+00007ff6`80bed60e 8908            mov     dword ptr [rax],ecx
+00007ff6`80bed610 488bcb          mov     rcx,rbx
+00007ff6`80bed613 488b442470      mov     rax,qword ptr [rsp+70h]
+00007ff6`80bed618 4889442420      mov     qword ptr [rsp+20h],rax
+00007ff6`80bed61d e8feecffff      call    SkyrimSE+0x53c320 (00007ff6`80bec320)
+00007ff6`80bed622 83f8ff          cmp     eax,0FFFFFFFFh
+00007ff6`80bed625 74af            je      SkyrimSE+0x53d5d6 (00007ff6`80bed5d6)
+00007ff6`80bed627 8bc0            mov     eax,eax
+00007ff6`80bed629 4869c088000000  imul    rax,rax,88h
+00007ff6`80bed630 480303          add     rax,qword ptr [rbx]
+00007ff6`80bed633 eba3            jmp     SkyrimSE+0x53d5d8 (00007ff6`80bed5d8)
+==== AE 32628 query wrapper ====
+SkyrimSE+0x53c080:
+00007ff6`80bec080 4053            push    rbx
+00007ff6`80bec082 4883ec30        sub     rsp,30h
+00007ff6`80bec086 498bc0          mov     rax,r8
+00007ff6`80bec089 4c8bd2          mov     r10,rdx
+00007ff6`80bec08c 4c8d4108        lea     r8,[rcx+8]
+00007ff6`80bec090 488bd0          mov     rdx,rax
+00007ff6`80bec093 488d4c2440      lea     rcx,[rsp+40h]
+00007ff6`80bec098 48894c2428      mov     qword ptr [rsp+28h],rcx
+00007ff6`80bec09d 498bca          mov     rcx,r10
+00007ff6`80bec0a0 48c744242000000000 mov   qword ptr [rsp+20h],0
+00007ff6`80bec0a9 e8c2140000      call    SkyrimSE+0x53d570 (00007ff6`80bed570)
+00007ff6`80bec0ae 488bd8          mov     rbx,rax
+00007ff6`80bec0b1 4885c0          test    rax,rax
+00007ff6`80bec0b4 740e            je      SkyrimSE+0x53c0c4 (00007ff6`80bec0c4)
+00007ff6`80bec0b6 488b542460      mov     rdx,qword ptr [rsp+60h]
+00007ff6`80bec0bb 488d4830        lea     rcx,[rax+30h]
+00007ff6`80bec0bf e8cc100000      call    SkyrimSE+0x53d190 (00007ff6`80bed190)
+00007ff6`80bec0c4 4885db          test    rbx,rbx
+00007ff6`80bec0c7 0f95c0          setne   al
+00007ff6`80bec0ca 4883c430        add     rsp,30h
+00007ff6`80bec0ce 5b              pop     rbx
+00007ff6`80bec0cf c3              ret
+==== AE 43625 resource lookup ====
+SkyrimSE+0x7c5b00:
+00007ff6`80e75b00 488bc4          mov     rax,rsp
+00007ff6`80e75b03 55              push    rbp
+00007ff6`80e75b04 4156            push    r14
+00007ff6`80e75b06 4157            push    r15
+00007ff6`80e75b08 488d68a1        lea     rbp,[rax-5Fh]
+00007ff6`80e75b0c 4881ecb0000000  sub     rsp,0B0h
+00007ff6`80e75b13 48c74537feffffff mov     qword ptr [rbp+37h],0FFFFFFFFFFFFFFFEh
+00007ff6`80e75b1b 48895808        mov     qword ptr [rax+8],rbx
+00007ff6`80e75b1f 48897010        mov     qword ptr [rax+10h],rsi
+00007ff6`80e75b23 48897818        mov     qword ptr [rax+18h],rdi
+00007ff6`80e75b27 4c896020        mov     qword ptr [rax+20h],r12
+00007ff6`80e75b2b 4d8bf1          mov     r14,r9
+00007ff6`80e75b2e 498bd8          mov     rbx,r8
+00007ff6`80e75b31 4c8bfa          mov     r15,rdx
+00007ff6`80e75b34 488bf9          mov     rdi,rcx
+00007ff6`80e75b37 4032f6          xor     sil,sil
+00007ff6`80e75b3a 448b1537ade202  mov     r10d,dword ptr [SkyrimSE+0x35f0878 (00007ff6`83ca0878)]
+00007ff6`80e75b41 65488b042558000000 mov   rax,qword ptr gs:[58h]
+00007ff6`80e75b4a b9082a0000      mov     ecx,2A08h
+00007ff6`80e75b4f 4e8b1cd0        mov     r11,qword ptr [rax+r10*8]
+00007ff6`80e75b53 428b0419        mov     eax,dword ptr [rcx+r11]
+00007ff6`80e75b57 39052b0e9301    cmp     dword ptr [SkyrimSE+0x20f6988 (00007ff6`827a6988)],eax
+00007ff6`80e75b5d 0f8f47020000    jg      SkyrimSE+0x7c5daa (00007ff6`80e75daa)
+00007ff6`80e75b63 488d15160e9301  lea     rdx,[SkyrimSE+0x20f6980 (00007ff6`827a6980)]
+00007ff6`80e75b6a 488d4de7        lea     rcx,[rbp-19h]
+00007ff6`80e75b6e e80d6b5200      call    SkyrimSE+0xcec680 (00007ff6`8139c680)
+00007ff6`80e75b73 90              nop
+00007ff6`80e75b74 48833ddc31970200 cmp     qword ptr [SkyrimSE+0x3138d58 (00007ff6`837e8d58)],0
+00007ff6`80e75b7c 0f84fa010000    je      SkyrimSE+0x7c5d7c (00007ff6`80e75d7c)
+00007ff6`80e75b82 813b6e010000    cmp     dword ptr [rbx],16Eh
+00007ff6`80e75b88 7425            je      SkyrimSE+0x7c5baf (00007ff6`80e75baf)
+00007ff6`80e75b8a 48833dfe32970200 cmp     qword ptr [SkyrimSE+0x3138e90 (00007ff6`837e8e90)],0
+00007ff6`80e75b92 0f84e4010000    je      SkyrimSE+0x7c5d7c (00007ff6`80e75d7c)
+00007ff6`80e75b98 4c8d45e7        lea     r8,[rbp-19h]
+00007ff6`80e75b9c 488bd3          mov     rdx,rbx
+00007ff6`80e75b9f 488bcf          mov     rcx,rdi
+00007ff6`80e75ba2 e8090b0000      call    SkyrimSE+0x7c66b0 (00007ff6`80e766b0)
+00007ff6`80e75ba7 84c0            test    al,al
+00007ff6`80e75ba9 0f84cd010000    je      SkyrimSE+0x7c5d7c (00007ff6`80e75d7c)
+00007ff6`80e75baf 0f57c0          xorps   xmm0,xmm0
+00007ff6`80e75bb2 f30f7f45c7      movdqu  xmmword ptr [rbp-39h],xmm0
+00007ff6`80e75bb7 c745d700000000  mov     dword ptr [rbp-29h],0
+00007ff6`80e75bbe 488d4ddf        lea     rcx,[rbp-21h]
+00007ff6`80e75bc2 e8190c5000      call    SkyrimSE+0xcc67e0 (00007ff6`813767e0)
+00007ff6`80e75bc7 90              nop
+00007ff6`80e75bc8 488d35710cfb00  lea     rsi,[SkyrimSE+0x1776840 (00007ff6`81e26840)]
+00007ff6`80e75bcf 48897527        mov     qword ptr [rbp+27h],rsi
+00007ff6`80e75bd3 488d45c7        lea     rax,[rbp-39h]
+00007ff6`80e75bd7 4889452f        mov     qword ptr [rbp+2Fh],rax
+00007ff6`80e75bdb 41b910000000    mov     r9d,10h
+00007ff6`80e75be1 458d41f2        lea     r8d,[r9-0Eh]
+00007ff6`80e75be5 488d5527        lea     rdx,[rbp+27h]
+00007ff6`80e75be9 488d4ddf        lea     rcx,[rbp-21h]
+00007ff6`80e75bed e86e0c5000      call    SkyrimSE+0xcc6860 (00007ff6`81376860)
+00007ff6`80e75bf2 90              nop
+00007ff6`80e75bf3 4c8d256625fa00  lea     r12,[SkyrimSE+0x1768160 (00007ff6`81e18160)]
+00007ff6`80e75bfa 4c896527        mov     qword ptr [rbp+27h],r12
+00007ff6`80e75bfe 488b8ff8000000  mov     rcx,qword ptr [rdi+0F8h]
+00007ff6`80e75c05 4885c9          test    rcx,rcx
+00007ff6`80e75c08 0f840f010000    je      SkyrimSE+0x7c5d1d (00007ff6`80e75d1d)
+00007ff6`80e75c0e 8b03            mov     eax,dword ptr [rbx]
+00007ff6`80e75c10 83f843          cmp     eax,43h
+00007ff6`80e75c13 7409            je      SkyrimSE+0x7c5c1e (00007ff6`80e75c1e)
+00007ff6`80e75c15 83f851          cmp     eax,51h
+00007ff6`80e75c18 0f85ff000000    jne     SkyrimSE+0x7c5d1d (00007ff6`80e75d1d)
+00007ff6`80e75c1e e8cd2cf1ff      call    SkyrimSE+0x6d88f0 (00007ff6`80d888f0)
+00007ff6`80e75c23 488bc8          mov     rcx,rax
+00007ff6`80e75c26 e8b5c1a0ff      call    SkyrimSE+0x1d1de0 (00007ff6`80881de0)
+00007ff6`80e75c2b 0fbfd8          movsx   ebx,ax
+00007ff6`80e75c2e 488b8ff8000000  mov     rcx,qword ptr [rdi+0F8h]
+00007ff6`80e75c35 e8c62cf1ff      call    SkyrimSE+0x6d8900 (00007ff6`80d88900)
+00007ff6`80e75c3a 488bc8          mov     rcx,rax
+00007ff6`80e75c3d e89ec1a0ff      call    SkyrimSE+0x1d1de0 (00007ff6`80881de0)
+00007ff6`80e75c42 0fb7f8          movzx   edi,ax
+00007ff6`80e75c45 e8169398ff      call    SkyrimSE+0x14ef60 (00007ff6`807fef60)
+00007ff6`80e75c4a 488d9088030000  lea     rdx,[rax+388h]
+00007ff6`80e75c51 488d4d17        lea     rcx,[rbp+17h]
+00007ff6`80e75c55 e8266a5200      call    SkyrimSE+0xcec680 (00007ff6`8139c680)
+00007ff6`80e75c5a 895d1f          mov     dword ptr [rbp+1Fh],ebx
+00007ff6`80e75c5d 488975f7        mov     qword ptr [rbp-9],rsi
+00007ff6`80e75c61 488d45c7        lea     rax,[rbp-39h]
+00007ff6`80e75c65 488945ff        mov     qword ptr [rbp-1],rax
+00007ff6`80e75c69 41b910000000    mov     r9d,10h
+00007ff6`80e75c6f 448b45d7        mov     r8d,dword ptr [rbp-29h]
+00007ff6`80e75c73 488d55f7        lea     rdx,[rbp-9]
+00007ff6`80e75c77 488d4ddf        lea     rcx,[rbp-21h]
+00007ff6`80e75c7b e8100c5000      call    SkyrimSE+0xcc6890 (00007ff6`81376890)
+00007ff6`80e75c80 90              nop
+00007ff6`80e75c81 4c8965f7        mov     qword ptr [rbp-9],r12
+00007ff6`80e75c85 83f8ff          cmp     eax,0FFFFFFFFh
+00007ff6`80e75c88 741c            je      SkyrimSE+0x7c5ca6 (00007ff6`80e75ca6)
+00007ff6`80e75c8a 8bd8            mov     ebx,eax
+00007ff6`80e75c8c 48c1e304        shl     rbx,4
+00007ff6`80e75c90 48035dcf        add     rbx,qword ptr [rbp-31h]
+00007ff6`80e75c94 488d5517        lea     rdx,[rbp+17h]
+00007ff6`80e75c98 488bcb          mov     rcx,rbx
+00007ff6`80e75c9b e8e0695200      call    SkyrimSE+0xcec680 (00007ff6`8139c680)
+00007ff6`80e75ca0 8b451f          mov     eax,dword ptr [rbp+1Fh]
+00007ff6`80e75ca3 894308          mov     dword ptr [rbx+8],eax
+00007ff6`80e75ca6 0fbfdf          movsx   ebx,di
+00007ff6`80e75ca9 e8b29298ff      call    SkyrimSE+0x14ef60 (00007ff6`807fef60)
+00007ff6`80e75cae 488d9090030000  lea     rdx,[rax+390h]
+00007ff6`80e75cb5 488d4d07        lea     rcx,[rbp+7]
+00007ff6`80e75cb9 e8c2695200      call    SkyrimSE+0xcec680 (00007ff6`8139c680)
+00007ff6`80e75cbe 895d0f          mov     dword ptr [rbp+0Fh],ebx
+00007ff6`80e75cc1 488975f7        mov     qword ptr [rbp-9],rsi
+00007ff6`80e75cc5 488d45c7        lea     rax,[rbp-39h]
+00007ff6`80e75cc9 488945ff        mov     qword ptr [rbp-1],rax
+00007ff6`80e75ccd 41b910000000    mov     r9d,10h
+00007ff6`80e75cd3 448b45d7        mov     r8d,dword ptr [rbp-29h]
+00007ff6`80e75cd7 488d55f7        lea     rdx,[rbp-9]
+00007ff6`80e75cdb 488d4ddf        lea     rcx,[rbp-21h]
+00007ff6`80e75cdf e8ac0b5000      call    SkyrimSE+0xcc6890 (00007ff6`81376890)
+00007ff6`80e75ce4 90              nop
+00007ff6`80e75ce5 4c8965f7        mov     qword ptr [rbp-9],r12
+00007ff6`80e75ce9 83f8ff          cmp     eax,0FFFFFFFFh
+00007ff6`80e75cec 741c            je      SkyrimSE+0x7c5d0a (00007ff6`80e75d0a)
+00007ff6`80e75cee 8bd8            mov     ebx,eax
+00007ff6`80e75cf0 48c1e304        shl     rbx,4
+00007ff6`80e75cf4 48035dcf        add     rbx,qword ptr [rbp-31h]
+00007ff6`80e75cf8 488d5507        lea     rdx,[rbp+7]
+00007ff6`80e75cfc 488bcb          mov     rcx,rbx
+00007ff6`80e75cff e87c695200      call    SkyrimSE+0xcec680 (00007ff6`8139c680)
+00007ff6`80e75d04 8b450f          mov     eax,dword ptr [rbp+0Fh]
+00007ff6`80e75d07 894308          mov     dword ptr [rbx+8],eax
+00007ff6`80e75d0a 488d4d07        lea     rcx,[rbp+7]
+00007ff6`80e75d0e e82d6a5200      call    SkyrimSE+0xcec740 (00007ff6`8139c740)
+00007ff6`80e75d13 90              nop
+00007ff6`80e75d14 488d4d17        lea     rcx,[rbp+17h]
+00007ff6`80e75d18 e8236a5200      call    SkyrimSE+0xcec740 (00007ff6`8139c740)
+00007ff6`80e75d1d 4c89742420      mov     qword ptr [rsp+20h],r14
+00007ff6`80e75d22 4c8d4dc7        lea     r9,[rbp-39h]
+00007ff6`80e75d26 4c8d45e7        lea     r8,[rbp-19h]
+00007ff6`80e75d2a 498bd7          mov     rdx,r15
+00007ff6`80e75d2d 488b0d24309702  mov     rcx,qword ptr [SkyrimSE+0x3138d58 (00007ff6`837e8d58)]
+00007ff6`80e75d34 e84763d7ff      call    SkyrimSE+0x53c080 (00007ff6`80bec080)
+00007ff6`80e75d39 0fb6f0          movzx   esi,al
+00007ff6`80e75d3c 488b5dcf        mov     rbx,qword ptr [rbp-31h]
+00007ff6`80e75d40 4885db          test    rbx,rbx
+00007ff6`80e75d43 742d            je      SkyrimSE+0x7c5d72 (00007ff6`80e75d72)
+00007ff6`80e75d45 8b4ddf          mov     ecx,dword ptr [rbp-21h]
+00007ff6`80e75d48 85c9            test    ecx,ecx
+00007ff6`80e75d4a 7416            je      SkyrimSE+0x7c5d62 (00007ff6`80e75d62)
+00007ff6`80e75d4c 8bf9            mov     edi,ecx
+00007ff6`80e75d4e 6690            xchg    ax,ax
+00007ff6`80e75d50 488bcb          mov     rcx,rbx
+00007ff6`80e75d53 e8e8695200      call    SkyrimSE+0xcec740 (00007ff6`8139c740)
+00007ff6`80e75d58 4883c310        add     rbx,10h
+00007ff6`80e75d5c 4883ef01        sub     rdi,1
+00007ff6`80e75d60 75ee            jne     SkyrimSE+0x7c5d50 (00007ff6`80e75d50)
+00007ff6`80e75d62 488d4dc7        lea     rcx,[rbp-39h]
+00007ff6`80e75d66 e8f5125000      call    SkyrimSE+0xcc7060 (00007ff6`81377060)
+00007ff6`80e75d6b c745df00000000  mov     dword ptr [rbp-21h],0
+00007ff6`80e75d72 488d4ddf        lea     rcx,[rbp-21h]
+00007ff6`80e75d76 e8950d5000      call    SkyrimSE+0xcc6b10 (00007ff6`81376b10)
+00007ff6`80e75d7b 90              nop
+00007ff6`80e75d7c 488d4de7        lea     rcx,[rbp-19h]
+00007ff6`80e75d80 e8bb695200      call    SkyrimSE+0xcec740 (00007ff6`8139c740)
+00007ff6`80e75d85 400fb6c6        movzx   eax,sil
+00007ff6`80e75d89 4c8d9c24b0000000 lea     r11,[rsp+0B0h]
+00007ff6`80e75d91 498b5b20        mov     rbx,qword ptr [r11+20h]
+00007ff6`80e75d95 498b7328        mov     rsi,qword ptr [r11+28h]
+00007ff6`80e75d99 498b7b30        mov     rdi,qword ptr [r11+30h]
+00007ff6`80e75d9d 4d8b6338        mov     r12,qword ptr [r11+38h]
+00007ff6`80e75da1 498be3          mov     rsp,r11
+00007ff6`80e75da4 415f            pop     r15
+00007ff6`80e75da6 415e            pop     r14
+00007ff6`80e75da8 5d              pop     rbp
+00007ff6`80e75da9 c3              ret
+00007ff6`80e75daa 488d0dd70b9301  lea     rcx,[SkyrimSE+0x20f6988 (00007ff6`827a6988)]
+00007ff6`80e75db1 e8a656d700      call    SkyrimSE+0x153b45c (00007ff6`81beb45c)
+00007ff6`80e75db6 833dcb0b9301ff  cmp     dword ptr [SkyrimSE+0x20f6988 (00007ff6`827a6988)],0FFFFFFFFh
+00007ff6`80e75dbd 0f85a0fdffff    jne     SkyrimSE+0x7c5b63 (00007ff6`80e75b63)
+00007ff6`80e75dc3 488d15f65e3001  lea     rdx,[SkyrimSE+0x1acbcc0 (00007ff6`8217bcc0)]
+00007ff6`80e75dca 488d0daf0b9301  lea     rcx,[SkyrimSE+0x20f6980 (00007ff6`827a6980)]
+00007ff6`80e75dd1 e8fa675200      call    SkyrimSE+0xcec5d0 (00007ff6`8139c5d0)
+00007ff6`80e75dd6 488d0d8309f000  lea     rcx,[SkyrimSE+0x16c6760 (00007ff6`81d76760)]
+00007ff6`80e75ddd e89e52d700      call    SkyrimSE+0x153b080 (00007ff6`81beb080)
+00007ff6`80e75de2 90              nop
+00007ff6`80e75de3 488d0d9e0b9301  lea     rcx,[SkyrimSE+0x20f6988 (00007ff6`827a6988)]
+00007ff6`80e75dea e80d56d700      call    SkyrimSE+0x153b3fc (00007ff6`81beb3fc)
+00007ff6`80e75def e96ffdffff      jmp     SkyrimSE+0x7c5b63 (00007ff6`80e75b63)
+==== AE 43645 event resolution ====
+SkyrimSE+0x7c66b0:
+00007ff6`80e766b0 488bc4          mov     rax,rsp
+00007ff6`80e766b3 57              push    rdi
+00007ff6`80e766b4 4881eca0000000  sub     rsp,0A0h
+00007ff6`80e766bb 48c74088feffffff mov     qword ptr [rax-78h],0FFFFFFFFFFFFFFFEh
+00007ff6`80e766c3 48895808        mov     qword ptr [rax+8],rbx
+00007ff6`80e766c7 48896818        mov     qword ptr [rax+18h],rbp
+00007ff6`80e766cb 48897020        mov     qword ptr [rax+20h],rsi
+00007ff6`80e766cf 498bf8          mov     rdi,r8
+00007ff6`80e766d2 488bf1          mov     rsi,rcx
+00007ff6`80e766d5 48631a          movsxd  rbx,dword ptr [rdx]
+00007ff6`80e766d8 8b159aa1e202    mov     edx,dword ptr [SkyrimSE+0x35f0878 (00007ff6`83ca0878)]
+00007ff6`80e766de 65488b042558000000 mov   rax,qword ptr gs:[58h]
+00007ff6`80e766e7 b9082a0000      mov     ecx,2A08h
+00007ff6`80e766ec 4c8b0cd0        mov     r9,qword ptr [rax+rdx*8]
+00007ff6`80e766f0 488d2d09ef9201  lea     rbp,[SkyrimSE+0x20f5600 (00007ff6`827a5600)]
+00007ff6`80e766f7 428b0409        mov     eax,dword ptr [rcx+r9]
+00007ff6`80e766fb 3905fffb9201    cmp     dword ptr [SkyrimSE+0x20f6300 (00007ff6`827a6300)],eax
+00007ff6`80e76701 0f8fe4000000    jg      SkyrimSE+0x7c67eb (00007ff6`80e767eb)
+00007ff6`80e76707 488bc3          mov     rax,rbx
+00007ff6`80e7670a 33db            xor     ebx,ebx
+00007ff6`80e7670c 389c28900b0000  cmp     byte ptr [rax+rbp+0B90h],bl
+00007ff6`80e76713 7407            je      SkyrimSE+0x7c671c (00007ff6`80e7671c)
+00007ff6`80e76715 4c8b4cc520      mov     r9,qword ptr [rbp+rax*8+20h]
+00007ff6`80e7671a eb03            jmp     SkyrimSE+0x7c671f (00007ff6`80e7671f)
+00007ff6`80e7671c 4c8bcb          mov     r9,rbx
+00007ff6`80e7671f 48895c2420      mov     qword ptr [rsp+20h],rbx
+00007ff6`80e76724 4c8bc6          mov     r8,rsi
+00007ff6`80e76727 ba02000000      mov     edx,2
+00007ff6`80e7672c 488d4c2440      lea     rcx,[rsp+40h]
+00007ff6`80e76731 e82a7ca2ff      call    SkyrimSE+0x1ee360 (00007ff6`8089e360)
+00007ff6`80e76736 90              nop
+00007ff6`80e76737 488d442468      lea     rax,[rsp+68h]
+00007ff6`80e7673c 48898424b8000000 mov     qword ptr [rsp+0B8h],rax
+00007ff6`80e76744 488d4c2468      lea     rcx,[rsp+68h]
+00007ff6`80e76749 e82275a2ff      call    SkyrimSE+0x1edc70 (00007ff6`8089dc70)
+00007ff6`80e7674e 90              nop
+00007ff6`80e7674f 488d4c2470      lea     rcx,[rsp+70h]
+00007ff6`80e76754 e81775a2ff      call    SkyrimSE+0x1edc70 (00007ff6`8089dc70)
+00007ff6`80e76759 895c2478        mov     dword ptr [rsp+78h],ebx
+00007ff6`80e7675d 0f57c0          xorps   xmm0,xmm0
+00007ff6`80e76760 660f7f842480000000 movdqa xmmword ptr [rsp+80h],xmm0
+00007ff6`80e76769 899c2490000000  mov     dword ptr [rsp+90h],ebx
+00007ff6`80e76770 899c2498000000  mov     dword ptr [rsp+98h],ebx
+00007ff6`80e76777 488d05fa5cfc00  lea     rax,[SkyrimSE+0x178c478 (00007ff6`81e3c478)]
+00007ff6`80e7677e 4889442440      mov     qword ptr [rsp+40h],rax
+00007ff6`80e76783 488d542440      lea     rdx,[rsp+40h]
+00007ff6`80e76788 488b0d31109c02  mov     rcx,qword ptr [SkyrimSE+0x31877c0 (00007ff6`838377c0)]
+00007ff6`80e7678f e87c65e9ff      call    SkyrimSE+0x65cd10 (00007ff6`80d0cd10)
+00007ff6`80e76794 0fb6d8          movzx   ebx,al
+00007ff6`80e76797 488d542468      lea     rdx,[rsp+68h]
+00007ff6`80e7679c 488bcf          mov     rcx,rdi
+00007ff6`80e7679f e87c605200      call    SkyrimSE+0xcec820 (00007ff6`8139c820)
+00007ff6`80e767a4 90              nop
+00007ff6`80e767a5 488d05945cfc00  lea     rax,[SkyrimSE+0x178c440 (00007ff6`81e3c440)]
+00007ff6`80e767ac 4889442440      mov     qword ptr [rsp+40h],rax
+00007ff6`80e767b1 488d4c2470      lea     rcx,[rsp+70h]
+00007ff6`80e767b6 e8855f5200      call    SkyrimSE+0xcec740 (00007ff6`8139c740)
+00007ff6`80e767bb 488d4c2468      lea     rcx,[rsp+68h]
+00007ff6`80e767c0 e87b5f5200      call    SkyrimSE+0xcec740 (00007ff6`8139c740)
+00007ff6`80e767c5 488d4c2440      lea     rcx,[rsp+40h]
+00007ff6`80e767ca e8717aa2ff      call    SkyrimSE+0x1ee240 (00007ff6`8089e240)
+00007ff6`80e767cf 0fb6c3          movzx   eax,bl
+00007ff6`80e767d2 4c8d9c24a0000000 lea     r11,[rsp+0A0h]
+00007ff6`80e767da 498b5b10        mov     rbx,qword ptr [r11+10h]
+00007ff6`80e767de 498b6b20        mov     rbp,qword ptr [r11+20h]
+00007ff6`80e767e2 498b7328        mov     rsi,qword ptr [r11+28h]
+00007ff6`80e767e6 498be3          mov     rsp,r11
+00007ff6`80e767e9 5f              pop     rdi
+00007ff6`80e767ea c3              ret
+00007ff6`80e767eb 488d0d0efb9201  lea     rcx,[SkyrimSE+0x20f6300 (00007ff6`827a6300)]
+00007ff6`80e767f2 e8654cd700      call    SkyrimSE+0x153b45c (00007ff6`81beb45c)
+00007ff6`80e767f7 833d02fb9201ff  cmp     dword ptr [SkyrimSE+0x20f6300 (00007ff6`827a6300)],0FFFFFFFFh
+00007ff6`80e767fe 0f8503ffffff    jne     SkyrimSE+0x7c6707 (00007ff6`80e76707)
+00007ff6`80e76804 488bcd          mov     rcx,rbp
+00007ff6`80e76807 e8c4e9b4ff      call    SkyrimSE+0x3151d0 (00007ff6`809c51d0)
+00007ff6`80e7680c 488d0d8de3ef00  lea     rcx,[SkyrimSE+0x16c4ba0 (00007ff6`81d74ba0)]
+00007ff6`80e76813 e86848d700      call    SkyrimSE+0x153b080 (00007ff6`81beb080)
+00007ff6`80e76818 90              nop
+00007ff6`80e76819 488d0de0fa9201  lea     rcx,[SkyrimSE+0x20f6300 (00007ff6`827a6300)]
+00007ff6`80e76820 e8d74bd700      call    SkyrimSE+0x153b3fc (00007ff6`81beb3fc)
+00007ff6`80e76825 e9ddfeffff      jmp     SkyrimSE+0x7c6707 (00007ff6`80e76707)
+==== AE 32660 resource IDs ====
+SkyrimSE+0x53d190:
+00007ff6`80bed190 4055            push    rbp
+00007ff6`80bed192 56              push    rsi
+00007ff6`80bed193 57              push    rdi
+00007ff6`80bed194 4154            push    r12
+00007ff6`80bed196 4155            push    r13
+00007ff6`80bed198 4156            push    r14
+00007ff6`80bed19a 4157            push    r15
+00007ff6`80bed19c 4883ec60        sub     rsp,60h
+00007ff6`80bed1a0 48c7442430feffffff mov   qword ptr [rsp+30h],0FFFFFFFFFFFFFFFEh
+00007ff6`80bed1a9 48899c24a8000000 mov     qword ptr [rsp+0A8h],rbx
+00007ff6`80bed1b1 4c8bea          mov     r13,rdx
+00007ff6`80bed1b4 488bd9          mov     rbx,rcx
+00007ff6`80bed1b7 33d2            xor     edx,edx
+00007ff6`80bed1b9 899424a0000000  mov     dword ptr [rsp+0A0h],edx
+00007ff6`80bed1c0 8b4110          mov     eax,dword ptr [rcx+10h]
+00007ff6`80bed1c3 85c0            test    eax,eax
+00007ff6`80bed1c5 0f8458010000    je      SkyrimSE+0x53d323 (00007ff6`80bed323)
+00007ff6`80bed1cb 4d8d5d18        lea     r11,[r13+18h]
+00007ff6`80bed1cf 488d3d6a962301  lea     rdi,[SkyrimSE+0x1776840 (00007ff6`81e26840)]
+00007ff6`80bed1d6 488d3583af2201  lea     rsi,[SkyrimSE+0x1768160 (00007ff6`81e18160)]
+00007ff6`80bed1dd 0f1f00          nop     dword ptr [rax]
+00007ff6`80bed1e0 837b1800        cmp     dword ptr [rbx+18h],0
+00007ff6`80bed1e4 7d09            jge     SkyrimSE+0x53d1ef (00007ff6`80bed1ef)
+00007ff6`80bed1e6 488d4b20        lea     rcx,[rbx+20h]
+00007ff6`80bed1ea 4c8bf1          mov     r14,rcx
+00007ff6`80bed1ed eb07            jmp     SkyrimSE+0x53d1f6 (00007ff6`80bed1f6)
+00007ff6`80bed1ef 4c8d7320        lea     r14,[rbx+20h]
+00007ff6`80bed1f3 498b0e          mov     rcx,qword ptr [r14]
+00007ff6`80bed1f6 448bd2          mov     r10d,edx
+00007ff6`80bed1f9 4c899424b0000000 mov     qword ptr [rsp+0B0h],r10
+00007ff6`80bed201 488d0452        lea     rax,[rdx+rdx*2]
+00007ff6`80bed205 4c8d24c500000000 lea     r12,[rax*8]
+00007ff6`80bed20d 418b4c0c10      mov     ecx,dword ptr [r12+rcx+10h]
+00007ff6`80bed212 458b0b          mov     r9d,dword ptr [r11]
+00007ff6`80bed215 458b4510        mov     r8d,dword ptr [r13+10h]
+00007ff6`80bed219 4403c9          add     r9d,ecx
+00007ff6`80bed21c 453bc8          cmp     r9d,r8d
+00007ff6`80bed21f 7631            jbe     SkyrimSE+0x53d252 (00007ff6`80bed252)
+00007ff6`80bed221 48897c2438      mov     qword ptr [rsp+38h],rdi
+00007ff6`80bed226 4c896c2440      mov     qword ptr [rsp+40h],r13
+00007ff6`80bed22b c74424200c000000 mov     dword ptr [rsp+20h],0Ch
+00007ff6`80bed233 488d542438      lea     rdx,[rsp+38h]
+00007ff6`80bed238 498bcb          mov     rcx,r11
+00007ff6`80bed23b e840987800      call    SkyrimSE+0xcc6a80 (00007ff6`81376a80)
+00007ff6`80bed240 90              nop
+00007ff6`80bed241 4889742438      mov     qword ptr [rsp+38h],rsi
+00007ff6`80bed246 4c8b9424b0000000 mov     r10,qword ptr [rsp+0B0h]
+00007ff6`80bed24e 4d8d5d18        lea     r11,[r13+18h]
+00007ff6`80bed252 33f6            xor     esi,esi
+00007ff6`80bed254 8b4b18          mov     ecx,dword ptr [rbx+18h]
+00007ff6`80bed257 85c9            test    ecx,ecx
+00007ff6`80bed259 488d4320        lea     rax,[rbx+20h]
+00007ff6`80bed25d 7803            js      SkyrimSE+0x53d262 (00007ff6`80bed262)
+00007ff6`80bed25f 498b06          mov     rax,qword ptr [r14]
+00007ff6`80bed262 413b740410      cmp     esi,dword ptr [r12+rax+10h]
+00007ff6`80bed267 0f8392000000    jae     SkyrimSE+0x53d2ff (00007ff6`80bed2ff)
+00007ff6`80bed26d 85c9            test    ecx,ecx
+00007ff6`80bed26f 498bc6          mov     rax,r14
+00007ff6`80bed272 7804            js      SkyrimSE+0x53d278 (00007ff6`80bed278)
+00007ff6`80bed274 488b4320        mov     rax,qword ptr [rbx+20h]
+00007ff6`80bed278 498b1404        mov     rdx,qword ptr [r12+rax]
+00007ff6`80bed27c 833b00          cmp     dword ptr [rbx],0
+00007ff6`80bed27f 488d4b08        lea     rcx,[rbx+8]
+00007ff6`80bed283 7c04            jl      SkyrimSE+0x53d289 (00007ff6`80bed289)
+00007ff6`80bed285 488b4b08        mov     rcx,qword ptr [rbx+8]
+00007ff6`80bed289 8b2cb2          mov     ebp,dword ptr [rdx+rsi*4]
+00007ff6`80bed28c 468b3c91        mov     r15d,dword ptr [rcx+r10*4]
+00007ff6`80bed290 48897c2448      mov     qword ptr [rsp+48h],rdi
+00007ff6`80bed295 4c896c2450      mov     qword ptr [rsp+50h],r13
+00007ff6`80bed29a 41b90c000000    mov     r9d,0Ch
+00007ff6`80bed2a0 458b4510        mov     r8d,dword ptr [r13+10h]
+00007ff6`80bed2a4 488d542448      lea     rdx,[rsp+48h]
+00007ff6`80bed2a9 498bcb          mov     rcx,r11
+00007ff6`80bed2ac e8df957800      call    SkyrimSE+0xcc6890 (00007ff6`81376890)
+00007ff6`80bed2b1 90              nop
+00007ff6`80bed2b2 488d0da7ae2201  lea     rcx,[SkyrimSE+0x1768160 (00007ff6`81e18160)]
+00007ff6`80bed2b9 48894c2448      mov     qword ptr [rsp+48h],rcx
+00007ff6`80bed2be 83f8ff          cmp     eax,0FFFFFFFFh
+00007ff6`80bed2c1 7429            je      SkyrimSE+0x53d2ec (00007ff6`80bed2ec)
+00007ff6`80bed2c3 8bc0            mov     eax,eax
+00007ff6`80bed2c5 488d0c40        lea     rcx,[rax+rax*2]
+00007ff6`80bed2c9 498b4508        mov     rax,qword ptr [r13+8]
+00007ff6`80bed2cd 488d3c88        lea     rdi,[rax+rcx*4]
+00007ff6`80bed2d1 41b8686b7800    mov     r8d,786B68h
+00007ff6`80bed2d7 8bd5            mov     edx,ebp
+00007ff6`80bed2d9 488bcf          mov     rcx,rdi
+00007ff6`80bed2dc e89f207d00      call    SkyrimSE+0xd0f380 (00007ff6`813bf380)
+00007ff6`80bed2e1 44897f08        mov     dword ptr [rdi+8],r15d
+00007ff6`80bed2e5 488d3d54952301  lea     rdi,[SkyrimSE+0x1776840 (00007ff6`81e26840)]
+00007ff6`80bed2ec ffc6            inc     esi
+00007ff6`80bed2ee 4c8b9424b0000000 mov     r10,qword ptr [rsp+0B0h]
+00007ff6`80bed2f6 4d8d5d18        lea     r11,[r13+18h]
+00007ff6`80bed2fa e955ffffff      jmp     SkyrimSE+0x53d254 (00007ff6`80bed254)
+00007ff6`80bed2ff 8b9424a0000000  mov     edx,dword ptr [rsp+0A0h]
+00007ff6`80bed306 ffc2            inc     edx
+00007ff6`80bed308 899424a0000000  mov     dword ptr [rsp+0A0h],edx
+00007ff6`80bed30f 8b4310          mov     eax,dword ptr [rbx+10h]
+00007ff6`80bed312 3bd0            cmp     edx,eax
+00007ff6`80bed314 488d3545ae2201  lea     rsi,[SkyrimSE+0x1768160 (00007ff6`81e18160)]
+00007ff6`80bed31b 0f82bffeffff    jb      SkyrimSE+0x53d1e0 (00007ff6`80bed1e0)
+00007ff6`80bed321 85c0            test    eax,eax
+00007ff6`80bed323 0f95c0          setne   al
+00007ff6`80bed326 488b9c24a8000000 mov     rbx,qword ptr [rsp+0A8h]
+00007ff6`80bed32e 4883c460        add     rsp,60h
+00007ff6`80bed332 415f            pop     r15
+00007ff6`80bed334 415e            pop     r14
+00007ff6`80bed336 415d            pop     r13
+00007ff6`80bed338 415c            pop     r12
+00007ff6`80bed33a 5f              pop     rdi
+00007ff6`80bed33b 5e              pop     rsi
+00007ff6`80bed33c 5d              pop     rbp
+00007ff6`80bed33d c3              ret
+==== AE 13106 resource consumer ====
+SkyrimSE+0x193280:
+00007ff6`80843280 4c8bdc          mov     r11,rsp
+00007ff6`80843283 56              push    rsi
+00007ff6`80843284 57              push    rdi
+00007ff6`80843285 4156            push    r14
+00007ff6`80843287 4883ec70        sub     rsp,70h
+00007ff6`8084328b 49c743b8feffffff mov     qword ptr [r11-48h],0FFFFFFFFFFFFFFFEh
+00007ff6`80843293 49895b10        mov     qword ptr [r11+10h],rbx
+00007ff6`80843297 49896b18        mov     qword ptr [r11+18h],rbp
+00007ff6`8084329b 498bf8          mov     rdi,r8
+00007ff6`8084329e 4c8bf2          mov     r14,rdx
+00007ff6`808432a1 8b81c0020000    mov     eax,dword ptr [rcx+2C0h]
+00007ff6`808432a7 41894308        mov     dword ptr [r11+8],eax
+00007ff6`808432ab 49c743b000000000 mov     qword ptr [r11-50h],0
+00007ff6`808432b3 498d53b0        lea     rdx,[r11-50h]
+00007ff6`808432b7 498d4b08        lea     rcx,[r11+8]
+00007ff6`808432bb e85064feff      call    SkyrimSE+0x179710 (00007ff6`80829710)
+00007ff6`808432c0 90              nop
+00007ff6`808432c1 bdffffffff      mov     ebp,0FFFFFFFFh
+00007ff6`808432c6 488b5c2438      mov     rbx,qword ptr [rsp+38h]
+00007ff6`808432cb 4885db          test    rbx,rbx
+00007ff6`808432ce 0f8458010000    je      SkyrimSE+0x19342c (00007ff6`8084342c)
+00007ff6`808432d4 33f6            xor     esi,esi
+00007ff6`808432d6 807b1a3e        cmp     byte ptr [rbx+1Ah],3Eh
+00007ff6`808432da 480f44f3        cmove   rsi,rbx
+00007ff6`808432de 4885f6          test    rsi,rsi
+00007ff6`808432e1 0f8445010000    je      SkyrimSE+0x19342c (00007ff6`8084342c)
+00007ff6`808432e7 0f57c0          xorps   xmm0,xmm0
+00007ff6`808432ea f30f7f442450    movdqu  xmmword ptr [rsp+50h],xmm0
+00007ff6`808432f0 c744246000000000 mov     dword ptr [rsp+60h],0
+00007ff6`808432f8 488d4c2468      lea     rcx,[rsp+68h]
+00007ff6`808432fd e8de34b300      call    SkyrimSE+0xcc67e0 (00007ff6`813767e0)
+00007ff6`80843302 90              nop
+00007ff6`80843303 c78424a80000006e010000 mov dword ptr [rsp+0A8h],16Eh
+00007ff6`8084330e 4c8d4c2450      lea     r9,[rsp+50h]
+00007ff6`80843313 4c8d8424a8000000 lea     r8,[rsp+0A8h]
+00007ff6`8084331b 498bd6          mov     rdx,r14
+00007ff6`8084331e 488bce          mov     rcx,rsi
+00007ff6`80843321 e8da276300      call    SkyrimSE+0x7c5b00 (00007ff6`80e75b00)
+00007ff6`80843326 c744243043000000 mov     dword ptr [rsp+30h],43h
+00007ff6`8084332e 4c8d4c2450      lea     r9,[rsp+50h]
+00007ff6`80843333 4c8d442430      lea     r8,[rsp+30h]
+00007ff6`80843338 498bd6          mov     rdx,r14
+00007ff6`8084333b 488bce          mov     rcx,rsi
+00007ff6`8084333e e8bd276300      call    SkyrimSE+0x7c5b00 (00007ff6`80e75b00)
+00007ff6`80843343 33f6            xor     esi,esi
+00007ff6`80843345 39742468        cmp     dword ptr [rsp+68h],esi
+00007ff6`80843349 0f86b8000000    jbe     SkyrimSE+0x193407 (00007ff6`80843407)
+00007ff6`8084334f 90              nop
+00007ff6`80843350 488b5c2458      mov     rbx,qword ptr [rsp+58h]
+00007ff6`80843355 48837f0800      cmp     qword ptr [rdi+8],0
+00007ff6`8084335a 757e            jne     SkyrimSE+0x1933da (00007ff6`808433da)
+00007ff6`8084335c 833d6dde450302  cmp     dword ptr [SkyrimSE+0x35f11d0 (00007ff6`83ca11d0)],2
+00007ff6`80843363 7413            je      SkyrimSE+0x193378 (00007ff6`80843378)
+00007ff6`80843365 488d1564de4503  lea     rdx,[SkyrimSE+0x35f11d0 (00007ff6`83ca11d0)]
+00007ff6`8084336c 488d0d6dde4503  lea     rcx,[SkyrimSE+0x35f11e0 (00007ff6`83ca11e0)]
+00007ff6`80843373 e80813b300      call    SkyrimSE+0xcc4680 (00007ff6`81374680)
+00007ff6`80843378 4533c9          xor     r9d,r9d
+00007ff6`8084337b 4533c0          xor     r8d,r8d
+00007ff6`8084337e ba98000000      mov     edx,98h
+00007ff6`80843383 488d0d56de4503  lea     rcx,[SkyrimSE+0x35f11e0 (00007ff6`83ca11e0)]
+00007ff6`8084338a e8310db300      call    SkyrimSE+0xcc40c0 (00007ff6`813740c0)
+00007ff6`8084338f 4889442448      mov     qword ptr [rsp+48h],rax
+00007ff6`80843394 4885c0          test    rax,rax
+00007ff6`80843397 7410            je      SkyrimSE+0x1933a9 (00007ff6`808433a9)
+00007ff6`80843399 4c8b4710        mov     r8,qword ptr [rdi+10h]
+00007ff6`8084339d 8b5718          mov     edx,dword ptr [rdi+18h]
+00007ff6`808433a0 488bc8          mov     rcx,rax
+00007ff6`808433a3 e88857a100      call    SkyrimSE+0xba8b30 (00007ff6`81258b30)
+00007ff6`808433a8 90              nop
+00007ff6`808433a9 488b4f08        mov     rcx,qword ptr [rdi+8]
+00007ff6`808433ad 483bc1          cmp     rax,rcx
+00007ff6`808433b0 7428            je      SkyrimSE+0x1933da (00007ff6`808433da)
+00007ff6`808433b2 4885c0          test    rax,rax
+00007ff6`808433b5 7404            je      SkyrimSE+0x1933bb (00007ff6`808433bb)
+00007ff6`808433b7 f0ff4008        lock inc dword ptr [rax+8]
+00007ff6`808433bb 48894708        mov     qword ptr [rdi+8],rax
+00007ff6`808433bf 4885c9          test    rcx,rcx
+00007ff6`808433c2 7416            je      SkyrimSE+0x1933da (00007ff6`808433da)
+00007ff6`808433c4 8bc5            mov     eax,ebp
+00007ff6`808433c6 f00fc14108      lock xadd dword ptr [rcx+8],eax
+00007ff6`808433cb 83f801          cmp     eax,1
+00007ff6`808433ce 750a            jne     SkyrimSE+0x1933da (00007ff6`808433da)
+00007ff6`808433d0 488b01          mov     rax,qword ptr [rcx]
+00007ff6`808433d3 ba01000000      mov     edx,1
+00007ff6`808433d8 ff10            call    qword ptr [rax]
+00007ff6`808433da 488d1476        lea     rdx,[rsi+rsi*2]
+00007ff6`808433de 488d1493        lea     rdx,[rbx+rdx*4]
+00007ff6`808433e2 c644242000      mov     byte ptr [rsp+20h],0
+00007ff6`808433e7 4533c9          xor     r9d,r9d
+00007ff6`808433ea 4533c0          xor     r8d,r8d
+00007ff6`808433ed 488b4f08        mov     rcx,qword ptr [rdi+8]
+00007ff6`808433f1 e80a58a100      call    SkyrimSE+0xba8c00 (00007ff6`81258c00)
+00007ff6`808433f6 ffc6            inc     esi
+00007ff6`808433f8 3b742468        cmp     esi,dword ptr [rsp+68h]
+00007ff6`808433fc 0f824effffff    jb      SkyrimSE+0x193350 (00007ff6`80843350)
+00007ff6`80843402 488b5c2438      mov     rbx,qword ptr [rsp+38h]
+00007ff6`80843407 48837c245800    cmp     qword ptr [rsp+58h],0
+00007ff6`8084340d 7412            je      SkyrimSE+0x193421 (00007ff6`80843421)
+00007ff6`8084340f 488d4c2450      lea     rcx,[rsp+50h]
+00007ff6`80843414 e8473cb300      call    SkyrimSE+0xcc7060 (00007ff6`81377060)
+00007ff6`80843419 c744246800000000 mov     dword ptr [rsp+68h],0
+00007ff6`80843421 488d4c2468      lea     rcx,[rsp+68h]
+00007ff6`80843426 e8e536b300      call    SkyrimSE+0xcc6b10 (00007ff6`81376b10)
+00007ff6`8084342b 90              nop
+00007ff6`8084342c 4885db          test    rbx,rbx
+00007ff6`8084342f 741a            je      SkyrimSE+0x19344b (00007ff6`8084344b)
+00007ff6`80843431 488d4b20        lea     rcx,[rbx+20h]
+00007ff6`80843435 f00fc16908      lock xadd dword ptr [rcx+8],ebp
+00007ff6`8084343a ffcd            dec     ebp
+00007ff6`8084343c f7c5ff030000    test    ebp,3FFh
+00007ff6`80843442 7507            jne     SkyrimSE+0x19344b (00007ff6`8084344b)
+00007ff6`80843444 488b01          mov     rax,qword ptr [rcx]
+00007ff6`80843447 ff5008          call    qword ptr [rax+8]
+00007ff6`8084344a 90              nop
+00007ff6`8084344b 4c8d5c2470      lea     r11,[rsp+70h]
+00007ff6`80843450 498b5b28        mov     rbx,qword ptr [r11+28h]
+00007ff6`80843454 498b6b30        mov     rbp,qword ptr [r11+30h]
+00007ff6`80843458 498be3          mov     rsp,r11
+00007ff6`8084345b 415e            pop     r14
+00007ff6`8084345d 5f              pop     rdi
+00007ff6`8084345e 5e              pop     rsi
+00007ff6`8084345f c3              ret
+==== AE 63468 load queue ====
+SkyrimSE+0xba8c00:
+00007ff6`81258c00 4055            push    rbp
+00007ff6`81258c02 56              push    rsi
+00007ff6`81258c03 57              push    rdi
+00007ff6`81258c04 4154            push    r12
+00007ff6`81258c06 4155            push    r13
+00007ff6`81258c08 4156            push    r14
+00007ff6`81258c0a 4157            push    r15
+00007ff6`81258c0c 488bec          mov     rbp,rsp
+00007ff6`81258c0f 4883ec60        sub     rsp,60h
+00007ff6`81258c13 48c745e8feffffff mov     qword ptr [rbp-18h],0FFFFFFFFFFFFFFFEh
+00007ff6`81258c1b 48899c24a0000000 mov     qword ptr [rsp+0A0h],rbx
+00007ff6`81258c23 4c8be1          mov     r12,rcx
+00007ff6`81258c26 448b154b7ca402  mov     r10d,dword ptr [SkyrimSE+0x35f0878 (00007ff6`83ca0878)]
+00007ff6`81258c2d 65488b042558000000 mov   rax,qword ptr gs:[58h]
+00007ff6`81258c36 b968070000      mov     ecx,768h
+00007ff6`81258c3b 4e8b34d0        mov     r14,qword ptr [rax+r10*8]
+00007ff6`81258c3f 4c03f1          add     r14,rcx
+00007ff6`81258c42 418b3e          mov     edi,dword ptr [r14]
+00007ff6`81258c45 897d58          mov     dword ptr [rbp+58h],edi
+00007ff6`81258c48 41c7063a000000  mov     dword ptr [r14],3Ah
+00007ff6`81258c4f 4533ed          xor     r13d,r13d
+00007ff6`81258c52 418bdd          mov     ebx,r13d
+00007ff6`81258c55 48895d48        mov     qword ptr [rbp+48h],rbx
+00007ff6`81258c59 4c896df0        mov     qword ptr [rbp-10h],r13
+00007ff6`81258c5d 44884df8        mov     byte ptr [rbp-8],r9b
+00007ff6`81258c61 0fb64560        movzx   eax,byte ptr [rbp+60h]
+00007ff6`81258c65 8845f9          mov     byte ptr [rbp-7],al
+00007ff6`81258c68 44886dfa        mov     byte ptr [rbp-6],r13b
+00007ff6`81258c6c 8b4a04          mov     ecx,dword ptr [rdx+4]
+00007ff6`81258c6f 48c1e120        shl     rcx,20h
+00007ff6`81258c73 8b02            mov     eax,dword ptr [rdx]
+00007ff6`81258c75 480bc8          or      rcx,rax
+00007ff6`81258c78 7509            jne     SkyrimSE+0xba8c83 (00007ff6`81258c83)
+00007ff6`81258c7a 394a08          cmp     dword ptr [rdx+8],ecx
+00007ff6`81258c7d 0f84c2000000    je      SkyrimSE+0xba8d45 (00007ff6`81258d45)
+00007ff6`81258c83 4c8b3dc63c5b02  mov     r15,qword ptr [SkyrimSE+0x315c950 (00007ff6`8380c950)]
+00007ff6`81258c8a be01000000      mov     esi,1
+00007ff6`81258c8f 4c896dd0        mov     qword ptr [rbp-30h],r13
+00007ff6`81258c93 450fb6c8        movzx   r9d,r8b
+00007ff6`81258c97 4c8d45d0        lea     r8,[rbp-30h]
+00007ff6`81258c9b 498d8fd0000000  lea     rcx,[r15+0D0h]
+00007ff6`81258ca2 e8c9290000      call    SkyrimSE+0xbab670 (00007ff6`8125b670)
+00007ff6`81258ca7 84c0            test    al,al
+00007ff6`81258ca9 7435            je      SkyrimSE+0xba8ce0 (00007ff6`81258ce0)
+00007ff6`81258cab 488d45f0        lea     rax,[rbp-10h]
+00007ff6`81258caf 4889442428      mov     qword ptr [rsp+28h],rax
+00007ff6`81258cb4 44896c2420      mov     dword ptr [rsp+20h],r13d
+00007ff6`81258cb9 4c8d4d48        lea     r9,[rbp+48h]
+00007ff6`81258cbd 4c8b45d0        mov     r8,qword ptr [rbp-30h]
+00007ff6`81258cc1 33d2            xor     edx,edx
+00007ff6`81258cc3 498d8fd0000000  lea     rcx,[r15+0D0h]
+00007ff6`81258cca e851360000      call    SkyrimSE+0xbac320 (00007ff6`8125c320)
+00007ff6`81258ccf 8bf0            mov     esi,eax
+00007ff6`81258cd1 83f806          cmp     eax,6
+00007ff6`81258cd4 7506            jne     SkyrimSE+0xba8cdc (00007ff6`81258cdc)
+00007ff6`81258cd6 ff1524d84201    call    qword ptr [SkyrimSE+0x1fd6500 (00007ff6`82686500)]
+00007ff6`81258cdc 488b5d48        mov     rbx,qword ptr [rbp+48h]
+00007ff6`81258ce0 85f6            test    esi,esi
+00007ff6`81258ce2 743c            je      SkyrimSE+0xba8d20 (00007ff6`81258d20)
+00007ff6`81258ce4 83fe06          cmp     esi,6
+00007ff6`81258ce7 7419            je      SkyrimSE+0xba8d02 (00007ff6`81258d02)
+00007ff6`81258ce9 4885db          test    rbx,rbx
+00007ff6`81258cec 740f            je      SkyrimSE+0xba8cfd (00007ff6`81258cfd)
+00007ff6`81258cee 488bcb          mov     rcx,rbx
+00007ff6`81258cf1 498bdd          mov     rbx,r13
+00007ff6`81258cf4 48895d48        mov     qword ptr [rbp+48h],rbx
+00007ff6`81258cf8 e853300000      call    SkyrimSE+0xbabd50 (00007ff6`8125bd50)
+00007ff6`81258cfd 83fe06          cmp     esi,6
+00007ff6`81258d00 7543            jne     SkyrimSE+0xba8d45 (00007ff6`81258d45)
+00007ff6`81258d02 4c896dd8        mov     qword ptr [rbp-28h],r13
+00007ff6`81258d06 4c8d4dd8        lea     r9,[rbp-28h]
+00007ff6`81258d0a 41b001          mov     r8b,1
+00007ff6`81258d0d 488d5548        lea     rdx,[rbp+48h]
+00007ff6`81258d11 498bcc          mov     rcx,r12
+00007ff6`81258d14 e8271d0000      call    SkyrimSE+0xbaaa40 (00007ff6`8125aa40)
+00007ff6`81258d19 90              nop
+00007ff6`81258d1a 488d4dd8        lea     rcx,[rbp-28h]
+00007ff6`81258d1e eb1c            jmp     SkyrimSE+0xba8d3c (00007ff6`81258d3c)
+00007ff6`81258d20 4c896de0        mov     qword ptr [rbp-20h],r13
+00007ff6`81258d24 4c8d4de0        lea     r9,[rbp-20h]
+00007ff6`81258d28 4533c0          xor     r8d,r8d
+00007ff6`81258d2b 488d5548        lea     rdx,[rbp+48h]
+00007ff6`81258d2f 498bcc          mov     rcx,r12
+00007ff6`81258d32 e8091d0000      call    SkyrimSE+0xbaaa40 (00007ff6`8125aa40)
+00007ff6`81258d37 90              nop
+00007ff6`81258d38 488d4de0        lea     rcx,[rbp-20h]
+00007ff6`81258d3c e8ff391400      call    SkyrimSE+0xcec740 (00007ff6`8139c740)
+00007ff6`81258d41 488b5d48        mov     rbx,qword ptr [rbp+48h]
+00007ff6`81258d45 4885db          test    rbx,rbx
+00007ff6`81258d48 7465            je      SkyrimSE+0xba8daf (00007ff6`81258daf)
+00007ff6`81258d4a 4c8b0dff3b5b02  mov     r9,qword ptr [SkyrimSE+0x315c950 (00007ff6`8380c950)]
+00007ff6`81258d51 8b530c          mov     edx,dword ptr [rbx+0Ch]
+00007ff6`81258d54 41ba00000040    mov     r10d,40000000h
+00007ff6`81258d5a 660f1f440000    nop     word ptr [rax+rax]
+00007ff6`81258d60 448bc2          mov     r8d,edx
+00007ff6`81258d63 81fa01000030    cmp     edx,30000001h
+00007ff6`81258d69 752c            jne     SkyrimSE+0xba8d97 (00007ff6`81258d97)
+00007ff6`81258d6b 8bc2            mov     eax,edx
+00007ff6`81258d6d f0440fb1530c    lock cmpxchg dword ptr [rbx+0Ch],r10d
+00007ff6`81258d73 8bd0            mov     edx,eax
+00007ff6`81258d75 75e9            jne     SkyrimSE+0xba8d60 (00007ff6`81258d60)
+00007ff6`81258d77 498d89f8010000  lea     rcx,[r9+1F8h]
+00007ff6`81258d7e 448b4130        mov     r8d,dword ptr [rcx+30h]
+00007ff6`81258d82 41ffc0          inc     r8d
+00007ff6`81258d85 488b5548        mov     rdx,qword ptr [rbp+48h]
+00007ff6`81258d89 e8622e0000      call    SkyrimSE+0xbabbf0 (00007ff6`8125bbf0)
+00007ff6`81258d8e 90              nop
+00007ff6`81258d8f 8b4558          mov     eax,dword ptr [rbp+58h]
+00007ff6`81258d92 418906          mov     dword ptr [r14],eax
+00007ff6`81258d95 eb1b            jmp     SkyrimSE+0xba8db2 (00007ff6`81258db2)
+00007ff6`81258d97 8d4aff          lea     ecx,[rdx-1]
+00007ff6`81258d9a 8bc2            mov     eax,edx
+00007ff6`81258d9c f00fb14b0c      lock cmpxchg dword ptr [rbx+0Ch],ecx
+00007ff6`81258da1 8bd0            mov     edx,eax
+00007ff6`81258da3 413bc0          cmp     eax,r8d
+00007ff6`81258da6 0f94c0          sete    al
+00007ff6`81258da9 84c0            test    al,al
+00007ff6`81258dab 75e2            jne     SkyrimSE+0xba8d8f (00007ff6`81258d8f)
+00007ff6`81258dad ebb1            jmp     SkyrimSE+0xba8d60 (00007ff6`81258d60)
+00007ff6`81258daf 41893e          mov     dword ptr [r14],edi
+00007ff6`81258db2 488b9c24a0000000 mov     rbx,qword ptr [rsp+0A0h]
+00007ff6`81258dba 4883c460        add     rsp,60h
+00007ff6`81258dbe 415f            pop     r15
+00007ff6`81258dc0 415e            pop     r14
+00007ff6`81258dc2 415d            pop     r13
+00007ff6`81258dc4 415c            pop     r12
+00007ff6`81258dc6 5f              pop     rdi
+00007ff6`81258dc7 5e              pop     rsi
+00007ff6`81258dc8 5d              pop     rbp
+00007ff6`81258dc9 c3              ret
+==== PP_CAPTURE_END ====
+Closing open log file C:\PPTrace\PlayerPanel-AE1170_1e30_2026-12-24_23-34-51-225.txt

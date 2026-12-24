@@ -4,7 +4,7 @@
 
 **范围说明**：用户说 M2/M3 已采集。本日志为**面板侧**运行（`SourceTimeline=off`，无 `SOURCE TIMELINE`/`graph-census`/`window-closed`），**世界侧 W0/W1/W2 参照未采集**；`CharacterManager equipment` 行只显示世界侧换装发生过，但没有世界图时间线/姿态采样。以下为面板侧结果。
 
-**最新一轮（2026-12-21）**：阶段 3A 第二轮上机已采集，结果见 **§16**（150 条 `ANIMATION NATIVE RESOURCE`：148 条 `queried=false`、2 条 `ShdEquip` `queried=true count=1`；`phase=diag` 150/150 `map-hit=true`；`phase=project-dump` 仅首 10 条；3 组合 507 次合成手型矩阵 0 命中，根因指向 32633 参数 filter 未含第三参数 `iWantMountedWeaponAnims:0..0`）。
+**最新一轮（2026-12-21）**：阶段 3A 第二轮上机已采集，结果见 **§16**（150 条 `ANIMATION NATIVE RESOURCE`：148 条 `queried=false`、2 条 `ShdEquip` `queried=true count=1`；`phase=diag` 150/150 `map-hit=true`；`phase=project-dump` 仅首 10 条；3 组合 507 次合成手型矩阵 0 命中，当时判断指向 32633 参数 filter 未含第三参数 `iWantMountedWeaponAnims:0..0`，现仅为待验证假设）。**更新状态（2026-12-23）**：后续 v241 分组复测见 [v241 归档](../native-query-onsite-v241-20261223/README.md)（仅 C 组日志留存，`phase=result` 8/8 `queried=false count=0`；A/B/D 日志已被覆盖，不能据此推断业务结果）；当前优先按 [WinDbg 指令采集](../../testing.md#windbg)获取运行时反汇编，再决定是否重采 D 组。
 
 ## 1. 运行概览
 
@@ -537,6 +537,8 @@ v240 修复在本轮保持有效：drawn 三源（`source-drawn`/`101-drawn`/`re
 
 ### 15.2 新探针设计与日志格式（`NativeQueryMatrixProbe`，默认 false）
 
+**以下为 round2 历史设计（commit `081b583`；1800 字节/64 条 `project-dump`、`matrix-name-ptrs`/`matrix-summary` 等）。当前 v241 探针改为逐行 `project-record`（最多 512 行）、`filter=empty` 诊断与合成 filter 2/3 项对比（`hits-two`/`hits-three`/`gained`/`lost`），见 [v241 归档](../native-query-onsite-v241-20261223/README.md)。**
+
 - **总开关**：`[Experiment] NativeQueryMatrixProbe=false`（仍需 `NativeQueryProbe=true` + `NativeQueryResourceProbe=true`；启动日志新增 `EXPERIMENT setting NativeQueryMatrixProbe={}`）。`phase=diag` 与 `phase=project-dump` 在 `NativeQueryResourceProbe=true` 时即输出（无需矩阵开关）；`phase=matrix*` 仅 `NativeQueryMatrixProbe=true` 且 43625 `queried=false` 时运行。
 - **`phase=diag`**（每条 `ANIMATION NATIVE RESOURCE` 一次，紧跟在 `phase=result`/释放 out 之后）：`project-data=0x…`、`event-data=0x…`（两个 `BSFixedString::_data`）、`db=0x…`（`[0x3138D58]` 表指针）、`data-global=0x…`（`[0x3138E90]`，判断是否为 dobj 专用表）、`map-hit=`、`records=`（`32665` 第六参数 outInt，未命中为 -1）、`record-ptr=0x…`、`record-hit=`、`slot-found=`、`reason=`、`buckets=0x…`、`bucket-count=`、`sentinel=0x…`（探针只读走 32665 的桶/链/哨兵路径，全部解引用前 `readable`）。
 - **`phase=project-dump`**（每项目每会话一次，成功/未命中各一次；最多 64 条记录 / 1800 字节 items）：`project='…' dobj=… map-hit=… value=0x… records=N dumped=M truncated=… reason=… items=[evt1|evt2;param=name:lo..hi || evtN;…]`。记录步长 0x88，名字/参数都是 interned `BSFixedString`（读 `_data-8` 低 24 位长度，只显示可打印 ASCII），`flags<0` 内联名字；超出预算时 `truncated=true` 且保留已读 items；未命中项目记 `map-hit=false value=0x0 records=0 items=[] reason=…`。**dump 是只读快照，不缓存跨会话**。
@@ -640,7 +642,7 @@ v240 修复在本轮保持有效：drawn 三源（`source-drawn`/`101-drawn`/`re
 
 **对照关键事件**：`WeapEquip` 出现在全部 9 条可见记录；`WeapOutRightReplaceForceEquip` 全部 9 条；`WeapOutLeftReplaceForceEquip` 前 8 条；`MagicWeap_ForceEquip`/`swimForceEquip` 全部 9 条；`torchForceEquip` 第 8 条；`WeapSoloEquip` 第 1/2/3/6 条。**未出现**：`Unequip`、`ShdEquip`、`torchEquip`、`Magic_Equip`、`MagicForceEquipRight/Left`、`H2H_Equip`（仅 `torchForceEquip`，无 `torchEquip`）。**每条可见记录都带第三个参数 `param=iWantMountedWeaponAnims`（区间 `lo..hi` 均为 `0..0`）**（9/9），所有 `iLeftHandType`/`iRightHandType` 区间在 0..11 内（`2..4`、`1..4`、`9..9`、`10..10`、`0..0`、`11..11`、`8..8`、`5..5`、`1..1`）——覆盖本轮实测 675 的大部分取值（实测 675 出现 `iLeftHandType=9/10/11/12`、`iRightHandType=0..4/7/12`，注意 `12` 不在可见区间内）。
 
-**与 43625 filter 的对照**：§15.1 复核 `43625` 的 filter 构造为 2 条 16B 记录（`FixedStrings` 偏移 `+0x388`/`+0x390`，即 `iLeftHandType`、`iRightHandType`，容量 2，`r8d=2`）；`32633` 对每条记录的 `+0x28` param_count 与 `+0x18` params 数组逐个匹配（`param +8 = lo`、`+0x0C = hi`，filter 的值需在 lo..hi 内；记录参数未在 filter 中给出时经 `[r14]` manager 解析或 `[rsi+0x80]` 回退，匹配失败返回 `al=0` 即不满足）。**记录有 3 个参数（含 `iWantMountedWeaponAnims`），43625 只传 2 个**；因此即便事件名命中（`WeapEquip`/`WeapOutRightReplaceForceEquip`/`WeapOutLeftReplaceForceEquip` 都在记录里），`32633` 的参数检查仍会拒绝（第三参数未在 filter 中提供）。这是 148 条 `queried=false` 的**首要根因**（与 `ShdEquip` 记录不需该参数/不在可见 9 条内而成功命中一致）；另有 `iLeftHandType=12` 的区间差异待全表核对，但矩阵 0..12 全网格也 0 命中说明不只是取值问题。
+**与 43625 filter 的对照（待验证假设）**：§15.1 复核 `43625` 的 filter 构造为 2 条 16B 记录（`FixedStrings` 偏移 `+0x388`/`+0x390`，即 `iLeftHandType`、`iRightHandType`，容量 2，`r8d=2`）；`32633` 对每条记录的 `+0x28` param_count 与 `+0x18` params 数组逐个匹配（`param +8 = lo`、`+0x0C = hi`，filter 的值需在 lo..hi 内；记录参数未在 filter 中给出时经 `[r14]` manager 解析或 `[rsi+0x80]` 回退，匹配失败返回 `al=0` 即不满足）。**记录有 3 个参数（含 `iWantMountedWeaponAnims`），43625 内部固定只传 2 个**；当时据此判断即便事件名命中（`WeapEquip`/`WeapOutRightReplaceForceEquip`/`WeapOutLeftReplaceForceEquip` 都在记录里），`32633` 的参数检查仍会拒绝（第三参数未在 filter 中提供），并将其视为 148 条 `queried=false` 的首要根因。**该说法目前只是待验证假设**：v241 已改为在探针合成 `run_hand_matrix` 路径里对比 2/3 项 filter，但 D 组原日志已被覆盖、没有业务结果，不能当作已证实；探针不能修改 43625 内部构造的 2 项 filter。另 `iLeftHandType=12` 的区间差异仍需全表核对，矩阵 0..12 全网格也 0 命中说明不只是取值问题。
 
 ### 16.4 `phase=matrix*` 结果（3 组合 × 169 = 507 次调用，0 命中）
 
@@ -681,12 +683,12 @@ v240 修复在本轮保持有效：drawn 三源（`source-drawn`/`101-drawn`/`re
 ### 16.6 结论与下一步
 
 **明确回答**：
-1. **43625 对 67/68（148/150）`queried=false` 的根因不是 project map miss，也不是事件记录不存在**：`phase=diag` 150/150 `map-hit=true`、`records=362`、`slot-found=true reason=ok`，桶链/哨兵自检与引擎 32665 一致；`record-hit=false` 仅落在 `32633` 过滤层（返回 -1），且 `phase=project-dump` 显示记录表前 9 条里含 `WeapEquip`/`WeapOut*ReplaceForceEquip` 事件、但每条都带第三参数 **`param=iWantMountedWeaponAnims:0..0`**，而 43625 的 filter 只有 `iLeftHandType`/`iRightHandType` 两项（容量 2，`r8d=2`），`32633` 参数过滤因缺少该参数而拒绝是当前证据支持的直接原因；另有 `iLeftHandType` 实测出现 `12`（dump 前 9 条最大 11）的区间差异待全表核对。
+1. **43625 对 67/68（148/150）`queried=false` 不是 project map miss，也不是事件记录不存在**：`phase=diag` 150/150 `map-hit=true`、`records=362`、`slot-found=true reason=ok`，桶链/哨兵自检与引擎 32665 一致；`record-hit=false` 仅落在 `32633` 过滤层（返回 -1），且 `phase=project-dump` 显示记录表前 9 条里含 `WeapEquip`/`WeapOut*ReplaceForceEquip` 事件、但每条都带第三参数 **`param=iWantMountedWeaponAnims:0..0`**，而 43625 的 filter 只有 `iLeftHandType`/`iRightHandType` 两项（容量 2，`r8d=2`）。**`32633` 参数过滤因缺少第三参数而拒绝目前只是待验证假设**，未获 D 组证实；另有 `iLeftHandType` 实测出现 `12`（dump 前 9 条最大 11）的区间差异待全表核对。
 2. **手型矩阵没有找到可命中的手型组合**：3 个 `queried=false` 组合（`WeapEquip|67`、`Unequip|68`、`WeapOutRightReplaceForceEquip|81`）各 169 次全网格调用 `hits=0`（合计 507 次 0 命中、0 exception、0 gate 拒绝）；`ShdEquip|81` 因 43625 已命中 `queried=true` 被 `already-queried` 跳过（设计如此）。0..12 网格本身非瓶颈——即使覆盖所有手型值，`32633` 的 filter 语义/第三参数缺失仍使查询返回 -1。
-3. **3A 是否可收尾/下一步**：**3A 探针不能收尾，尚不能进入 3B**。建议下一步（不要求马上重上机）：
-   - 先做离线/源码修正：把 `43625` 合成 filter 从 2 项扩展为 3 项（加入 `FixedStrings` 的 `iWantMountedWeaponAnims`/对应第三参数，值与记录区间 `0..0` 或实测值一致），再上机复核 `WeapEquip`/`Unequip`/`WeapOut*ReplaceForceEquip` 是否转为 `record-hit=true`；同时给 `project-dump` 的 10 条预算增加/分页（1800 字节只能看前 9 条，需枚举 64 条或至少包含 `Unequip`/`ShdEquip`/`torchEquip` 记录）。
-   - 若扩展第三参数后仍 `record-hit=false`，再做 `32633` filter/字段语义细化（`+0x80` 标志、`r14` manager 解析路径），并补采 `WeapOutLeftReplaceForceEquip`/`torchEquip`/`Magic_Equip` 等事件样本（本轮未出现）。
-   - 另留意：`phase=project-dump` 行 `dumped=10` 但 `items` 仅 9 条非空（`... || ` 尾随空项），是预算检查在追加分隔符后 break 的小瑕疵，不影响本次结论，修 dump 时可一并整理。
+3. **3A 是否可收尾/下一步**：**3A 探针不能收尾，尚不能进入 3B**；3B gate-only 仍未实现。**v241 后续事实（2026-12-23）**：[v241 归档](../native-query-onsite-v241-20261223/README.md) 仅 C 组日志原件留存（A/B/D 已覆盖，只有完整性摘要，不推断业务结果）；C 组 `phase=result` 8/8 `queried=false count=0`；`project-record` 全表 362 条中仅 row=0 `truncated=true`（`events=[?]`、`names=1 params=0 flag80=4`，`project-dump partial=1 truncated=true reason=partial-row`）；表中 `Unequip` 0 次，`WeapEquip` 23、`WeapOutLeftReplaceForceEquip` 13、`WeapOutRightReplaceForceEquip` 18、`ShdEquip` 2、`torchEquip` 1、`H2H_Equip` 0、`Magic_Equip` 19；42 条 3 参数记录中 `iWantMountedWeaponAnims` 分布 0..0 30 条、1..1 5 条、2..2 7 条。当前优先按 [WinDbg 指令采集](../../testing.md#windbg)获取八个函数的运行时反汇编，再决定是否重采 D 组；D 组以 C 组 INI 为底、仅 `NativeQueryMatrixProbe=true`，不要沿用归档 D INI 的 `SourceTimeline=on` 等设置。
+   - **§16 当时的历史建议（不可直接执行）**：曾建议把 `43625` 合成 filter 从 2 项扩展为 3 项，再上机复核 `WeapEquip`/`Unequip`/`WeapOut*ReplaceForceEquip` 是否转为 `record-hit=true`；同时给 `project-dump` 增加预算/分页（1800 字节只能看前 9 条，需枚举 64 条或至少包含 `Unequip`/`ShdEquip`/`torchEquip` 记录）。43625 内部固定构造 2 项 filter，探针不能修改其内部 filter；v241 已改为在探针 `run_hand_matrix` 合成路径对比 2/3 项，并把 `project-dump` 改为逐行 `project-record` 最多 512 行。
+   - 若第三参数对照后仍 `record-hit=false`，再做 `32633` filter/字段语义细化（`+0x80` 标志、`r14` manager 解析路径），并补采 `WeapOutLeftReplaceForceEquip`/`torchEquip`/`Magic_Equip` 等事件样本（本轮未出现）。
+   - 另留意（round2 日志）：`phase=project-dump` 行 `dumped=10` 但 `items` 仅 9 条非空（`... || ` 尾随空项），是当时预算检查在追加分隔符后 break 的小瑕疵，不影响当时结论；v241 逐行 `project-record` 已无此预算路径。
    - 3A 完全命中前不建议做 3B（B 路径 `32693/32696` 只读实验）与 3A 的联动结论；drawn 三源、v239 左臂层、unresolved 与 §14 一致，回归无新增退化。
 
 ### 16.7 归档与提交

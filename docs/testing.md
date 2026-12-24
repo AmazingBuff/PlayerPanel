@@ -74,11 +74,15 @@ u SkyrimSE+0xBA8C00 SkyrimSE+0xBA8DC9
 
 **判读顺序**　先查 32665 → 32633 的过滤器布局、缺参回退与 `+0x80` 语义，再查 13106 → 43625 → 63468 的资源用途。用 [C 组记录](diagnostics/native-query-onsite-v241-20261223/README.md)对照，Row 0 的未知事件仍保留待证。若仍需核对实际命中或返回资源，再做 D 组。以 C 组 INI 为底，只将 `NativeQueryMatrixProbe` 改为 `true`，避免同时开启世界时间线。下一次启动前备份完整日志和 INI。
 
+**采集归档（2026-12-24/25）**　两次 AE 1.6.1170 WinDbg 非侵入式指令采集已归档于 [native-query-windbg-20261225](diagnostics/native-query-windbg-20261225/README.md)：run1 仅 8 个主段（缺 `qd` 致 PID 11432 挂起后重启），run2 含 8 主段 + 4 ext 段 + 12 callee 段（`qd` 后 PID 20124 恢复）。归档只保存反汇编原文与条件档 INI，不做业务结论；后续按上述判读顺序使用。
+
 <a id="v241"></a>
 
 ## v241 原生查询分组复测
 
 **已上机（2026-12-23）：仅 C 组日志留存，A/B/D 已覆盖；见[归档](diagnostics/native-query-onsite-v241-20261223/README.md)。** AE 1.6.1170，第三人称站立，沿用同一存档和加载顺序。每组使用相同 DLL 和 02 面板设置，开启详细跟踪与投影。关闭全局记录器、世界时间线、常驻图。每次换组完全重启，记录实际 INI、启动构建标识和完整日志。遇到异常立即停组并回到前一组隔离。
+
+**状态说明**　本分组表是历史复测协议与状态记录；当前优先顺序见 [WinDbg 指令采集](#windbg)。若后续重采 D 组，以 [CharacterPanel.v241-C.ini](diagnostics/native-query-onsite-v241-20261223/CharacterPanel.v241-C.ini) 为底，仅把 `NativeQueryMatrixProbe=true`，不要沿用归档 D INI 的 `SourceTimeline=on` 等额外设置。D 原日志已被覆盖，其结果不可引用；A/B/D 用于业务判定须重采。
 
 | 组 | NativeQueryProbe | NativeQueryResourceProbe | NativeQueryMatrixProbe | 检查重点 |
 | --- | --- | --- | --- | --- |
