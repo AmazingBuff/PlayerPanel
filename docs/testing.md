@@ -1,8 +1,78 @@
 # 上机测试与崩溃隔离
 
-[v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
+[WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
 
 正常复测先跑 02。保持同一 DLL、存档、动作包和加载顺序。每次切换配置先备份 `CharacterPanel.log` 和实际 INI，完全退出游戏再重启。记录构建、请求号、前后双手、实际绑定、可见交接和关包后表现。保留录像时间点，不覆盖原存档。崩溃时暂停该组，先按[隔离条例](#probe-isolation)保存现场。
+
+<a id="windbg"></a>
+
+## 下一次上机 · WinDbg 采集 AE 1.6.1170 指令
+
+**待上机确认。** 先采一次运行中游戏的指令快照，无需切换装备、开启面板或重跑 A–D。目标是核对 32633 缺少参数时的回退逻辑，以及 13106 如何使用返回的资源。快照只能说明代码有哪些分支，无法证明某次换装实际走了哪条分支。
+
+### 1. 启动前
+
+- [ ] 备份上轮 `CharacterPanel.log` 和实际 INI。记录游戏版本、MO2 配置名称、插件构建标识。关闭 NativeQueryProbe、NativeQueryResourceProbe、NativeQueryMatrixProbe、WorldEquipProbe、ClipActivateWatch 和 SourceTimeline。
+- [ ] 在 PowerShell 中执行以下命令。已安装 [WinDbg](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/the-amli-debugger) 时跳过第一行。
+
+```powershell
+winget install Microsoft.WinDbg
+New-Item -ItemType Directory -Force -Path C:\PPTrace | Out-Null
+```
+
+- [ ] 通过 MO2 和 SKSE 启动游戏，读入测试存档，稳定后按 Esc 暂停。切换到桌面，在 PowerShell 核对进程、版本和磁盘文件哈希。
+
+```powershell
+$game = Get-Process -Name SkyrimSE
+$game | Select-Object Id, Path, FileVersion
+Get-FileHash -LiteralPath $game.Path -Algorithm SHA256
+```
+
+仅适用与[仓库镜像](../asset/README.md)相同的 AE 1.6.1170，SHA-256 为 `C434208894F07F604B852F29B8EDC3A58C4DE63DE783373733E72B2B73F33BE9`。进程有多个、版本或哈希不符时，先记录差异并停止使用下方地址。
+
+### 2. 非侵入式附加
+
+- [ ] 在 WinDbg 选择 **File → Attach to process**，勾选 **Noninvasive**，选中刚才核对的 SkyrimSE.exe 进程。也可从 PowerShell 执行 `windbg -pv -pn SkyrimSE.exe`，两种方式任选一种。
+- [ ] 在 WinDbg 的 **Command** 窗口执行 `lmvm SkyrimSE`，核对模块名、路径和版本。若找不到模块，执行 `lm` 保存模块列表并用 `qd` 退出。不要猜测地址。
+- [ ] [非侵入式调试](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/noninvasive-debugging--user-mode-)期间游戏线程暂停属预期。不要用 `g`、断点、单步或内存写入。以下命令均在 WinDbg 中执行。
+
+### 3. 保存八个函数的反汇编
+
+先执行第一行，确认 WinDbg 显示已打开日志。若失败，检查目录和写入权限。其余命令按行执行。使用模块名加 RVA 自动适应本次加载基址。每个 [u 命令](https://learn.microsoft.com/en-us/windows-hardware/drivers/debuggercmds/u--unassemble-)的末地址为目标范围最后一个字节。32633 的三个连续展开区段已合并为 517 字节。
+
+```text
+.logopen /t C:\PPTrace\PlayerPanel-AE1170.txt
+.expr /s masm
+lmvm SkyrimSE
+lm m CharacterPanel
+.echo ==== AE 32633 filter ====
+u SkyrimSE+0x53C320 SkyrimSE+0x53C524
+.echo ==== AE 32665 project lookup ====
+u SkyrimSE+0x53D570 SkyrimSE+0x53D634
+.echo ==== AE 32628 query wrapper ====
+u SkyrimSE+0x53C080 SkyrimSE+0x53C0CF
+.echo ==== AE 43625 resource lookup ====
+u SkyrimSE+0x7C5B00 SkyrimSE+0x7C5DF3
+.echo ==== AE 43645 event resolution ====
+u SkyrimSE+0x7C66B0 SkyrimSE+0x7C6829
+.echo ==== AE 32660 resource IDs ====
+u SkyrimSE+0x53D190 SkyrimSE+0x53D33D
+.echo ==== AE 13106 resource consumer ====
+u SkyrimSE+0x193280 SkyrimSE+0x19345F
+.echo ==== AE 63468 load queue ====
+u SkyrimSE+0xBA8C00 SkyrimSE+0xBA8DC9
+.echo ==== PP_CAPTURE_END ====
+.logclose
+```
+
+### 4. 退出、验收与回传
+
+- [ ] 执行完 `.logclose` 后输入 [`qd`](https://learn.microsoft.com/en-us/windows-hardware/drivers/debuggercmds/qd--quit-and-detach-)，确认游戏恢复响应。中途失败也要先关日志再分离，保留错误原文。
+- [ ] 在 `C:\PPTrace\` 找到本轮 TXT。[`.logopen /t`](https://learn.microsoft.com/en-us/windows-hardware/drivers/debuggercmds/-logopen--open-log-file-) 会在文件名中加入进程号和时间。确认包含 SkyrimSE 模块基址、八个 AE 标题、各段指令地址、机器码、助记符和末尾 `PP_CAPTURE_END`。逐段检查是否有读内存失败、`???` 或空输出。只有结束标记不足以判定采集成功。
+- [ ] 若入口直接跳出 SkyrimSE 模块，标出对应 AE ID，保留原输出，必要时另采纯净配置对照。不要把第三方跳转当成原版函数。
+- [ ] 将 TXT、游戏 SHA-256、MO2 配置名、插件构建标识及异常说明一并归档至 `docs/diagnostics/native-query-windbg-日期/`。提交前检查本机路径中的个人信息。无需提交 EXE、完整进程转储或存档。
+
+**判读顺序**　先查 32665 → 32633 的过滤器布局、缺参回退与 `+0x80` 语义，再查 13106 → 43625 → 63468 的资源用途。用 [C 组记录](diagnostics/native-query-onsite-v241-20261223/README.md)对照，Row 0 的未知事件仍保留待证。若仍需核对实际命中或返回资源，再做 D 组。以 C 组 INI 为底，只将 `NativeQueryMatrixProbe` 改为 `true`，避免同时开启世界时间线。下一次启动前备份完整日志和 INI。
 
 <a id="v241"></a>
 

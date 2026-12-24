@@ -16,7 +16,7 @@
 | 起手重复、相位或关包残留 | [DAC](dac.md)记录标记、作用域、恢复与待机实测 |
 | 私有图能做到什么 | [独立行为图](independent-behavior-graph.md)汇总构造、站立投影、G1–G6 和并行验证。严格逐轨精度失败，限已登记例外验收 |
 | 能否交给引擎选动作 | [原生查询可行性](native-animation-query-feasibility.md#resource)记录阶段 2 与 3A 的限制。旧双参数矩阵 507 次零命中，第三参数假设尚待对照，当前仍使用私有图投影 |
-| 下一轮怎么测 | [v241 分组复测](testing.md#v241)先核对意图与旧手位，再测记录表和第三参数。发生[关包崩溃](testing.md#probe-isolation)先排查新增探针 |
+| 下一轮怎么测 | 先按 [WinDbg 指令采集](testing.md#windbg)保存八个函数的运行时反汇编，再决定是否重采 [v241 D 组](testing.md#v241)。发生[关包崩溃](testing.md#probe-isolation)先排查新增探针 |
 
 ## 日志判读
 
