@@ -461,6 +461,36 @@ namespace animation::native_query
             current.generation != 0;
     }
 
+    // Stage 3B observes the manager's default graph only. A successful check
+    // establishes event availability, never permission to invoke the predictor.
+    struct PredictionGate
+    {
+        bool source_current = false;
+        bool manager_present = false;
+        bool index_valid = false;
+        bool same_graph = false;
+        bool third_person = false;
+        bool active = false;
+        bool project_present = false;
+        bool event_resolved = false;
+        std::optional<std::int32_t> event_id;
+    };
+
+    [[nodiscard]] constexpr std::string_view prediction_gate_reason(PredictionGate const& gate)
+    {
+        if (!gate.source_current) return "source-invalid";
+        if (!gate.manager_present) return "manager-missing";
+        if (!gate.index_valid) return "invalid-active-index";
+        if (!gate.same_graph) return "graph-mismatch";
+        if (!gate.third_person) return "third-person-mismatch";
+        if (!gate.active) return "behavior-inactive";
+        if (!gate.project_present) return "project-missing";
+        if (!gate.event_resolved) return "event-unresolved";
+        if (!gate.event_id) return "event-unmapped";
+        if (*gate.event_id < 0) return "invalid-event-id";
+        return "ok";
+    }
+
     struct SourceAdmission
     {
         bool admitted = false;

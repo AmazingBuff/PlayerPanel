@@ -19,6 +19,37 @@ namespace nq = test_plugin::animation::native_query;
 
 namespace
 {
+    void prediction_gate_refuses_unverified_inputs()
+    {
+        nq::PredictionGate gate{};
+        auto check = [&](std::string_view expected) { assert(nq::prediction_gate_reason(gate) == expected); };
+        check("source-invalid");
+        gate.source_current = true;
+        check("manager-missing");
+        gate.manager_present = true;
+        check("invalid-active-index");
+        gate.index_valid = true;
+        check("graph-mismatch");
+        gate.same_graph = true;
+        check("third-person-mismatch");
+        gate.third_person = true;
+        check("behavior-inactive");
+        gate.active = true;
+        check("project-missing");
+        gate.project_present = true;
+        check("event-unresolved");
+        gate.event_resolved = true;
+        check("event-unmapped");
+        gate.event_id = -1;
+        check("invalid-event-id");
+        gate.event_id = 0;
+        check("ok");
+        gate.event_id = 123;
+        check("ok");
+        gate.same_graph = false;
+        check("graph-mismatch");
+    }
+
     void intent_maps_to_an_admitted_default_object()
     {
         using animation::ActionKind;
@@ -201,6 +232,7 @@ namespace
 
 int main()
 {
+    prediction_gate_refuses_unverified_inputs();
     intent_maps_to_an_admitted_default_object();
     m2_uses_the_projected_segment_then_drops_the_override();
     probe_gates_missing_default_object_before_the_call();
@@ -212,5 +244,5 @@ int main()
     matrix_grid_and_session_cap_are_bounded();
     resource_container_header_matches_the_engine_layout();
     filter_variants_change_only_the_integer_mounted_field();
-    std::cout << "native query probe: 11 constraint cases passed\n";
+    std::cout << "native query probe: 12 constraint cases passed\n";
 }

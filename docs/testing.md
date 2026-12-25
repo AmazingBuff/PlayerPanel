@@ -1,14 +1,59 @@
 # 上机测试与崩溃隔离
 
-[WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
+[v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
 
 正常复测先跑 02。保持同一 DLL、存档、动作包和加载顺序。每次切换配置先备份 `CharacterPanel.log` 和实际 INI，完全退出游戏再重启。记录构建、请求号、前后双手、实际绑定、可见交接和关包后表现。保留录像时间点，不覆盖原存档。崩溃时暂停该组，先按[隔离条例](#probe-isolation)保存现场。
 
+<a id="v242"></a>
+
+## v242 · 3B 活动图与事件检查
+
+WinDbg 与 A/B 分开运行。先单独完成下面的 WinDbg 采集，再退出调试器并重启游戏做 A/B。**不必重跑 3A 或 D 组。**
+
+### 1. 采集 3B 调用链
+
+沿用[版本核对与非侵入式附加](#windbg)的第 1、2 步，所有原生探针关闭。用以下命令替换第 3 步的旧命令块。按行执行，最后在命令窗口单独输入 `qd`，确认游戏恢复。按第 4 步验收本轮 **9 段**，保存完整日志。优先核查 32696 到 63374 的寄存器和栈参数、63374 的图下标与锁、63595 项目映射、63923 和 32696 两套记录的写入与释放。65237 是长函数，保留全部分支。
+
+```text
+.logopen /t C:\PPTrace\PlayerPanel-3B-AE1170.txt
+.expr /s masm
+lmvm SkyrimSE
+lm m CharacterPanel
+.echo ==== AE 44448 caller ====
+u SkyrimSE+0x7F9990 SkyrimSE+0x7F99CC
+.echo ==== AE 32693 request ====
+u SkyrimSE+0x53FA70 SkyrimSE+0x53FBD9
+.echo ==== AE 32696 conversion ====
+u SkyrimSE+0x53FD20 SkyrimSE+0x53FF1B
+.echo ==== AE 63374 manager ====
+u SkyrimSE+0xBA4E30 SkyrimSE+0xBA4F11
+.echo ==== AE 63595 project event ====
+u SkyrimSE+0xBB31B0 SkyrimSE+0xBB3361
+.echo ==== AE 63859 adapter ====
+u SkyrimSE+0xBC32D0 SkyrimSE+0xBC3333
+.echo ==== AE 65232 traversal setup ====
+u SkyrimSE+0xC28AF0 SkyrimSE+0xC28CAA
+.echo ==== AE 65237 traversal ====
+u SkyrimSE+0xC28F30 SkyrimSE+0xC29FC9
+.echo ==== AE 63923 collector ====
+u SkyrimSE+0xBC72E0 SkyrimSE+0xBC7449
+.echo ==== PP_CAPTURE_END ====
+.logclose
+```
+
+### 2. 同一 DLL 的 A/B 对照
+
+- [ ] A 使用 [v241 B 配置](diagnostics/native-query-onsite-v241-20261223/CharacterPanel.v241-B.ini)，显式加 `NativeQueryPredictionGateProbe=false`。B 仅改此项为 `true`。两组均保持 `DetailedAnimationTrace=true`、`NativeQueryProbe=true`，关闭资源、矩阵、时间线和其他新增探针。
+- [ ] 第三人称站立，左法术右剑，开包卸剑、装剑、再卸剑，每次等待待机稳定。关包检查世界动作，再做左盾右剑对照。每组退出后立即分别保存日志和 INI。挂起、崩溃或动作退化时停止 B，按[隔离条例](#probe-isolation)回退 A。
+- [ ] A 无 `ANIMATION NATIVE PREDICTION`。B 按 `actor/request/source-generation` 对齐每条 `phase=default-object` 与一条预测检查记录，待机跳过。两组对比动作顺序、关包、异常及原有事件解析。所有 B 行均应有 `prediction-called=false`。
+- [ ] 核对 `active-index`、`graphs`、`project`、`event`、`panel-event`、`event-id`。同项目同事件 ID 应稳定，0 合法。优先看 `Unequip`。若 `graph-mismatch`，保留视角和请求号，先查默认图选择。若 `event-unmapped`，用 `lookup` 区分表不可读、链超限和确实未命中。不要用投影事件补值。
+- [ ] `current-bindings` 只列活动节点中的 clip 绑定索引，最多检查 256 个节点、记录 32 项。`partial=true` 时基线不完整。记录存在不证明片段有姿态贡献。`mapped=true` 仅说明真实角色的事件可在该项目找到，不能判 3B 预测通过。后续仍需[预测与世界参照对照](native-animation-query-feasibility.md#prediction)。
+
 <a id="windbg"></a>
 
-## 下一次上机 · WinDbg 采集 AE 1.6.1170 指令
+## WinDbg 通用步骤与 3A 历史命令
 
-**待上机确认。** 先采一次运行中游戏的指令快照，无需切换装备、开启面板或重跑 A–D。目标是核对 32633 缺少参数时的回退逻辑，以及 13106 如何使用返回的资源。快照只能说明代码有哪些分支，无法证明某次换装实际走了哪条分支。
+**3A 已归档，3B 使用上方九段命令。** 先采一次运行中游戏的指令快照，无需切换装备、开启面板或重跑 A–D。目标是核对 32633 缺少参数时的回退逻辑，以及 13106 如何使用返回的资源。快照只能说明代码有哪些分支，无法证明某次换装实际走了哪条分支。
 
 ### 1. 启动前
 

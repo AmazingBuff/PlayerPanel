@@ -8,8 +8,8 @@
 // 32628 -> 32665 -> 32633 -> 32660 and writes 12-byte BSResource::ID records into a
 // caller-owned container. Neither call dispatches, writes the player, advances a graph or
 // replaces a manager. This file never calls 13106, 63468, 41557 (Process),
-// NotifyAnimationGraph or any graph setter, and never touches the player's variable table
-// or animation graph manager.
+// NotifyAnimationGraph or any graph setter. Stage 3B snapshots manager state
+// under its update lock and never calls the prospective traversal.
 //
 // The opt-in matrix compares two hand fields against the same pair plus the
 // resource table mounted parameter. All results are observational.
@@ -23,7 +23,10 @@
 #include "RE/B/BGSDefaultObjectManager.h"
 #include "RE/B/BGSAction.h"
 #include "RE/B/BSFixedString.h"
+#include "RE/B/BSAnimationGraphManager.h"
 #include "RE/B/BShkbAnimationGraph.h"
+#include "RE/B/BSFadeNode.h"
+#include "RE/H/hkbClipGenerator.h"
 #include "RE/C/CRC.h"
 #include "RE/F/FixedStrings.h"
 #include "RE/H/hkbBehaviorGraph.h"
@@ -148,6 +151,7 @@ namespace animation
         {
             bool found = false;
             void* value = nullptr;
+            std::uintptr_t value_address = 0;
             std::uint32_t bucket_count = 0;
             void* buckets = nullptr;
             void* sentinel = nullptr;
@@ -185,17 +189,17 @@ namespace animation
         // are zeroed), then each node compares the interned key qword by identity and walks
         // the chain until the sentinel at mapBase+0x18 (= table+0x20). 32665's h[0] loop
         // stops at the sentinel, never at null.
-        ProjectSlot lookup_project_slot(std::uintptr_t a_table, std::uintptr_t a_key) noexcept
+        ProjectSlot lookup_map_slot(std::uintptr_t a_table, std::uintptr_t a_key) noexcept
         {
             ProjectSlot slot;
-            if (!a_table || !readable(reinterpret_cast<void const*>(a_table), 0x38))
+            if (!a_table || !readable(reinterpret_cast<void const*>(a_table), 0x30))
             {
                 slot.reason = "table-unreadable";
                 return slot;
             }
-            std::memcpy(&slot.bucket_count, reinterpret_cast<void const*>(a_table + 0x14), 4);
-            slot.buckets = reinterpret_cast<void*>(read_slot(a_table + 0x30));
-            slot.sentinel = reinterpret_cast<void*>(read_slot(a_table + 0x20));
+            std::memcpy(&slot.bucket_count, reinterpret_cast<void const*>(a_table + 0x0C), 4);
+            slot.buckets = reinterpret_cast<void*>(read_slot(a_table + 0x28));
+            slot.sentinel = reinterpret_cast<void*>(read_slot(a_table + 0x18));
             if (slot.bucket_count == 0 || slot.bucket_count > (1u << 20) || !slot.buckets)
             {
                 slot.reason = "map-uninitialised";
@@ -225,9 +229,9 @@ namespace animation
                 }
                 if (read_slot(node) == a_key)
                 {
-                    slot.value = reinterpret_cast<void*>(read_slot(node + 0x08));
-                    slot.found = slot.value != nullptr;
-                    slot.reason = slot.found ? "ok" : "null-value";
+                    slot.value_address = node + 8;
+                    slot.found = true;
+                    slot.reason = "ok";
                     return slot;
                 }
                 const std::uintptr_t next = read_slot(node + 0x10);
@@ -694,6 +698,106 @@ namespace animation
                 context.graph_right, context.graph_left);
         }
 
+        struct PredictionSnapshot
+        {
+            nq::PredictionGate gate;
+            std::uint32_t index = UINT32_MAX;
+            std::uint32_t graphs = 0;
+            std::string project;
+            std::string_view lookup = "not-run";
+            std::array<std::uint16_t, 32> bindings{};
+            std::size_t count = 0;
+            bool partial = true;
+        };
+
+        void snapshot_bindings(RE::NodeList const* nodes, PredictionSnapshot& result)
+        {
+            if (!readable(nodes, sizeof(*nodes)) || nodes->size() <= 0) return;
+            const auto size = static_cast<std::size_t>(nodes->size());
+            const auto limit = std::min<std::size_t>(size, 256);
+            if (!readable(nodes->data(), limit * sizeof(RE::hkbNodeInfo))) return;
+            result.partial = size > limit;
+            const auto clip_type = RE::VTABLE_hkbClipGenerator[0].address();
+            for (std::size_t i = 0; i < limit; ++i)
+            {
+                auto const* node = nodes->data()[i].nodeClone;
+                if (!node) continue;
+                if (!readable(node, sizeof(void*))) { result.partial = true; continue; }
+                if (first_qword(node) != clip_type) continue;
+                auto const* clip = static_cast<RE::hkbClipGenerator const*>(node);
+                if (result.count == result.bindings.size() || !readable(clip, sizeof(*clip)))
+                {
+                    result.partial = true;
+                    break;
+                }
+                result.bindings[result.count++] = clip->animationBindingIndex;
+            }
+        }
+
+        void inspect_prediction_gate(NativeQueryProbeContext const& context, RE::Actor& source,
+            RE::BSFixedString const* event, PredictionSnapshot& result)
+        {
+            auto& gate = result.gate;
+            gate.source_current = context.request && context.source_generation &&
+                context.actor_id == source.GetFormID() && context.graph;
+            if (!gate.source_current) return;
+            RE::BSTSmartPointer<RE::BSAnimationGraphManager> manager;
+            gate.manager_present = source.GetAnimationGraphManager(manager) && manager;
+            if (!gate.manager_present) return;
+            auto const* root = source.Get3D(false);
+            auto& runtime = manager->GetRuntimeData();
+            const RE::BSSpinLockGuard guard(runtime.updateLock);
+            result.index = runtime.activeGraph;
+            result.graphs = manager->graphs.size();
+            gate.index_valid = result.index < result.graphs && result.graphs <= 64 &&
+                readable(manager->graphs.data(), result.graphs * sizeof(manager->graphs[0]));
+            if (!gate.index_valid) return;
+            auto const* graph = manager->graphs[result.index].get();
+            gate.same_graph = graph == context.graph && readable(graph, sizeof(*graph)) && graph->holder == &source;
+            if (!gate.same_graph) return;
+            gate.third_person = root && graph->rootNode == root;
+            if (!gate.third_person) return;
+            auto const* behavior = graph->characterInstance.behaviorGraph.get();
+            gate.active = readable(behavior, sizeof(*behavior)) && behavior->isActive;
+            if (!gate.active) return;
+            snapshot_bindings(behavior->activeNodes, result);
+            auto const* db = graph->projectDBData;
+            bool truncated = false;
+            gate.project_present = readable(db, sizeof(*db)) &&
+                read_interned_string(first_qword(&graph->projectName), 128, result.project, truncated) &&
+                !truncated && !result.project.empty();
+            if (!gate.project_present) return;
+            gate.event_resolved = event && !event->empty();
+            if (!gate.event_resolved) return;
+            // 63595 uses the project's event map, not the local behavior name index.
+            // Its mapped value is an int32, including valid ID zero.
+            auto const slot = lookup_map_slot(reinterpret_cast<std::uintptr_t>(&db->unkA0), first_qword(event));
+            result.lookup = slot.reason;
+            if (slot.found)
+            {
+                std::int32_t id;
+                std::memcpy(&id, reinterpret_cast<void const*>(slot.value_address), sizeof(id));
+                gate.event_id = id;
+            }
+        }
+
+        void log_prediction_gate(NativeQueryProbeContext const& context, RE::Actor& source,
+            RE::BSFixedString const* event)
+        {
+            PredictionSnapshot snapshot;
+            inspect_prediction_gate(context, source, event, snapshot);
+            const auto reason = nq::prediction_gate_reason(snapshot.gate);
+            std::string bindings;
+            for (std::size_t i = 0; i < snapshot.count; ++i)
+                bindings += fmt::format("{}{}", i ? "," : "", snapshot.bindings[i]);
+            logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} phase=gate "
+                "scope=real-actor active-index={} graphs={} project='{}' event='{}' panel-event='{}' "
+                "event-id={} lookup={} current-bindings=[{}] partial={} mapped={} reason={} prediction-called=false",
+                context.actor_id, context.request, context.source_generation, snapshot.index, snapshot.graphs,
+                snapshot.project, event ? event->c_str() : "", context.panel_event,
+                snapshot.gate.event_id.value_or(-1), snapshot.lookup, bindings, snapshot.partial, reason == "ok", reason);
+        }
+
         void probe_resource_query(NativeQueryProbeContext const& context, RE::Actor& source,
             std::uint32_t requested, RE::BSFixedString const* resolved_event)
         {
@@ -726,7 +830,13 @@ namespace animation
             const auto table = read_slot(REL::ID(ResourceTableGlobalID).address());
             const auto data_global = read_slot(REL::ID(ResourceDataGlobalID).address());
             const auto project_data = first_qword(&project);
-            const auto slot = lookup_project_slot(table, project_data);
+            auto slot = lookup_map_slot(table + 8, project_data);
+            if (slot.found)
+            {
+                slot.value = reinterpret_cast<void*>(read_slot(slot.value_address));
+                slot.found = slot.value != nullptr;
+                if (!slot.found) slot.reason = "null-value";
+            }
             if (!slot.found || !project_data || !readable(slot.value, 0x18))
             {
                 logger::warn("ANIMATION NATIVE RESOURCE actor={:08x} request={} phase=diag "
@@ -836,6 +946,8 @@ namespace animation
             if (!resolved)
                 logger::warn("ANIMATION NATIVE QUERY actor={:08x} request={} phase=result dobj={} outcome=unresolved "
                     "event-out-discarded=true", a_context.actor_id, a_context.request, requested);
+            if (native_query_prediction_gate_probe())
+                log_prediction_gate(a_context, a_source, resolved ? &event_out : nullptr);
             probe_resource_query(a_context, a_source, requested, resolved ? &event_out : nullptr);
         }
         catch (...)

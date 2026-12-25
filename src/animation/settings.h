@@ -152,6 +152,7 @@ namespace animation
     // iLeftHandType/iRightHandType query matrix. Requires NativeQueryResourceProbe and
     // NativeQueryProbe; never writes or dispatches. Restart after changing.
     [[nodiscard]] bool native_query_matrix_probe();
+    [[nodiscard]] bool native_query_prediction_gate_probe();
     // 2026-12-08 A/B: `weapon-type` (default, the shipped 4/4 pre-write) or `observed` (the 4/0
     // group, which keeps the source graph's own iRightHandEquipped). Restart after changing.
     [[nodiscard]] behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_equipped();
