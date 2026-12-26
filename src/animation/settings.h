@@ -153,6 +153,11 @@ namespace animation
     // NativeQueryProbe; never writes or dispatches. Restart after changing.
     [[nodiscard]] bool native_query_matrix_probe();
     [[nodiscard]] bool native_query_prediction_gate_probe();
+    // v243 stage-3B prediction call (2026-12-26, default off): after the v242 gate passes,
+    // call the audited AE 1.6.1170 candidate 32696 once with the resolved default-object
+    // event and log the raw 0x20-byte records. Follows the C-3B-PRED v1 contract; never
+    // dispatches, writes a graph or changes the animation controller. Restart after changing.
+    [[nodiscard]] bool native_query_prediction_probe();
     // 2026-12-08 A/B: `weapon-type` (default, the shipped 4/4 pre-write) or `observed` (the 4/0
     // group, which keeps the source graph's own iRightHandEquipped). Restart after changing.
     [[nodiscard]] behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_equipped();

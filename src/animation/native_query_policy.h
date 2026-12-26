@@ -491,6 +491,38 @@ namespace animation::native_query
         return "ok";
     }
 
+    // v243 (C-3B-PRED v1): the v242 gate alone is not enough to call 32696. The call is
+    // admitted only when the activeNodes scan found no inactive state machine, no state
+    // machine whose randomTransitionEventID equals the event id (the one audited graph
+    // write branch), the pseudo-random generator state is readable for the before/after
+    // snapshot, and the binding snapshot is not partial. The ordering below fixes the
+    // reported reason when several guards fail at once.
+    struct PredictionCallAdmission
+    {
+        bool admitted = false;
+        std::string_view reason;
+    };
+
+    [[nodiscard]] constexpr PredictionCallAdmission admit_prediction_call(PredictionGate const& a_gate,
+        bool a_baseline_partial, bool a_state_machine_inactive, bool a_random_transition_event,
+        bool a_prng_readable) noexcept
+    {
+        const auto gate = prediction_gate_reason(a_gate);
+        if (gate != "ok") return { false, gate };
+        if (a_baseline_partial) return { false, "baseline-partial" };
+        if (a_state_machine_inactive) return { false, "state-machine-inactive" };
+        if (a_random_transition_event) return { false, "random-transition-event" };
+        if (!a_prng_readable) return { false, "prng-unreadable" };
+        return { true, "ok" };
+    }
+
+    inline constexpr std::size_t PredictionCallRecordLimit = 16;
+
+    [[nodiscard]] constexpr bool prediction_call_truncated(std::size_t a_count) noexcept
+    {
+        return a_count > PredictionCallRecordLimit;
+    }
+
     struct SourceAdmission
     {
         bool admitted = false;

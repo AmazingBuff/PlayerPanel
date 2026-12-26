@@ -228,6 +228,49 @@ namespace
         const nq::FilterCase mounted{ 9, 1, 1 };
         assert(mounted.size() == 3 && mounted.mounted == 1);
     }
+
+    // v243 C-3B-PRED v1: the v242 gate alone is not enough. A partial binding baseline,
+    // an inactive state machine, a state machine whose randomTransitionEventID equals the
+    // event id, or an unreadable pseudo-random generator state each refuse the 32696 call.
+    void prediction_call_admission_requires_gate_and_clean_scans()
+    {
+        nq::PredictionGate gate{};
+        gate.source_current = true;
+        gate.manager_present = true;
+        gate.index_valid = true;
+        gate.same_graph = true;
+        gate.third_person = true;
+        gate.active = true;
+        gate.project_present = true;
+        gate.event_resolved = true;
+        gate.event_id = 144;
+        const auto admitted = nq::admit_prediction_call(gate, false, false, false, true);
+        assert(admitted.admitted && admitted.reason == "ok");
+        assert(nq::admit_prediction_call(gate, true, false, false, true).reason == "baseline-partial");
+        assert(nq::admit_prediction_call(gate, false, true, false, true).reason == "state-machine-inactive");
+        assert(nq::admit_prediction_call(gate, false, false, true, true).reason == "random-transition-event");
+        assert(nq::admit_prediction_call(gate, false, false, false, false).reason == "prng-unreadable");
+        gate.event_id = 0;
+        assert(nq::admit_prediction_call(gate, false, false, false, true).admitted);
+        gate.event_id = -1;
+        assert(nq::admit_prediction_call(gate, false, false, false, true).reason == "invalid-event-id");
+        gate.event_id.reset();
+        assert(nq::admit_prediction_call(gate, false, false, false, true).reason == "event-unmapped");
+        gate.event_id = 2;
+        gate.active = false;
+        assert(nq::admit_prediction_call(gate, true, true, true, false).reason == "behavior-inactive");
+    }
+
+    // The record log is capped at 16 rows per call; a longer result is flagged truncated
+    // and the remaining rows are not emitted.
+    void prediction_call_records_are_capped_at_sixteen()
+    {
+        assert(nq::PredictionCallRecordLimit == 16);
+        assert(!nq::prediction_call_truncated(0));
+        assert(!nq::prediction_call_truncated(1));
+        assert(!nq::prediction_call_truncated(16));
+        assert(nq::prediction_call_truncated(17));
+    }
 }
 
 int main()
@@ -244,5 +287,7 @@ int main()
     matrix_grid_and_session_cap_are_bounded();
     resource_container_header_matches_the_engine_layout();
     filter_variants_change_only_the_integer_mounted_field();
-    std::cout << "native query probe: 12 constraint cases passed\n";
+    prediction_call_admission_requires_gate_and_clean_scans();
+    prediction_call_records_are_capped_at_sixteen();
+    std::cout << "native query probe: 14 constraint cases passed\n";
 }
