@@ -8,7 +8,7 @@
 
 ## v246 · 3B 独立私有壳预测（C-3B-PRIV v1）
 
-**代码已提交（`56cd654`）；契约已冻结（`823d903` + 修订）；待干净构建核验与上机。** 契约：[C-3B-PRIV v1](diagnostics/native-query-v246-contract-20261226/README.md)。本轮在每次预测新建的独立私有壳（`BShkbAnimationGraph` 内嵌私有 `hkbCharacter` + 独立私有 `hkbBehaviorGraph`）上直接调用引擎 `63595`，**探针代码完全不调用 32696**，只允许消耗私有壳自己的 PRNG。
+**已上机（2026-12-26）：L1 PASS（3/3 私有壳调用，世界图零变化），L2 为 2 CONSISTENT + 1 EMPTY（`Unequip` 在 S0 变量下返回空）。** 归档：[native-query-v246-20261226](diagnostics/native-query-v246-20261226/README.md)。 契约：[C-3B-PRIV v1](diagnostics/native-query-v246-contract-20261226/README.md)。本轮在每次预测新建的独立私有壳（`BShkbAnimationGraph` 内嵌私有 `hkbCharacter` + 独立私有 `hkbBehaviorGraph`）上直接调用引擎 `63595`，**探针代码完全不调用 32696**，只允许消耗私有壳自己的 PRNG。
 
 - [ ] **部署与配置**：退出游戏后安装 v246 DLL/PDB。INI 使用与 v245-B 相同的 B 档（`CharacterPanel.ini` 哈希 `E0AD9529…`），确认以下开关实读为 true：`NativeQueryProbe=true`、`NativeQueryPredictionGateProbe=true`、`NativeQueryPredictionProbe=true`、`DetailedAnimationTrace=true`、`PanelClipProjection=true`（私有壳隔离钩子依赖它，缺省则安全拒绝 `private-shell-hooks-unavailable`），`IndependentGraph=off`。完全重启游戏。
 - [ ] **上机步骤（单档 B，不跑 A 档）**：

@@ -15,8 +15,8 @@
 | 替换包或历史挂点不符 | [OAR 与 IED](oar-hooks.md)区分条件拒绝、历史读取和最终绑定 |
 | 起手重复、相位或关包残留 | [DAC](dac.md)记录标记、作用域、恢复与待机实测 |
 | 私有图能做到什么 | [独立行为图](independent-behavior-graph.md)汇总构造、站立投影、G1–G6 和并行验证。严格逐轨精度失败，限已登记例外验收 |
-| 能否交给引擎选动作 | [3A](native-animation-query-feasibility.md#resource)仅提供资源候选。当前保留私有图投影；3B 已查明在真实世界图上无法保证零 PRNG 变化，**v246 改在独立私有壳上调用引擎 63595 预测**（已提交 `56cd654`，构建与上机待做）：要求世界图 PRNG/clone 字段/bindings/变量 words 零变化并带进程内熔断，预测结果直接记录片段名用于对照 |
-| 下一轮怎么测 | 按 [v246 私有壳预测步骤](testing.md#v246) 与 [C-3B-PRIV v1](diagnostics/native-query-v246-contract-20261226/README.md) 测试：装 v246 DLL、保持 `PanelClipProjection=true` 与 B 档探针开关，第三人称右手剑+左手法术开包→左手装盾→停留 2 秒→关包，再依次测卸盾（Unequip）与装剑（WeapEquip）。判据看 L1（所有 snapshot 全 `equal=true`、至少一次实际私有壳调用、0 `[E]`）与 L2（`phase=record name=` 是否命中同请求投影片段名） |
+| 能否交给引擎选动作 | [3A](native-animation-query-feasibility.md#resource)仅提供资源候选。当前保留私有图投影；**3B 在独立私有壳上已验证可行**：v246 对私有壳调用 63595，3/3 实际调用全部世界图零变化（PRNG/clone/bindings/变量 words 全等，L1 PASS，13–16 µs/次）；其中 `WeapOutLeftReplaceForceEquip`（`Shd_Equip_1HMOut`）与 `WeapEquip`（`DG_1hmEquip`）预测节点名与面板投影**完全一致**，`Unequip` 因源图 S0 变量未处于收刀前语境返回 `count=0`（L2-EMPTY）。真实世界图直调不可行，私有壳路线可行 |
+| 下一轮怎么测 | v246 已上机通过 L1（[归档](diagnostics/native-query-v246-20261226/README.md)），无需重跑。下一轮（**v247 候选，待预注册**）：在私有壳调用 63595 前，把该请求推导出的动作前虚拟手型/意图变量只写入私有壳（世界图继续零变化），补齐 `Unequip` 等收刀类意图的预测，并输出 `.hkx` 绑定路径与 W1 世界参照对照 |
 
 ## 日志判读
 
