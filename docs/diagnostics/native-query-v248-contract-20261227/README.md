@@ -1,6 +1,6 @@
 # v248 预注册 · 独立 W1/W2 世界参照、图码修正与原始片段三方对照（`C-3B-WREF v1`）
 
-> **状态：预注册已冻结；尚未实现与上机。**
+> **状态：预注册已冻结；已实现与部署，待上机（代码 commit c3eb773，部署后文档 commit 不改判据正文；构建身份 CharacterPanel-scenegraph-v248-world-ref-20261227-c3eb773526-cl94faaed0c6-20261226T172654Z，DLL SHA-256 7D2801510B78F67BC2D99266BB6067DE0040874468C485C63FC0E37627F96943，部署包 dist/native-query-v248-20261227/，v247 回退备份 dist/deploy-backup-20261227-v247-v248pre/）。**
 > 本文件经提交冻结后，§1–§7 正文与判据不得因实现困难或上机结果而修改；如实现中发现代码事实与本文不符导致无法编译或无法安全执行，必须停止实现并另起修订契约，不得私改判据。
 > 基线：v247（`C-3B-PRIV-CTX v1`，HEAD `9ee7fa6`）已达成 L1 PASS 与「预测与面板私有图投影 P 一致」的 L2 里程碑（见 [`native-query-v247-20261226/README.md`](../native-query-v247-20261226/README.md) 与补充审计 [`engine-63595-semantics.md`](../native-query-v247-20261226/engine-63595-semantics.md)）。本契约的判据与上机流程为全新独立预注册。
 
