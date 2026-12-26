@@ -123,7 +123,7 @@
 
 ### 7.1 写点结论（63859 路径，修正后）
 
-- `[graph+0x9C]=1`：仅 `ctx+0x0B != 0` 才执行（L880–882 `cmp byte [r14+0Bh],0; je ...; mov byte [rbx+9Ch],1`）。本路径 ctx+0x0B=0（§6）→ **不触发**。
+- `[node+0x9C]=1`（递归节点字段，非顶层 `hkbBehaviorGraph`）：在读取 `+0x60` 子数组、`+0x68` 数量、`+0x5A` flags 的递归节点分支里（`rbx` 为当前节点），仅 `ctx+0x0B != 0` 才执行（L880–882 `cmp byte [r14+0Bh],0; je ...; mov byte [rbx+9Ch],1`）。本路径 ctx+0x0B=0（§6）→ **不触发**。
 - `0xADE960`（写 `stateMachine+0xFC=-1`）：受 L945–951 门（`cmp word [r13+8],0; je skip; cmp byte [r14+9],0; jne skip`）→ 本路径 meta+8=0（= ctx+9!=0 = 0）→ **不调用**。
 - `0xAC1660` / `0xAE8510`（`0xAE8510` 写 `[node+0x80]` 数组）：受 L805–814 同一门（`cmp word [r13+8],0; je; cmp byte [r14+9],0; jne`）→ **不调用**。
 - 其余写点：本地栈与 `[rsi+8]`（state 字段保存/恢复，L773、L988、L1029、L1736）、scratch 表插入/扩容、TLS 分配器簿记（`TlsGetValue([0x31B14D4])`，L741、L1159、L1225、L1284、L1347、L1461、L1511、L1702 等，写 `[rax+0x18]` 等）、adapter 回调写调用方 sink —— 均非 graph/世界状态。

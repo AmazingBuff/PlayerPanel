@@ -180,9 +180,9 @@
 
 ### 阶段 3B　用已有图预测指定动作
 
-**v242 只检查调用前条件。** [探针](../src/animation/native_query_probe.cpp)在 43645 后独立查看真实角色的默认图、第三人称根节点、活动行为图、当前绑定和项目事件表。按 63595 的历史审计核对 `ProjectDBData+0xA0` 的映射，不使用局部事件索引替代。2026-12-26 已上机（[归档](diagnostics/native-query-v242-20261226/README.md)）：A 组 0 条；B 组 9 条 `phase=gate prediction-called=false reason=ok`（Unequip=144 ×4、WeapEquip=2 ×4、ShdEquip=21 ×1），门控路径成立，不等于 3B 通过。同轮九段反汇编复核了调用约定：32696→63374 为 `rdx=request`、`r8d=图下标`（-1 取 `manager+0xB0`）；63374 取 `manager+0xA0` 可重入自旋锁并在返回前释放。确认容器所有权、锁与共享状态影响之前，不调用 32693、32696 或深层遍历函数。
+**v242 只检查调用前条件。** [探针](../src/animation/native_query_probe.cpp)在 43645 后独立查看真实角色的默认图、第三人称根节点、活动行为图、当前绑定和项目事件表。按 63595 的历史审计核对 `ProjectDBData+0xA0` 的映射，不使用局部事件索引替代。2026-12-26 已上机（[归档](diagnostics/native-query-v242-20261226/README.md)）：A 组 0 条；B 组 9 条 `phase=gate prediction-called=false reason=ok`（Unequip=144 ×4、WeapEquip=2 ×4、ShdEquip=21 ×1），门控路径成立，不等于 3B 通过。同轮九段反汇编复核了调用约定：32696→63374 为 `rdx=request`、`r8d=图下标`（-1 取 `manager+0xB0`）；63374 取 `manager+0xA0` 可重入自旋锁并在返回前释放。审计同时确认了容器所有权（调用方局部 `BSScrapArray`）、锁与写点边界（[九段判读](diagnostics/native-query-v242-20261226/windbg-nine-segment-audit.md)）；v243 之前不调用 32693、32696 或深层遍历函数。
 
-[v243 预注册草案](diagnostics/native-query-v243-contract-20261226/README.md) 已登记（2026-12-26），待评审；评审通过前不实现、不调用。
+[v243 预注册（C-3B-PRED v1）](diagnostics/native-query-v243-contract-20261226/README.md) 已于 2026-12-26 评审通过并实现（`23e640f`）：仅当 v242 gate 通过、activeNodes 状态机扫描（`isActive`、`randomTransitionEventID`）、PRNG 可读与绑定基线条目完整后，调用 32696 一次并记录原始字段（见 [v243 上机步骤](testing.md#v243)）。仍不调用 44448、32693 或深层遍历函数。
 
 **要求**　核对角色、第三人称项目、活动图和事件映射。先用世界侧自然可执行的动作比较预测前的当前片段、预测结果、正常操作后实际片段。再测 2a–2d。M2 暂停期间按 S0 查询，并与另采的 W1 收剑片段比较。不得用关包后世界自动发生的法术 Equip 作为正确预测。对同一冻结窗口做无查询、单次查询和重复查询对照。
 
@@ -283,7 +283,7 @@ M1–M3 用于第一轮决策。**M2 是判断能否用原生查询替代私有�
 | 方案要求改写真实玩家，或只能照搬左手法术 Equip | 此场景不接管。保留先收剑的展示要求，继续调查缺失上下文 |
 | 多条路线均通过 | 比较隔离性、复杂度、可维护性和开销。移除私有图作为可选优化单独决策 |
 
-**当前下一步**　v242 3B 门控与 WinDbg 九段已于 2026-12-26 上机归档（[归档](diagnostics/native-query-v242-20261226/README.md)，门控 9/9 通过，不等于 3B 通过）。下一步完成九段反汇编判读并据此决定是否预注册 3B 预测调用（v243）；确认前仍不调用 32693、32696 或深层遍历函数。D 组可独立补测资源 ID，不阻塞本轮。
+**当前下一步**　v242 3B 门控与 WinDbg 九段已归档（[归档](diagnostics/native-query-v242-20261226/README.md)，门控 9/9 通过，不等于 3B 通过）。v243 预测调用探针（C-3B-PRED v1）已评审通过并实现（`23e640f`，2026-12-26），按 [v243 上机步骤](testing.md#v243) 先单次触发再 A/B；只允许契约内的 32696 单次调用，仍不调用 44448、32693 或深层遍历函数。D 组可独立补测资源 ID，不阻塞本轮。
 
 <a id="driver"></a>
 

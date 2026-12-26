@@ -1,6 +1,6 @@
 # v243 预注册 · 3B 预测调用探针（C-3B-PRED v1，2026-12-26）
 
-**状态：草案，待评审。未实现，未授权上机。** 本文只登记实验契约（调用对象、前置门、日志、判据与停止规则）；评审通过后才实现、构建、部署。
+**状态：已评审通过（2026-12-26）；已实现（v243，commit `23e640f`，构建 `CharacterPanel-scenegraph-v243-prediction-call-20261226-23e640f1e1-cl94faaed0c6-20261226T065250Z`，离线 `native_query_probe_test` 14/14）；待上机。** 本文登记实验契约（调用对象、前置门、日志、判据与停止规则）；实现说明见 §11。
 
 依据：v242 调用前门控已上机（[归档](../native-query-v242-20261226/README.md)：A 组 0 条、B 组 9/9 条 `phase=gate prediction-called=false reason=ok`）；2026-12-26 的 WinDbg 九段与离线 callee 审计（[判读](../native-query-v242-20261226/windbg-nine-segment-audit.md)）给出了调用约定、容器所有权、锁与共享写边界。这两项是所有“调用 32696/32693”动作的前置。
 
@@ -42,7 +42,7 @@
 
 审计已确认的本路径写点（上面几条前置的依据）：
 
-- `65237` 的 `[graph+0x9C]=1` 受 `ctx+0x0B` 门控；63859 构造的 ctx `+0x0B=0`，不触发。
+- `65237` 递归节点分支的 `[node+0x9C]=1`（`rbx` 为当前节点，读取 `+0x60` 子数组/`+0x68` 数量/`+0x5A` flags 的分支；非顶层 `hkbBehaviorGraph`）受 `ctx+0x0B` 门控；63859 构造的 ctx `+0x0B=0`，不触发。
 - `0xADE960`（写 `[stateMachine+0xFC]=-1`）与 `0xAE8510`（写 blender 类 `[node+0x80]` 数组）被 `meta+8`（= `ctx+9 != 0`）门控；63859 的 ctx `+9=0`，不调用。
 - 可达深层（`0xBC7080 → 0xBC8260 → 0xADB6C0`）的写只在局部/输出容器、TLS scratch、引用计数、本地 hctx/adapter/meta；唯一 graph 内写是 `0xADECA0` 的 PRNG，且仅在 `eventID == stateMachine.randomTransitionEventID` 分支（上面的 `random-transition-event` 扫描即为此）。
 - 尚未审计完：条件对象 `[vtable+0x18]` 虚调用（`0xADAFC0`/`0xADB320`）与 `isActive` fallback 的虚调用目标。本轮以“前置扫描拒绝 + 调用前后快照比较”兜底。
@@ -51,7 +51,6 @@
 
 调用前、调用后各读一次并比较：
 
-- `graph+0x9C` 字节；
 - `graph+0x12C`（`hkbBehaviorGraph::isActive`）；
 - `behavior->activeNodes` 的 data / size；
 - `[graph+0x78]` 指向的 PRNG 状态（`[ptr+4]`）；
@@ -113,3 +112,12 @@
 3. 安全扫描（`activeNodes` 中的 state machine）是否足够，或加严（如 `partial=false` 且扫描完整才调用）？
 4. 日志字段与 16 条上限是否合适？是否需要 `elapsed-us`？
 5. 是否等审计开放项（条件对象虚调用、`isActive` fallback、holder/44448 所有者）关闭后再开始实现？
+
+## 11. 实现状态（2026-12-26）
+
+- 代码 `23e640f`：`config/CharacterPanel.ini` 新键 `NativeQueryPredictionProbe=false`；`settings.{h,cpp}` 读取并打印；`native_query_policy.h` 的 `admit_prediction_call()` 与 `PredictionCallRecordLimit = 16`；`native_query_probe.cpp` 的 `fill_prediction_gate`（与 v242 gate 共用的填表函数）、`capture_prediction_call_state`、`probe_prediction_call()`；`tests/native_query_probe_test.cpp` 新增 2 个用例（14/14）。
+- 容器：实现用 CommonLib `RE::BSScrapArray<RE::BSFixedString>`（request，1 项）与 `RE::BSScrapArray<PredictionClipRecord>`（out，预留 16）。布局与 32693/32696 的引擎容器一致（allocator @0x00、data +0x08、capacity +0x10、size +0x18；`sizeof == 0x20` 已 `static_assert`）；CommonLib 的 reserve/push_back 完成与 0xCC6860/0xCC6890/0xCEC680 等价的分配/追加/引用计数，未直接绑定这些 helper 的地址。
+- 调用：`REL::ID(32696)`；`(manager, activeGraphIdx, &request, &out)`；在 `runtime.updateLock` 的 `BSSpinLockGuard` 内执行 gate → 扫描 → 前后快照 → 32696；日志在释放锁后输出。
+- 快照（`capture_prediction_call_state`）：`characterInstance.behaviorGraph->isActive`（+0x12C）、`activeNodes` data/size、`hkbBehaviorGraph::pseudoRandomGenerator`（+0x78）所指对象 `+4` 的 dword（不可读则不调用）、`activeNodes` 中 vtable=`VTABLE_hkbStateMachine` 节点的 `currentStateID`(+0x80)/`nextStartStateIndexOverride`(+0xFC)/`randomTransitionEventID`(+0x70)/`isActive`(+0x88)。**原 §4 的 `graph+0x9C` 系误标**（L882 的 `[rbx+0x9C]` 在递归节点分支，`rbx` 为当前节点，非顶层 `hkbBehaviorGraph`），已从快照与契约删除；该写仍受 `ctx+0x0B` 门控（本路径 0）。
+- 日志按 §5：`phase=refused`（gate 原因或 4 个新原因）、`phase=call`（`gate-reason`、`returned`、`count`、`truncated`、`snapshot-equal`、`elapsed-us`）、`phase=snapshot equal=… changed=…`、`phase=record seq=… w0=… w1=… f0=… f1=… b0=…`（原始位型，≤16 行）；`prediction-called=true` 只在确实调用后输出。
+- 上机步骤见 `docs/testing.md#v243`；候选 INI 派生自 v242-B（`dist/native-query-v243-20261226/CharacterPanel-v243-{A,B}.ini`，本地产物，不入库）。

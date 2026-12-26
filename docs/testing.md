@@ -1,8 +1,22 @@
 # 上机测试与崩溃隔离
 
-[v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
+[v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
 
 正常复测先跑 02。保持同一 DLL、存档、动作包和加载顺序。每次切换配置先备份 `CharacterPanel.log` 和实际 INI，完全退出游戏再重启。记录构建、请求号、前后双手、实际绑定、可见交接和关包后表现。保留录像时间点，不覆盖原存档。崩溃时暂停该组，先按[隔离条例](#probe-isolation)保存现场。
+
+<a id="v243"></a>
+
+## v243 · 3B 预测调用（C-3B-PRED v1）
+
+**已评审通过并实现（2026-12-26，`23e640f`，构建 `CharacterPanel-scenegraph-v243-prediction-call-20261226-23e640f1e1-cl94faaed0c6-20261226T065250Z`，DLL `E3C3FF8D9809029CEE8A0224CE18C134072998CED1769AA5CA3DAC4577451F9F` 2,476,032 B、PDB `78F56BD9CA49EB5574A1261DA12C34ED623DC83F43E315350ECE2E5A6992B02B` 39,784,448 B，无 `+dirty`）。** 契约：[C-3B-PRED v1](diagnostics/native-query-v243-contract-20261226/README.md)。本轮只验证“gate 通过后能否调用 32696 并拿到记录”，**不判 3B 通过**（世界参照对照另采）。
+
+**已部署 B 档（2026-12-26）**：安装位 `E:\SkyrimAE\mods\CharacterPanel\SKSE\Plugins\` 为 v243 DLL `E3C3FF8D…`、PDB `78F56BD9…`、INI `E0AD9529994E61ECEDFD1FD91804748F83DA64DF787C540255A1D62BBC0FA802`（= v242-B 档 + `NativeQueryPredictionProbe=true`，`dist/native-query-v243-20261226/CharacterPanel-v243-B.ini`）。回退用 `dist/deploy-backup-20261226-v242-v243pre/`（v242 三件套，INI `BF157395…`）。
+
+- [ ] **A/B 条件档**：A = [v242-B 档](diagnostics/native-query-v242-20261226/CharacterPanel.v242-B.ini) + `NativeQueryPredictionProbe=false`；B = 仅把该键改 `true`（其余同 v242-B：`DetailedAnimationTrace=true`、`NativeQueryProbe=true`、`NativeQueryPredictionGateProbe=true`）。每次换档完全重启，启动日志核对 `EXPERIMENT setting NativeQueryPredictionProbe=`。
+- [ ] **先单次触发**：同一存档、第三人称站立、左法术右剑，开包卸剑一次 → 查 `phase=call`、`phase=snapshot equal=true`、`phase=record`（若有）→ 无异常才继续。
+- [ ] **完整操作**：卸剑 → 装剑 → 再卸剑，每次待机稳定后再等 3 秒；关包看世界动作 ≥10 秒；再做左盾右剑对照。每组退出前保存完整日志与实读 INI（归档至 `docs/diagnostics/native-query-v243-日期/`）。
+- [ ] **验收（R-1..R-6）**：A 组无 `phase=call`；B 组只有 `reason=ok` 的请求出现 `phase=call prediction-called=true`（每个请求至多一行），其余请求为 `phase=refused reason=…`（gate 原因或 `baseline-partial` / `state-machine-inactive` / `random-transition-event` / `prng-unreadable`）；`phase=snapshot equal=true changed=none`；`phase=record` ≤16 行/调用（更多则 `truncated=true`）；`[E]` 0、无 exception；关包后世界动作与 v242-B 对照无新增变化。
+- [ ] **停止**：任一 `snapshot-equal=false`、崩溃/挂起/exception、世界可见变化或同一请求重复调用 → 立即停组，保留现场与日志，回退 v243 构建 + v242-B 档，按[隔离条例](#probe-isolation)处理。
 
 <a id="v242"></a>
 
@@ -55,7 +69,7 @@ u SkyrimSE+0xBC72E0 SkyrimSE+0xBC7449
 - **B 组**（`=true`）：`ANIMATION NATIVE PREDICTION` 9 行，全部 `phase=gate`、`prediction-called=false`、`reason=ok`、`lookup=ok`、`partial=false`、`active-index=0`、`graphs=2`、`project='DefaultFemale'`；`event-id` 为 `Unequip=144` ×4（req 3/5/11/13）、`WeapEquip=2` ×4（req 4/7/12/15）、`ShdEquip=21` ×1（req 9）。9 条 `phase=default-object` 与 9 条门控逐条相邻配对，无 `reason!=ok`、无 `event-id=0`；待机请求 1/2/6/8/10/14 仅有 `phase=intent … skipped=no-transition`。`[E]` 0、exception 0。req15 `source-drawn=true`、`current-bindings=[23,681,15075]`（其余 8 条 `[12220]`）。
 - **口径**：`mapped=true` 只是 `reason=="ok"` 的别名，独立映射证据是 `lookup=ok` 与 `event-id`；`prediction-called=false` 是格式串字面量（该路径未引用 32693/32696/65232/65237 等 ID）。req9 的 default-object `ShdEquip` 对 `panel-event=WeapOutLeftReplaceForceEquip` 是门控按 43645 默认对象事件走的正常结果。
 - **判定**：门控路径成立——`reason=ok` 表示 `prediction_gate_reason()` 的 source-current → manager → index → same-graph → third-person → active → project → event-resolved → event-id 全部通过。**不等于 3B 通过**：没有预测调用，也没有世界参照对照。B 组末条 prediction 后约 0.44 s 即关包，缺待机稳定与关包后世界动作证据。
-- **WinDbg 九段（同轮）**：1,763 条指令、9 段完整、`PP_CAPTURE_END` 在 L1835/L1836，无 `???` 与读内存失败（`qd` 恢复由操作记录确认，不在日志内）。判读：32696→63374 为 `rdx=request`、`r8d=图下标`（-1 取 `manager+0xB0`），旧 `edx=graphIndex` 记录错误；63374 取 `manager+0xA0` 可重入自旋锁并在返回前释放；65237 自身 graph 写 `[graph+0x9C]=1` 受 `ctx+0x0B` 门控（本路径 0），`0xADE960`/`0xAE8510` 受 `meta+8`（=ctx+9）门控不触发，深层唯一 graph 内写是 `eventID==randomTransitionEventID` 分支的 `graph+0x78` PRNG；运行时 `0xC28B99..9F` 为 `xor eax,eax; nop×5`（静态 `movsx eax,[rdi+0x128]`），65232 初始容量恒 0、走按需扩容，来自 `SrtCrashFix_AE`（numStaticNodes 置 0）。九段判读见 [windbg-nine-segment-audit.md](diagnostics/native-query-v242-20261226/windbg-nine-segment-audit.md)。
+- **WinDbg 九段（同轮）**：1,763 条指令、9 段完整、`PP_CAPTURE_END` 在 L1835/L1836，无 `???` 与读内存失败（`qd` 恢复由操作记录确认，不在日志内）。判读：32696→63374 为 `rdx=request`、`r8d=图下标`（-1 取 `manager+0xB0`），旧 `edx=graphIndex` 记录错误；63374 取 `manager+0xA0` 可重入自旋锁并在返回前释放；65237 递归节点分支的 `[node+0x9C]=1`（rbx 为当前节点，非顶层图）受 `ctx+0x0B` 门控（本路径 0），`0xADE960`/`0xAE8510` 受 `meta+8`（=ctx+9）门控不触发，深层唯一 graph 内写是 `eventID==randomTransitionEventID` 分支的 `graph+0x78` PRNG；运行时 `0xC28B99..9F` 为 `xor eax,eax; nop×5`（静态 `movsx eax,[rdi+0x128]`），65232 初始容量恒 0、走按需扩容，来自 `SrtCrashFix_AE`（numStaticNodes 置 0）。九段判读见 [windbg-nine-segment-audit.md](diagnostics/native-query-v242-20261226/windbg-nine-segment-audit.md)。
 
 <a id="windbg"></a>
 
@@ -136,6 +150,8 @@ u SkyrimSE+0xBA8C00 SkyrimSE+0xBA8DC9
 **已上机（2026-12-23）：仅 C 组日志留存，A/B/D 已覆盖；见[归档](diagnostics/native-query-onsite-v241-20261223/README.md)。** AE 1.6.1170，第三人称站立，沿用同一存档和加载顺序。每组使用相同 DLL 和 02 面板设置，开启详细跟踪与投影。关闭全局记录器、世界时间线、常驻图。每次换组完全重启，记录实际 INI、启动构建标识和完整日志。遇到异常立即停组并回到前一组隔离。
 
 **状态说明**　本分组表是历史复测协议与状态记录；当前优先顺序见 [WinDbg 指令采集](#windbg)。若后续重采 D 组，以 [CharacterPanel.v241-C.ini](diagnostics/native-query-onsite-v241-20261223/CharacterPanel.v241-C.ini) 为底，仅把 `NativeQueryMatrixProbe=true`，不要沿用归档 D INI 的 `SourceTimeline=on` 等额外设置。D 原日志已被覆盖，其结果不可引用；A/B/D 用于业务判定须重采。
+
+**D 组复测（2026-12-26，v242 DLL）**　按上述基线完成 4 张完整 13×13 网格（各 pairs=169、tested=338，无跳过）：WeapEquip `hits-two→hits-three` 0→49（gained 49）、WeapOutLeftReplaceForceEquip 0→44（gained 44）、ShdEquip 169→169、Unequip 0→0；`[E]` 0、exception 0。与离线回放预测（49/44/0）一致。见 [D 组归档](diagnostics/native-query-dgroup-20261226/README.md)。
 
 | 组 | NativeQueryProbe | NativeQueryResourceProbe | NativeQueryMatrixProbe | 检查重点 |
 | --- | --- | --- | --- | --- |
