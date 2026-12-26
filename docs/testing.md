@@ -1,8 +1,25 @@
 # 上机测试与崩溃隔离
 
-[v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
+[v244 3B 扩大扫描](#v244) · [v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
 
 正常复测先跑 02。保持同一 DLL、存档、动作包和加载顺序。每次切换配置先备份 `CharacterPanel.log` 和实际 INI，完全退出游戏再重启。记录构建、请求号、前后双手、实际绑定、可见交接和关包后表现。保留录像时间点，不覆盖原存档。崩溃时暂停该组，先按[隔离条例](#probe-isolation)保存现场。
+
+<a id="v244"></a>
+
+## v244 · 3B 预测调用扩大扫描（C-3B-SCAN v1）
+
+**代码已实现，尚未上机。** 契约：[C-3B-SCAN v1](diagnostics/native-query-v244-contract-20261226/README.md)。v244 保留 v243 的 32696 调用约定、R-4 硬失败和停止规则，把 `randomTransitionEventID` 扫描从 `activeNodes` clone 扩到主图/关联行为图的模板树，并把扫描图的 PRNG 状态纳入调用前后快照。本轮只判断能否在扩扫后定位并阻断已知写分支，**不是 3B 通过，也不能证明 3B 永远不可行**。
+
+- [ ] **部署前**：游戏退出后记录干净 v244 构建 label、DLL/PDB SHA-256，并备份安装位当前 v242 三件套与旧日志。基档取 [v242-B](diagnostics/native-query-v242-20261226/CharacterPanel.v242-B.ini)（或 v243-B 同源配置）：保持 `DetailedAnimationTrace=true`、`NativeQueryProbe=true`、`NativeQueryPredictionGateProbe=true`，关闭资源、矩阵、时间线和其他实验探针。
+- [ ] **A 档**：v244 DLL + `NativeQueryPredictionProbe=false`，完成同一操作矩阵；启动日志核对实读键值，确认 0 条 `phase=scan`、0 条 `phase=call`（预期 `ANIMATION NATIVE PREDICTION` 0 行）。换档前完全退出游戏。
+- [ ] **B 档先单次**：同一 v244 DLL，仅将 `NativeQueryPredictionProbe` 改为 `true` 并彻底重启。同一存档、第三人称站立、左法术右剑，开包触发 `ShdEquip` / event-id 21 的卸剑请求，待稳定后关包，核对同一 request 的 `phase=scan`：
+  - 若 `template-event-matches>0`（且 `template-first-match!=0`），应见 `phase=refused reason=random-transition-event`，该请求不得出现 `phase=call`；记录命中地址、计数和 `template-other-vtables`。
+  - 若出现 `template-scan-truncated=true`，应被 `template-scan-truncated` 拒绝且不调用；记录是哪项上限/不可读路径触顶，不能把它写成“无匹配”。
+  - 只有 admission 为 `ok` 才可出现 `phase=call prediction-called=true`；随后必须核对 `phase=snapshot equal=true changed=none` 和记录行（若有）。
+  - 任一实际调用出现 `snapshot-equal=false`、崩溃/挂起/exception 或世界可见变化，立即停止，不做“再试一次”的补采样。
+- [ ] **完整矩阵**：单次请求未触发停止规则后才继续：卸剑 → 装剑 → 再卸剑，每次待机稳定后再等 3 秒；关包观察世界动作至少 10 秒；再做左盾右剑对照。若运行中无法实时判读，发现日志已有一次 `snapshot-equal=false` 后立即停止余下操作并保留现场。
+- [ ] **验收（R-1..R-6）**：A 档无 `phase=scan`/`call`；B 档每个 gate `reason=ok` 恰有一条 `phase=scan`，并恰有一条 `refused` 或 `call`；扫描字段齐全，未知 vtable 直方图 `template-other-vtables=[0x…:count,…]` 最多 32 项，超限时 `template-other-vtables-truncated=true`；`template-truncated=true` 不得调用；所有实际调用 `snapshot-equal=true`；`[E]` 0、无 exception，关包后世界动作与 v242-B 无新增变化。被 `random-transition-event` 或 `template-scan-truncated` 拒绝是预期门控结果，不是失败。
+- [ ] **停止/归档**：任一 `snapshot-equal=false`、崩溃/挂起/exception、世界可见变化、同一请求重复调用或非主线程迹象 → 立即停组，保存完整日志与实读 INI，回退 v242 三件套，按[隔离条例](#probe-isolation)处理。日志、INI、哈希和逐请求表归档到 `docs/diagnostics/native-query-v244-日期/`；不得以未崩溃代替 R-4。
 
 <a id="v243"></a>
 

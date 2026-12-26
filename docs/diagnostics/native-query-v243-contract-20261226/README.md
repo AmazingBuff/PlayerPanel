@@ -122,3 +122,7 @@
 - 日志按 §5：`phase=refused`（gate 原因或 4 个新原因）、`phase=call`（`gate-reason`、`returned`、`count`、`truncated`、`snapshot-equal`、`elapsed-us`）、`phase=snapshot equal=… changed=…`、`phase=record seq=… w0=… w1=… f0=… f1=… b0=…`（原始位型，≤16 行）；`prediction-called=true` 只在确实调用后输出。
 - 上机步骤见 `docs/testing.md#v243`；候选 INI 派生自 v242-B（`dist/native-query-v243-20261226/CharacterPanel-v243-{A,B}.ini`，本地产物，不入库）。
 - **上机结果（2026-12-26，B 组）：FAIL（R-4）。** 13 条 gate→call；12 条 `returned=false count=0 snapshot-equal=true`；request 9（event-id 21 `ShdEquip`）`returned=true count=2` 且 `snapshot-equal=false changed=prng` —— 命中 §2 摘要里提到的 `0xADECA0` PRNG 分支，而 `activeNodes` 状态机扫描未发现 `randomTransitionEventID == 21`。已回退 v242。详见 `../native-query-v243-20261226/README.md`。
+
+## 12. v244 跟进
+
+针对本轮 FAIL 的扩大扫描契约见 [v244（C-3B-SCAN v1）](../native-query-v244-contract-20261226/README.md)。本轮结论不变；v244 代码已实现但尚未上机，不能写成已验证。

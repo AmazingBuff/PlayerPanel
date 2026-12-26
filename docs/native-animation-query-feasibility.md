@@ -184,6 +184,8 @@
 
 [v243 预注册（C-3B-PRED v1）](diagnostics/native-query-v243-contract-20261226/README.md) 已于 2026-12-26 评审通过并实现（`23e640f`）：仅当 v242 gate 通过、activeNodes 状态机扫描（`isActive`、`randomTransitionEventID`）、PRNG 可读与绑定基线条目完整后，调用 32696 一次并记录原始字段（见 [v243 上机步骤](testing.md#v243)）。仍不调用 44448、32693 或深层遍历函数。
 
+[v244 预注册（C-3B-SCAN v1）](diagnostics/native-query-v244-contract-20261226/README.md) 的代码已实现但**尚未上机**：保留 v243 的调用契约与 R-4，把 `randomTransitionEventID` 扫描扩到主图和关联行为图的模板树，记录未知 vtable 直方图，并把扫描图的 PRNG 状态全部纳入调用前后快照；模板匹配照样拒绝 `random-transition-event`，扫描不完整则拒绝 `template-scan-truncated`。下一步按 [v244 A/B](testing.md#v244) 先用 `ShdEquip` / event-id 21 单次复现，只有该请求安全通过且未触发停止规则才跑完整矩阵。**科学边界**：即使扩扫命中并阻断了该事件，或全部 gate-ok 事件都因已知匹配被拒绝，也只能证明“当前 32696 候选、当前事件集和当前扫描模型下不可安全调用”，不能证明 3B 对所有入口或未来方案永远不可行；反过来，扫描无匹配且 `snapshot-equal=true` 也只证明这次调用未观察到副作用，仍需预测/当前/世界参照对照才能判 3B 通过。
+
 **要求**　核对角色、第三人称项目、活动图和事件映射。先用世界侧自然可执行的动作比较预测前的当前片段、预测结果、正常操作后实际片段。再测 2a–2d。M2 暂停期间按 S0 查询，并与另采的 W1 收剑片段比较。不得用关包后世界自动发生的法术 Equip 作为正确预测。对同一冻结窗口做无查询、单次查询和重复查询对照。
 
 **通过**　预测与当前待机可区分，真实角色已卸剑时仍满足指定段的意图与上下文。用于决策的速度、时间和权重字段均经验证。缺管理器、图换代或事件未映射时安全拒绝。查询不改变世界时钟、图变量、节点、队列、资源绑定或 OAR 变体历史。
@@ -283,7 +285,7 @@ M1–M3 用于第一轮决策。**M2 是判断能否用原生查询替代私有�
 | 方案要求改写真实玩家，或只能照搬左手法术 Equip | 此场景不接管。保留先收剑的展示要求，继续调查缺失上下文 |
 | 多条路线均通过 | 比较隔离性、复杂度、可维护性和开销。移除私有图作为可选优化单独决策 |
 
-**当前下一步**　v242 3B 门控与 WinDbg 九段已归档（[归档](diagnostics/native-query-v242-20261226/README.md)，门控 9/9 通过）。v243 预测调用探针（C-3B-PRED v1，`23e640f`）B 组 2026-12-26 上机 **FAIL（R-4）**：request 9 的 `snapshot-equal=false changed=prng`，已回退 v242（[B 组归档](diagnostics/native-query-v243-20261226/README.md)）；3B 未通过。下一步需针对 `randomTransitionEventID` 分支重新设计前置阻断并评审，在此之前不调用 32696/32693/深层遍历函数。D 组复测完成（[归档](diagnostics/native-query-dgroup-20261226/README.md)，4 张网格，49/44/0）。
+**当前下一步**　v243 预测调用 B 组已按 R-4 判 **FAIL**（request 9 `snapshot-equal=false changed=prng`，[归档](diagnostics/native-query-v243-20261226/README.md)），安装位已回退 v242；3B 未通过。v244 扩大扫描（[C-3B-SCAN v1](diagnostics/native-query-v244-contract-20261226/README.md)）代码已实现、**尚未上机**：先按 [v244 步骤](testing.md#v244) 做 A/B 与 event-id 21 单次检查，再决定是否继续矩阵；任一 `snapshot-equal=false` 仍立即停止并回退。这只回答当前 32696 候选是否被已知 PRNG 写分支阻断，不能据此宣称 3B 永远不可行。
 
 <a id="driver"></a>
 

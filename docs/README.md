@@ -15,8 +15,8 @@
 | 替换包或历史挂点不符 | [OAR 与 IED](oar-hooks.md)区分条件拒绝、历史读取和最终绑定 |
 | 起手重复、相位或关包残留 | [DAC](dac.md)记录标记、作用域、恢复与待机实测 |
 | 私有图能做到什么 | [独立行为图](independent-behavior-graph.md)汇总构造、站立投影、G1–G6 和并行验证。严格逐轨精度失败，限已登记例外验收 |
-| 能否交给引擎选动作 | [3A](native-animation-query-feasibility.md#resource)仅提供资源候选。当前保留私有图投影；[3B 调用前检查](native-animation-query-feasibility.md#prediction)门控 9/9 ok；v243 预测调用 B 组 2026-12-26 上机 **FAIL（R-4：request 9 PRNG 状态变化）**，已回退 v242；3B 未通过，待新契约处理 `randomTransitionEventID` 分支 |
-| 下一轮怎么测 | v243 B 组结果与回退见 [v243 3B 预测调用](testing.md#v243) / [B 组归档](diagnostics/native-query-v243-20261226/README.md)；v242 归档见 [v242 九段 WinDbg 采集与 A/B](testing.md#v242)。挂起或崩溃先按[隔离条例](testing.md#probe-isolation)处理 |
+| 能否交给引擎选动作 | [3A](native-animation-query-feasibility.md#resource)仅提供资源候选。当前保留私有图投影；[3B 调用前检查](native-animation-query-feasibility.md#prediction)门控 9/9 ok；v243 预测调用 B 组 2026-12-26 上机 **FAIL（R-4：request 9 PRNG 状态变化）**，已回退 v242；v244 扩大扫描已实现但**尚未上机，不得写成已验证**；3B 未通过 |
+| 下一轮怎么测 | 先按 [v244 扩大扫描 A/B](testing.md#v244) 与 [C-3B-SCAN v1](diagnostics/native-query-v244-contract-20261226/README.md) 复测 event-id 21；任一次 `snapshot-equal=false` 仍立即停组。v243 失败见 [B 组归档](diagnostics/native-query-v243-20261226/README.md)；挂起或崩溃先按[隔离条例](testing.md#probe-isolation)处理 |
 
 ## 日志判读
 
@@ -38,6 +38,7 @@
 - [v242 3B 门控上机与 WinDbg 九段归档（2026-12-26）](diagnostics/native-query-v242-20261226/README.md)　AE 1.6.1170、v242 `412ef99`（构建标识沿用旧标签 `v239`，revision `412ef99e0b`）。A 组 `NativeQueryPredictionGateProbe=false`：`ANIMATION NATIVE PREDICTION` 0 行；B 组 `=true`：9 条全 `phase=gate prediction-called=false reason=ok lookup=ok partial=false active-index=0 graphs=2 project='DefaultFemale'`（Unequip=144 ×4、WeapEquip=2 ×4、ShdEquip=21 ×1），与 9 条 `default-object` 逐条配对，`[E]` 0、exception 0。**门控路径成立，但不等于 3B 通过**（无预测调用）。同轮 WinDbg 九段 1,763 条（[判读](diagnostics/native-query-v242-20261226/windbg-nine-segment-audit.md)）：32696→63374 为 `rdx=request`/`r8d=图下标`，63374 取 `manager+0xA0` 自旋锁后释放；65237 递归节点分支的 `[node+0x9C]=1` 受 `ctx+0x0B` 门控（本路径 0），`0xADE960`/`0xAE8510` 受 `meta+8` 门控不触发，深层唯一 graph 内写为 `randomTransitionEventID` 分支的 PRNG；运行时 `0xC28B99` 容量计算被改零来自 `SrtCrashFix_AE`。B 组收尾窗口短（末条 prediction 后约 0.44 s 关包）。
 - [v243 预注册（C-3B-PRED v1，3B 预测调用探针，2026-12-26）](diagnostics/native-query-v243-contract-20261226/README.md)　2026-12-26 评审通过并实现（`23e640f`）：gate 通过 + 状态机/PRNG 扫描 + 绑定基线完整才调用 32696 一次，记录原始 0x20 字节记录（≤16 条/调用）；构建 `CharacterPanel-scenegraph-v243-prediction-call-20261226-23e640f1e1-cl94faaed0c6-20261226T065250Z`（DLL `E3C3FF8D…`、PDB `78F56BD9…`，无 `+dirty`）；离线 `native_query_probe_test` 14/14。**B 组上机（2026-12-26）FAIL（R-4）**：13 次调用中 request 9（event-id 21 `ShdEquip`）`snapshot-equal=false changed=prng`；已回退 v242。
 - [v243 B 组上机归档（2026-12-26）](diagnostics/native-query-v243-20261226/README.md)　日志 15,549 行 / `2A39FB54…`；13 条 gate→13 条 call（0 refused）；12 条 `returned=false count=0 snapshot-equal=true`；request 9 `returned=true count=2` 且 `changed=prng`（R-4 FAIL）；`[E]` 0、exception 0；已按停止规则回退 v242。
+- [v244 扩大扫描契约（C-3B-SCAN v1，2026-12-26）](diagnostics/native-query-v244-contract-20261226/README.md)　代码已实现：模板/关联行为图状态机扩扫、未知 vtable 直方图、扫描图 PRNG 前后快照、`template-scan-truncated` 与 `phase=scan`；**尚未上机，不是 3B 验证结果**。
 - [v242 D 组资源矩阵复测（2026-12-26）](diagnostics/native-query-dgroup-20261226/README.md)　v242 DLL + v241-C 档仅 `NativeQueryMatrixProbe=true`：4 张完整 13×13 网格（各 pairs=169、tested=338），`hits-two→hits-three`：WeapEquip 0→49、WeapOutLeftReplaceForceEquip 0→44、ShdEquip 169→169、Unequip 0→0；`[E]` 0、exception 0。与离线回放 49/44/0 一致（第三参数 `iWantMountedWeaponAnims=0`）。
 
 <a id="archive"></a>
