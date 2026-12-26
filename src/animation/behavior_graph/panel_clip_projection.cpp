@@ -1511,6 +1511,112 @@ namespace animation::behavior_graph::panel_clip_projection
 
         // Read-only mapping of predicted hkbClipGenerator node names to their authored .hkx
         // paths, built from the source graph's shared template tree only (contract section 4).
+        // v248 contract section 3.3: per-invocation VirtualQuery region cache (stack-local,
+        // destroyed when index_template_clip_paths returns; never cached across requests)
+        // plus bulk pointer-array copies and single-pass node header validation.
+        class TemplateRegionCache final
+        {
+        public:
+            [[nodiscard]] bool readable(void const* address, std::size_t bytes) noexcept
+            {
+                if (!address || bytes == 0) return false;
+                const auto start = reinterpret_cast<std::uintptr_t>(address);
+                if (start > (std::numeric_limits<std::uintptr_t>::max)() - bytes) return false;
+                const auto end = start + bytes;
+                for (auto const& range : m_ranges)
+                    if (start >= range.first && end <= range.second) return true;
+
+                auto cursor = start;
+                while (cursor < end)
+                {
+                    bool covered = false;
+                    for (auto const& range : m_ranges)
+                    {
+                        if (cursor >= range.first && cursor < range.second)
+                        {
+                            cursor = range.second;
+                            covered = true;
+                            break;
+                        }
+                    }
+                    if (covered) continue;
+
+                    MEMORY_BASIC_INFORMATION info{};
+                    if (VirtualQuery(reinterpret_cast<void const*>(cursor), &info, sizeof(info)) == 0)
+                        return false;
+                    if (info.State != MEM_COMMIT || (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0)
+                        return false;
+                    const auto region_begin = reinterpret_cast<std::uintptr_t>(info.BaseAddress);
+                    if (region_begin > cursor || info.RegionSize == 0 ||
+                        region_begin > (std::numeric_limits<std::uintptr_t>::max)() - info.RegionSize)
+                        return false;
+                    const auto region_end = region_begin + info.RegionSize;
+                    if (region_end <= cursor) return false;
+                    if (m_ranges.size() < MaxCachedRanges)
+                    {
+                        bool duplicate = false;
+                        for (auto const& range : m_ranges)
+                            if (range.first == region_begin && range.second == region_end)
+                            {
+                                duplicate = true;
+                                break;
+                            }
+                        if (!duplicate) m_ranges.emplace_back(region_begin, region_end);
+                    }
+                    cursor = region_end;
+                }
+                return true;
+            }
+
+        private:
+            static constexpr std::size_t MaxCachedRanges = 8192;
+            std::vector<std::pair<std::uintptr_t, std::uintptr_t>> m_ranges;
+        };
+
+        template <class T>
+        bool cached_read(void const* base, std::size_t offset, T& out, TemplateRegionCache& cache) noexcept
+        {
+            if (!base) return false;
+            const auto addr = reinterpret_cast<std::uintptr_t>(base);
+            if (addr > (std::numeric_limits<std::uintptr_t>::max)() - offset) return false;
+            void const* const field = reinterpret_cast<void const*>(addr + offset);
+            if (!cache.readable(field, sizeof(T))) return false;
+            std::memcpy(&out, field, sizeof(T));
+            return true;
+        }
+
+        bool cached_hk_string_from_tag(std::uintptr_t tagged, std::size_t max_len, std::string& out,
+            TemplateRegionCache& cache) noexcept
+        {
+            out.clear();
+            if (!tagged) return false;
+            char const* const text = reinterpret_cast<char const*>(tagged & ~std::uintptr_t{ 1 });
+            if (reinterpret_cast<std::uintptr_t>(text) < 0x10000) return false;
+            std::size_t verified = 0;
+            std::size_t copied = 0;
+            while (copied < max_len)
+            {
+                if (copied >= verified)
+                {
+                    const std::size_t chunk = (std::min)(std::size_t{ 64 }, max_len - copied);
+                    if (cache.readable(text + copied, chunk)) verified = copied + chunk;
+                    else if (cache.readable(text + copied, 1)) verified = copied + 1;
+                    else return false;
+                }
+                const std::size_t step = verified - copied;
+                char const* const nul = static_cast<char const*>(std::memchr(text + copied, '\0', step));
+                if (nul)
+                {
+                    const auto length = static_cast<std::size_t>(nul - (text + copied));
+                    out.append(text + copied, length);
+                    return true;
+                }
+                out.append(text + copied, step);
+                copied = verified;
+            }
+            return false;
+        }
+
         std::unordered_map<std::string, std::vector<std::pair<std::string, std::uint16_t>>> index_template_clip_paths(
             RE::hkbBehaviorGraph const* source_graph, std::vector<std::string> const& wanted)
         {
@@ -1518,18 +1624,21 @@ namespace animation::behavior_graph::panel_clip_projection
             for (auto const& w : wanted) result.try_emplace(w);
             if (!source_graph || wanted.empty()) return result;
 
+            TemplateRegionCache cache;
             constexpr std::size_t MaxGraphs = 64, MaxNodes = 262144, MaxEdges = 524288;
             std::unordered_set<std::uintptr_t> seen_graphs, seen_nodes;
             std::vector<void const*> queue;
 
             const auto push_graph = [&](RE::hkbBehaviorGraph const* g) {
-                if (!g || !readable_private_bytes(g, 0x80 + sizeof(void*))) return;
+                if (!g || !cache.readable(g, 0x80 + sizeof(void*))) return;
                 std::uintptr_t vt = 0;
-                if (!read_at_offset(g, 0, vt) || vt != RE::VTABLE_hkbBehaviorGraph[0].address()) return;
+                std::memcpy(&vt, g, sizeof(vt));
+                if (vt != RE::VTABLE_hkbBehaviorGraph[0].address()) return;
                 if (!seen_graphs.insert(reinterpret_cast<std::uintptr_t>(g)).second || seen_graphs.size() > MaxGraphs) return;
                 void const* root = nullptr;
-                if (read_at_offset(g, 0x80, root) && root && seen_nodes.size() < MaxNodes &&
-                    readable_private_bytes(root, 0x48) &&
+                std::memcpy(&root, reinterpret_cast<std::byte const*>(g) + 0x80, sizeof(root));
+                if (root && seen_nodes.size() < MaxNodes &&
+                    cache.readable(root, 0x48) &&
                     seen_nodes.insert(reinterpret_cast<std::uintptr_t>(root)).second)
                     queue.push_back(root);
             };
@@ -1538,10 +1647,10 @@ namespace animation::behavior_graph::panel_clip_projection
             const auto seed_active_behaviors = [&](RE::hkbBehaviorGraph const* g) {
                 if (!g) return;
                 RE::NodeList const* active = nullptr;
-                if (read_at_offset(g, 0x98, active) && active &&
-                    readable_private_bytes(active, sizeof(RE::NodeList)) && active->size() > 0 &&
+                if (cached_read(g, 0x98, active, cache) && active &&
+                    cache.readable(active, sizeof(RE::NodeList)) && active->size() > 0 &&
                     active->size() <= 16384 && active->data() &&
-                    readable_private_bytes(active->data(), static_cast<std::size_t>(active->size()) * sizeof(RE::hkbNodeInfo)))
+                    cache.readable(active->data(), static_cast<std::size_t>(active->size()) * sizeof(RE::hkbNodeInfo)))
                 {
                     for (std::int32_t i = 0; i < active->size(); ++i)
                         push_graph(active->data()[i].behavior);
@@ -1553,7 +1662,7 @@ namespace animation::behavior_graph::panel_clip_projection
                 if (!child) return;
                 const auto addr = reinterpret_cast<std::uintptr_t>(child);
                 if (seen_nodes.contains(addr) || seen_nodes.size() >= MaxNodes) return;
-                if (!readable_private_bytes(child, 0x48)) return;
+                if (!cache.readable(child, 0x48)) return;
                 seen_nodes.insert(addr);
                 queue.push_back(child);
             };
@@ -1563,22 +1672,29 @@ namespace animation::behavior_graph::panel_clip_projection
             {
                 void const* const node = queue[cursor];
                 std::uintptr_t vt = 0;
-                if (!read_at_offset(node, 0, vt)) continue;
+                if (!cached_read(node, 0, vt, cache)) continue;
                 if (vt == RE::VTABLE_hkbClipGenerator[0].address())
                 {
+                    if (!cache.readable(node, 0x78)) continue;
+                    std::uintptr_t name_tag = 0;
+                    std::memcpy(&name_tag, reinterpret_cast<std::byte const*>(node) + 0x38, sizeof(name_tag));
                     std::string node_name;
-                    if (!read_hk_string_at(node, 0x38, 256, node_name) || !result.contains(node_name)) continue;
+                    if (!cached_hk_string_from_tag(name_tag, 256, node_name, cache) || !result.contains(node_name))
+                        continue;
                     auto& list = result[node_name];
                     if (list.size() >= 5) continue;
+                    std::uintptr_t anim_tag = 0;
+                    std::memcpy(&anim_tag, reinterpret_cast<std::byte const*>(node) + 0x48, sizeof(anim_tag));
                     std::string anim_name;
-                    if (!read_hk_string_at(node, 0x48, 1024, anim_name) || anim_name.empty()) continue;
+                    if (!cached_hk_string_from_tag(anim_tag, 1024, anim_name, cache) || anim_name.empty())
+                        continue;
                     const std::string key = canonical_clip_path_lower(anim_name);
                     const bool duplicate = std::ranges::any_of(list, [&](auto const& entry) {
                         return canonical_clip_path_lower(entry.first) == key;
                     });
                     if (duplicate) continue;
                     std::uint16_t binding_index = 0xFFFF;
-                    (void)read_at_offset(node, 0x70, binding_index);
+                    std::memcpy(&binding_index, reinterpret_cast<std::byte const*>(node) + 0x70, sizeof(binding_index));
                     list.emplace_back(std::move(anim_name), binding_index);
                     continue;
                 }
@@ -1588,19 +1704,23 @@ namespace animation::behavior_graph::panel_clip_projection
                 const auto push_ptr_array = [&](std::size_t arr_off, std::size_t gen_off) {
                     std::uintptr_t entries = 0;
                     std::int32_t count = 0;
-                    if (!read_at_offset(node, arr_off, entries) || !read_at_offset(node, arr_off + 8, count) ||
+                    if (!cache.readable(node, arr_off + 16)) return;
+                    std::memcpy(&entries, reinterpret_cast<std::byte const*>(node) + arr_off, sizeof(entries));
+                    std::memcpy(&count, reinterpret_cast<std::byte const*>(node) + arr_off + 8, sizeof(count));
+                    if (
                         count <= 0 || count > 32768 || !entries ||
-                        !readable_private_bytes(reinterpret_cast<void const*>(entries),
+                        !cache.readable(reinterpret_cast<void const*>(entries),
                             static_cast<std::size_t>(count) * sizeof(void*)))
                         return;
+                    std::vector<std::uintptr_t> raw_entries(static_cast<std::size_t>(count));
+                    std::memcpy(raw_entries.data(), reinterpret_cast<void const*>(entries),
+                        static_cast<std::size_t>(count) * sizeof(void*));
                     for (std::int32_t i = 0; i < count; ++i)
                     {
-                        void const* entry = nullptr;
-                        if (!read_at_offset(reinterpret_cast<void const*>(entries + static_cast<std::size_t>(i) * sizeof(void*)),
-                                0, entry) || !entry)
-                            continue;
+                        void const* entry = reinterpret_cast<void const*>(raw_entries[static_cast<std::size_t>(i)]);
+                        if (!entry) continue;
                         void const* child = entry;
-                        if (gen_off && !read_at_offset(entry, gen_off, child)) continue;
+                        if (gen_off && !cached_read(entry, gen_off, child, cache)) continue;
                         push_child(child);
                     }
                 };
@@ -1613,19 +1733,19 @@ namespace animation::behavior_graph::panel_clip_projection
                          vt == RE::VTABLE_BSCyclicBlendTransitionGenerator[0].address())
                 {
                     void const* child = nullptr;
-                    if (read_at_offset(node, 0x50, child)) push_child(child);
+                    if (cached_read(node, 0x50, child, cache)) push_child(child);
                 }
                 else if (vt == RE::VTABLE_hkbBehaviorReferenceGenerator[0].address())
                 {
                     RE::hkbBehaviorGraph const* linked = nullptr;
-                    if (read_at_offset(node, 0x50, linked)) push_graph(linked);
+                    if (cached_read(node, 0x50, linked, cache)) push_graph(linked);
                 }
                 else if (vt == RE::VTABLE_hkbBlendingTransitionEffect[0].address())
                 {
                     void const* from = nullptr;
                     void const* to = nullptr;
-                    if (read_at_offset(node, 0x60, from)) push_child(from);
-                    if (read_at_offset(node, 0x68, to)) push_child(to);
+                    if (cached_read(node, 0x60, from, cache)) push_child(from);
+                    if (cached_read(node, 0x68, to, cache)) push_child(to);
                 }
             }
             return result;
@@ -2741,8 +2861,10 @@ namespace animation::behavior_graph::panel_clip_projection
 
     PrivateShellPrediction predict_on_private_shell(RE::BShkbAnimationGraph const& source,
         std::string_view event_name, std::int32_t event_id, std::uint32_t actor_id, std::uint64_t request,
-        std::int32_t virtual_pre_right_type, std::int32_t virtual_pre_left_type)
+        std::int32_t virtual_pre_right_type, std::int32_t virtual_pre_left_type,
+        std::array<std::uint32_t, 2> virtual_pre_hands)
     {
+        const auto shell_start = std::chrono::steady_clock::now();
         PrivateShellPrediction result;
         const auto refuse = [&result](std::string_view reason)
         {
@@ -2874,6 +2996,7 @@ namespace animation::behavior_graph::panel_clip_projection
             return refuse("project-load-unavailable");
         }
 
+        const auto load_done = std::chrono::steady_clock::now();
         RE::hkbCharacter& character = scratch->character();
         RE::hkbBehaviorGraph* const graph = character.behaviorGraph.get();
         const auto refuse_loaded = [&](std::string_view reason)
@@ -2910,6 +3033,9 @@ namespace animation::behavior_graph::panel_clip_projection
         {
             return refuse_loaded("authored-preflight-failed");
         }
+        const auto preflight_done = std::chrono::steady_clock::now();
+        result.load_us = static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(preflight_done - shell_start).count());
 
         window.capture.character = &character;
         window.capture.root = graph;
@@ -2932,15 +3058,29 @@ namespace animation::behavior_graph::panel_clip_projection
             return refuse_loaded("private-words-not-private");
         }
 
+        const auto activate_done = std::chrono::steady_clock::now();
+        result.activate_us = static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(activate_done - preflight_done).count());
+
         const bool use_virtual_context = (event_name == "Unequip" && event_id >= 0);
         if (use_virtual_context)
         {
+            const auto context_start = std::chrono::steady_clock::now();
             const std::string_view context_result = apply_unequip_private_context(
                 scratch->shell(), *graph, data, private_words,
                 virtual_pre_right_type, virtual_pre_left_type, window);
+            const auto context_end = std::chrono::steady_clock::now();
+            result.context_us = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(context_end - context_start).count());
             if (context_result != "ok") return refuse_loaded(context_result);
             if (!window.capture.failure.empty()) return refuse_loaded("sync-bindings-failed");
             result.virtual_context_used = true;
+            result.consumed_pre_right_graph_type = virtual_pre_right_type;
+            result.consumed_pre_left_graph_type = virtual_pre_left_type;
+            result.consumed_pre_right_equip_type = virtual_pre_right_type != 0 ? virtual_pre_right_type : 0;
+            result.consumed_pre_left_equip_type = virtual_pre_left_type != 0 ? virtual_pre_left_type : 0;
+            result.consumed_pre_hands = virtual_pre_hands;
+            result.hand_source = "previous";
         }
 
         std::uint32_t private_before = 0;
@@ -2989,7 +3129,11 @@ namespace animation::behavior_graph::panel_clip_projection
             {
                 // Contract section 4: read-only template index built while scratch is alive,
                 // storing only copied std::string / integer values into result.items.
+                const auto index_start = std::chrono::steady_clock::now();
                 const auto paths = index_template_clip_paths(source_graph, wanted);
+                const auto index_end = std::chrono::steady_clock::now();
+                result.index_us = static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::microseconds>(index_end - index_start).count());
                 for (PrivatePredictionItem& item : result.items)
                 {
                     const auto found = paths.find(item.name);
@@ -3001,6 +3145,9 @@ namespace animation::behavior_graph::panel_clip_projection
                 }
             }
         }
+        const auto index_done = std::chrono::steady_clock::now();
+        result.total_shell_us = static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(index_done - shell_start).count());
         const bool private_after_ok = read_private_prng_word(graph, private_after);
         result.private_prng_readable = result.private_prng_readable && private_after_ok;
         result.private_prng_changed = result.private_prng_readable && private_before != private_after;

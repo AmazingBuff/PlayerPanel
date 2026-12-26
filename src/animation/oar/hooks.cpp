@@ -1479,6 +1479,28 @@ namespace oar
 
     bool hooks_ready() { return s_ready.load(std::memory_order_acquire); }
 
+    ClipReplacementInfo current_clip_replacement(RE::hkbClipGenerator const* clip) noexcept
+    {
+        ClipReplacementInfo result;
+        if (!clip || !s_animations)
+            return result;
+        const OAR_API::Animations::ReplacementAnimationInfo info =
+            s_animations->GetCurrentReplacementAnimationInfo(const_cast<RE::hkbClipGenerator*>(clip));
+        const auto copy_string = [](RE::BSString const& value) -> std::string
+        {
+            char const* const text = value.c_str();
+            return text ? std::string(text) : std::string{};
+        };
+        result.api_available = true;
+        result.path = copy_string(info.animationPath);
+        result.project = copy_string(info.projectName);
+        result.variant = copy_string(info.variantFilename);
+        result.submod = copy_string(info.subModName);
+        result.mod = copy_string(info.modName);
+        result.has_replacement = !result.path.empty();
+        return result;
+    }
+
     EvaluationResult evaluate_condition(Condition const& condition, RE::TESObjectREFR& source,
         RE::hkbClipGenerator& preview_clip, PreviewState const& state, void* parent_submod)
     {

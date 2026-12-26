@@ -14,6 +14,7 @@
 #include "animation/behavior_graph/probe_liveness.h"
 #include "animation/behavior_graph/source_timeline.h"
 #include "animation/behavior_graph/world_equip_probe.h"
+#include "animation/behavior_graph/world_ref_probe.h"
 #include "animation/world_phase_probe.h"
 
 PLUGIN_NAMESPACE_BEGIN
@@ -165,6 +166,8 @@ namespace
             // v188: the world graph's own equip path. Runs with the panel closed, which is the
             // one arm every other probe structurally cannot observe.
             animation::behavior_graph::sample_world_equip(*player);
+            // C-3B-WREF v1: read-only non-paused world clip tracker (off by default).
+            animation::behavior_graph::sample_world_ref_probe(*player);
         }
         PassMerger::instance().on_post_ui_draw();
     }

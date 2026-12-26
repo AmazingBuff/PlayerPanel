@@ -45,6 +45,25 @@ namespace animation::behavior_graph::panel_clip_projection
     using EquipmentHands = std::array<EquippedHand, 2>;
     inline constexpr std::size_t Right_Hand = 0;
     inline constexpr std::size_t Left_Hand = 1;
+
+    // C-3B-WREF v1 (v248 contract section 3.1): pure classification of a single hand item
+    // into GraphHandType (the behavior graph code table, NOT the 597 IDLE condition codes).
+    // Callers pass weapon_type = TESObjectWEAP::WeaponTypes integer (kOneHandSword=1..kStaff=8,
+    // kCrossbow=9) for weapons, or -1 otherwise; is_empty for FormID == 0.
+    [[nodiscard]] inline constexpr GraphHandType graph_hand_type_from_kind(
+        int weapon_type, bool is_spell, bool is_scroll, bool is_light, bool is_shield,
+        bool is_empty = false) noexcept
+    {
+        if (is_empty) return GraphHandType::e_empty;
+        if (weapon_type >= 1 && weapon_type <= 8)
+            return static_cast<GraphHandType>(weapon_type);
+        if (weapon_type == 9)
+            return GraphHandType::e_crossbow;
+        if (is_spell || is_scroll) return GraphHandType::e_magic;
+        if (is_light) return GraphHandType::e_torch;
+        if (is_shield) return GraphHandType::e_shield;
+        return GraphHandType::e_unavailable;
+    }
     inline constexpr std::int32_t Weap_Equip_State_Id = 10;
     inline constexpr std::int32_t Magic_Equip_State_Id = 11;
     inline constexpr std::int32_t Weap_Unequip_State_Id = 12;

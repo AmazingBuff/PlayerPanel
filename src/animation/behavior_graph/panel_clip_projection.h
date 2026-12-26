@@ -107,12 +107,24 @@ namespace animation::behavior_graph::panel_clip_projection
         std::vector<PrivatePredictionItem> items;
         std::uint64_t elapsed_us{};
         bool virtual_context_used{};
+        std::int32_t consumed_pre_right_graph_type{ 0 };
+        std::int32_t consumed_pre_left_graph_type{ 0 };
+        std::int32_t consumed_pre_right_equip_type{ 0 };
+        std::int32_t consumed_pre_left_equip_type{ 0 };
+        std::array<std::uint32_t, 2> consumed_pre_hands{ 0, 0 };
+        std::string hand_source{ "none" };
+        std::uint64_t load_us{ 0 };
+        std::uint64_t activate_us{ 0 };
+        std::uint64_t context_us{ 0 };
+        std::uint64_t index_us{ 0 };
+        std::uint64_t total_shell_us{ 0 };
     };
 
     // Runs AE 63595 on a query-dedicated private shell under the projection
     // isolation hooks. Never dispatches or updates the source graph.
     [[nodiscard]] PrivateShellPrediction predict_on_private_shell(RE::BShkbAnimationGraph const& source,
         std::string_view event_name, std::int32_t event_id, std::uint32_t actor_id, std::uint64_t request,
-        std::int32_t virtual_pre_right_type, std::int32_t virtual_pre_left_type);
+        std::int32_t virtual_pre_right_type, std::int32_t virtual_pre_left_type,
+        std::array<std::uint32_t, 2> virtual_pre_hands = { 0, 0 });
 }
 PLUGIN_NAMESPACE_END

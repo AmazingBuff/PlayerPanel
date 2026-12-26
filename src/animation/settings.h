@@ -158,6 +158,9 @@ namespace animation
     // event and log the raw 0x20-byte records. Follows the C-3B-PRED v1 contract; never
     // dispatches, writes a graph or changes the animation controller. Restart after changing.
     [[nodiscard]] bool native_query_prediction_probe();
+    // C-3B-WREF v1 (2026-12-27, default off): read-only non-paused world clip tracker
+    // feeding independent W1/W2 reference sampling. Never dispatches or writes.
+    [[nodiscard]] bool native_query_world_ref_probe();
     // 2026-12-08 A/B: `weapon-type` (default, the shipped 4/4 pre-write) or `observed` (the 4/0
     // group, which keeps the source graph's own iRightHandEquipped). Restart after changing.
     [[nodiscard]] behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_equipped();

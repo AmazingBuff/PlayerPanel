@@ -339,6 +339,45 @@ int main()
     assert(ambiguous.base_status == "ambiguous" && ambiguous.base_index == 22);
     assert(ambiguous.base_path == "Animations\\A.hkx;animations\\b.hkx;Animations\\C.hkx;Animations\\D.hkx");
 
+    // v248 contract section 3.1: pure GraphHandType mapping (never the 597 IDLE codes).
+    using test_plugin::animation::behavior_graph::panel_clip_projection::graph_hand_type_from_kind;
+    using test_plugin::animation::behavior_graph::panel_clip_projection::graph_hands;
+    using test_plugin::animation::behavior_graph::panel_clip_projection::Left_Hand;
+    using test_plugin::animation::behavior_graph::panel_clip_projection::Right_Hand;
+    assert(graph_hand_type_from_kind(1, false, false, false, false) == Type::e_sword);
+    assert(graph_hand_type_from_kind(2, false, false, false, false) == Type::e_dagger);
+    assert(graph_hand_type_from_kind(3, false, false, false, false) == Type::e_axe);
+    assert(graph_hand_type_from_kind(4, false, false, false, false) == Type::e_mace);
+    assert(graph_hand_type_from_kind(5, false, false, false, false) == Type::e_greatsword);
+    assert(graph_hand_type_from_kind(6, false, false, false, false) == Type::e_two_hand_axe);
+    assert(graph_hand_type_from_kind(7, false, false, false, false) == Type::e_bow);
+    assert(graph_hand_type_from_kind(8, false, false, false, false) == Type::e_staff);
+    assert(graph_hand_type_from_kind(9, false, false, false, false) == Type::e_crossbow);
+    const auto magic_graph = graph_hand_type_from_kind(-1, true, false, false, false);
+    assert(magic_graph == Type::e_magic);
+    assert(static_cast<int>(magic_graph) == 9); // GraphHandType magic is 9, not 597 school codes 12..16
+    assert(graph_hand_type_from_kind(-1, false, true, false, false) == Type::e_magic);
+    assert(graph_hand_type_from_kind(-1, false, false, true, false) == Type::e_torch);
+    assert(static_cast<int>(graph_hand_type_from_kind(-1, false, false, false, true)) == 10);
+    assert(graph_hand_type_from_kind(-1, false, false, false, false) == Type::e_unavailable);
+    assert(graph_hand_type_from_kind(-1, true, false, false, false, true) == Type::e_empty);
+    assert(static_cast<int>(Type::e_unavailable) < 0);
+
+    // Two-hand occupancy normalization with graph codes: greatsword (5) clears left hand.
+    const auto two_hand_normalized = graph_hands({ {
+        { 100, graph_hand_type_from_kind(5, false, false, false, false) },
+        { 200, graph_hand_type_from_kind(-1, true, false, false, false) },
+    } });
+    assert(two_hand_normalized[Right_Hand].type == Type::e_greatsword);
+    assert(two_hand_normalized[Left_Hand].type == Type::e_empty);
+    // Single sword (1) + spell (9) stays 1 / 9.
+    const auto sword_spell = graph_hands({ {
+        { 100, graph_hand_type_from_kind(1, false, false, false, false) },
+        { 200, graph_hand_type_from_kind(-1, true, false, false, false) },
+    } });
+    assert(sword_spell[Right_Hand].type == Type::e_sword);
+    assert(sword_spell[Left_Hand].type == Type::e_magic);
+
     weapon_routes_follow_the_changed_hand_and_actual_occupancy();
     spells_use_their_authored_events();
     staffs_use_the_magic_domain();
@@ -348,5 +387,5 @@ int main()
     unequip_routes_use_the_outgoing_hands_and_the_matching_readied_state();
     selected_playback_survives_cleanup_and_proposal_copy();
     same_name_never_chooses_a_clock_by_iteration_order();
-    std::puts("10 panel clip projection cases passed (engine-free)");
+    std::puts("11 panel clip projection cases passed (engine-free)");
 }

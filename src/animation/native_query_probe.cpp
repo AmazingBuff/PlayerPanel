@@ -675,6 +675,29 @@ namespace animation
             return form ? equipped_type(form) : nq::EquippedType_Unknown;
         }
 
+        // C-3B-WREF v1 (v248 contract section 3.1): GraphHandType classification for private
+        // graph variable words. Never uses equipped_type / 597 codes here.
+        behavior_graph::panel_clip_projection::GraphHandType graph_hand_type_of_form(std::uint32_t id) noexcept
+        {
+            namespace pcp = behavior_graph::panel_clip_projection;
+            if (!id) return pcp::GraphHandType::e_empty;
+            const RE::TESForm* const form = RE::TESForm::LookupByID(id);
+            if (!form) return pcp::GraphHandType::e_unavailable;
+            int weapon_type = -1;
+            if (const RE::TESObjectWEAP* const weapon = form->As<RE::TESObjectWEAP>())
+                weapon_type = static_cast<int>(weapon->GetWeaponType());
+            const bool is_spell = form->Is(RE::FormType::Spell);
+            const bool is_scroll = form->Is(RE::FormType::Scroll);
+            const bool is_light = form->Is(RE::FormType::Light);
+            const bool is_shield = [&]() -> bool {
+                if (const RE::TESObjectARMO* const armor = form->As<RE::TESObjectARMO>())
+                    return armor->IsShield();
+                return false;
+            }();
+            return pcp::graph_hand_type_from_kind(
+                weapon_type, is_spell, is_scroll, is_light, is_shield, false);
+        }
+
         void log_context(NativeQueryProbeContext const& context, RE::Actor& source)
         {
             RE::ActorState* const state = source.AsActorState();
@@ -1870,6 +1893,13 @@ namespace animation
             RE::BSTSmartPointer<RE::BShkbAnimationGraph> graph_ptr;
             auto& runtime = manager->GetRuntimeData();
 
+            // C-3B-WREF v1 (v248 contract section 3.1): only Unequip uses the de-panelled
+            // fixed-intent query and GraphHandType virtual context.
+            const bool want_unequip = (context.panel_event == "Unequip") ||
+                (context.action_name == "unequip") ||
+                (event && *event == "Unequip");
+            bool intent_unmapped = false;
+
             {
                 const RE::BSSpinLockGuard guard(runtime.updateLock);
                 fill_prediction_gate(context, source, event, manager.get(), snapshot);
@@ -1884,34 +1914,68 @@ namespace animation
                     if (graph && readable(graph, sizeof(*graph)))
                         behavior = graph->characterInstance.behaviorGraph.get();
 
-                    // Prefer the panel intent event; fall back to the resolved default-object event.
-                    if (!context.panel_event.empty())
+                    if (want_unequip)
                     {
-                        RE::BSFixedString panel_event_name(context.panel_event);
-                        auto const* db = graph->projectDBData;
+                        RE::BSFixedString unequip_name("Unequip");
+                        auto const* db = graph ? graph->projectDBData : nullptr;
+                        bool mapped = false;
                         if (db && readable(db, sizeof(*db)))
                         {
                             const auto slot = lookup_map_slot(
                                 reinterpret_cast<std::uintptr_t>(&db->unkA0),
-                                first_qword(&panel_event_name));
+                                first_qword(&unequip_name));
                             if (slot.found)
                             {
                                 std::int32_t pid = -1;
                                 std::memcpy(&pid, reinterpret_cast<void const*>(slot.value_address), sizeof(pid));
                                 if (pid >= 0)
                                 {
-                                    query_event.assign(context.panel_event);
+                                    query_event.assign("Unequip");
                                     query_event_id = pid;
-                                    query_source = "panel-event";
+                                    query_source = "intent-fixed-unequip";
+                                    mapped = true;
                                 }
                             }
                         }
+                        if (!mapped)
+                        {
+                            query_event.assign("Unequip");
+                            query_event_id = -1;
+                            query_source = "intent-fixed-unequip";
+                        }
+                        intent_unmapped = !mapped;
                     }
-                    if (query_event.empty() && event && !event->empty() && event_id >= 0)
+                    else
                     {
-                        query_event.assign(event->c_str());
-                        query_event_id = event_id;
-                        query_source = "default-object";
+                        // Prefer the panel intent event; fall back to the resolved default-object event.
+                        if (!context.panel_event.empty())
+                        {
+                            RE::BSFixedString panel_event_name(context.panel_event);
+                            auto const* db = graph->projectDBData;
+                            if (db && readable(db, sizeof(*db)))
+                            {
+                                const auto slot = lookup_map_slot(
+                                    reinterpret_cast<std::uintptr_t>(&db->unkA0),
+                                    first_qword(&panel_event_name));
+                                if (slot.found)
+                                {
+                                    std::int32_t pid = -1;
+                                    std::memcpy(&pid, reinterpret_cast<void const*>(slot.value_address), sizeof(pid));
+                                    if (pid >= 0)
+                                    {
+                                        query_event.assign(context.panel_event);
+                                        query_event_id = pid;
+                                        query_source = "panel-event";
+                                    }
+                                }
+                            }
+                        }
+                        if (query_event.empty() && event && !event->empty() && event_id >= 0)
+                        {
+                            query_event.assign(event->c_str());
+                            query_event_id = event_id;
+                            query_source = "default-object";
+                        }
                     }
 
                     LARGE_INTEGER scan_frequency{}, scan_start{}, scan_stop{};
@@ -1943,7 +2007,12 @@ namespace animation
                     if (snapshot.partial) add_blocker("baseline-partial");
                     if (!before.prng_readable) add_blocker("prng-unreadable");
                     if (admission_blockers.empty()) admission_blockers = "none";
-                    if (query_event.empty())
+                    if (intent_unmapped)
+                    {
+                        admission_ok = false;
+                        refusal = "private-intent-event-unmapped";
+                    }
+                    else if (query_event.empty())
                     {
                         admission_ok = false;
                         refusal = "query-event-unavailable";
@@ -2043,21 +2112,44 @@ namespace animation
             }
 
             // Run 63595 on a fresh private shell outside manager->updateLock; world snapshots bracket it.
-            // Contract section 3.1: pre-sheath virtual hand types come from the same segment
-            // derivation as the virtual-hands= row logged in phase=virtual-context.
+            // v248 contract section 3.1: Unequip virtual hand types come from pre-action
+            // context.previous_hands classified as GraphHandType (never 597 codes or P override_hands).
+            namespace pcp = behavior_graph::panel_clip_projection;
             std::int32_t virtual_pre_right_type = 0;
             std::int32_t virtual_pre_left_type = 0;
-            if (query_event == "Unequip" && query_event_id >= 0)
+            std::array<std::uint32_t, 2> virtual_pre_hands{ 0, 0 };
+            pcp::PrivateShellPrediction pred;
+            bool pre_refusal = false;
+            if (query_event == "Unequip" && query_event_id >= 0 && want_unequip)
             {
-                const auto segment = nq::segment_context(context.panel_hands,
-                    context.hand_override ? std::optional{ context.override_hands } : std::nullopt,
-                    context.projected_drawn);
-                virtual_pre_right_type = static_cast<std::int32_t>(hand_type(segment.hands[0]));
-                virtual_pre_left_type = static_cast<std::int32_t>(hand_type(segment.hands[1]));
+                virtual_pre_hands = context.previous_hands;
+                if (!context.has_previous || context.previous_hands[0] == 0)
+                {
+                    pred.reason = "private-pre-hand-source-missing";
+                    pre_refusal = true;
+                }
+                else
+                {
+                    pcp::EquipmentHands hands{ {
+                        { context.previous_hands[0], graph_hand_type_of_form(context.previous_hands[0]) },
+                        { context.previous_hands[1], graph_hand_type_of_form(context.previous_hands[1]) },
+                    } };
+                    hands = pcp::graph_hands(hands);
+                    virtual_pre_right_type = static_cast<std::int32_t>(hands[pcp::Right_Hand].type);
+                    virtual_pre_left_type = static_cast<std::int32_t>(hands[pcp::Left_Hand].type);
+                    if (virtual_pre_right_type < 0 || virtual_pre_left_type < 0)
+                    {
+                        pred.reason = "private-pre-hand-unknown";
+                        pre_refusal = true;
+                    }
+                }
             }
-            const auto pred = behavior_graph::panel_clip_projection::predict_on_private_shell(
-                *graph_ptr, query_event, query_event_id, context.actor_id, context.request,
-                virtual_pre_right_type, virtual_pre_left_type);
+            if (!pre_refusal)
+            {
+                pred = pcp::predict_on_private_shell(
+                    *graph_ptr, query_event, query_event_id, context.actor_id, context.request,
+                    virtual_pre_right_type, virtual_pre_left_type, virtual_pre_hands);
+            }
 
             PredictionCallState after;
             {
@@ -2079,6 +2171,7 @@ namespace animation
                 const bool contract_prefixed =
                     pred.reason.rfind("private-pre-", 0) == 0 ||
                     pred.reason.rfind("private-default-", 0) == 0 ||
+                    pred.reason.rfind("private-intent-", 0) == 0 ||
                     pred.reason == "sync-bindings-failed";
                 const std::string reason = contract_prefixed ? safe_token(pred.reason) : "private-shell-" + safe_token(pred.reason);
                 log_prediction_refused(context, event, event_id, reason, query_event, query_event_id, query_source);
@@ -2101,12 +2194,19 @@ namespace animation
                 "query-event='{}' query-event-id={} query-source={} "
                 "gate-reason=ok prediction-called=true returned={} count={} truncated={} "
                 "snapshot-equal={} world-snapshot-equal={} source-control-ok={} "
-                "private-prng-readable={} private-prng-changed={} elapsed-us={} virtual-context={}",
+                "private-prng-readable={} private-prng-changed={} elapsed-us={} virtual-context={} "
+                "pre-graph-types=({},{}) pre-equip-types=({},{}) pre-hands=({:08x},{:08x}) hand-source={} "
+                "load-us={} activate-us={} context-us={} predict-us={} index-us={} total-shell-us={}",
                 context.actor_id, context.request, context.source_generation, event ? event->c_str() : "",
                 context.panel_event, event_id, query_event, query_event_id, query_source,
                 pred.returned, pred.count, pred.truncated, equal, world_equal, source_control_ok,
                 pred.private_prng_readable, pred.private_prng_changed, pred.elapsed_us,
-                pred.virtual_context_used ? "on" : "off");
+                pred.virtual_context_used ? "on" : "off",
+                pred.consumed_pre_right_graph_type, pred.consumed_pre_left_graph_type,
+                pred.consumed_pre_right_equip_type, pred.consumed_pre_left_equip_type,
+                pred.consumed_pre_hands[0], pred.consumed_pre_hands[1],
+                pred.hand_source, pred.load_us, pred.activate_us, pred.context_us,
+                pred.elapsed_us, pred.index_us, pred.total_shell_us);
             logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} phase=snapshot "
                 "scope=real-actor mode=private-shell equal={} changed={}",
                 context.actor_id, context.request, context.source_generation, equal,

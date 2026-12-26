@@ -81,6 +81,19 @@ namespace oar
     [[nodiscard]] std::optional<BaseAnimation> base_animation(RE::hkbCharacter& character,
         std::span<std::string_view const> candidates);
     [[nodiscard]] std::string animation_binding_name(RE::hkbCharacter& character, std::uint16_t index);
+    struct ClipReplacementInfo
+    {
+        std::string path;
+        std::string project;
+        std::string variant;
+        std::string submod;
+        std::string mod;
+        bool api_available{ false };
+        bool has_replacement{ false };
+    };
+    // Pure read-only wrapper over GetCurrentReplacementAnimationInfo. Never evaluates
+    // conditions, never touches variant history, and never writes the graph.
+    [[nodiscard]] ClipReplacementInfo current_clip_replacement(RE::hkbClipGenerator const* clip) noexcept;
     [[nodiscard]] AnimationSelection query_animation(RE::TESObjectREFR& source, RE::hkbCharacter& character,
         std::span<std::string_view const> bases, PreviewState state, QuerySession& session,
         QueryRequest const& request = {});
