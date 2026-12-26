@@ -229,9 +229,10 @@ namespace
         assert(mounted.size() == 3 && mounted.mounted == 1);
     }
 
-    // v243 C-3B-PRED v1: the v242 gate alone is not enough. A partial binding baseline,
+    // v243/v244 C-3B-PRED v1: the v242 gate alone is not enough. A partial binding baseline,
     // an inactive state machine, a state machine whose randomTransitionEventID equals the
-    // event id, or an unreadable pseudo-random generator state each refuse the 32696 call.
+    // event id, an incomplete template-tree scan, or an unreadable pseudo-random generator
+    // state each refuse the 32696 call.
     void prediction_call_admission_requires_gate_and_clean_scans()
     {
         nq::PredictionGate gate{};
@@ -244,21 +245,55 @@ namespace
         gate.project_present = true;
         gate.event_resolved = true;
         gate.event_id = 144;
-        const auto admitted = nq::admit_prediction_call(gate, false, false, false, true);
+        const auto admitted = nq::admit_prediction_call(gate, false, false, false, false, false, true);
         assert(admitted.admitted && admitted.reason == "ok");
-        assert(nq::admit_prediction_call(gate, true, false, false, true).reason == "baseline-partial");
-        assert(nq::admit_prediction_call(gate, false, true, false, true).reason == "state-machine-inactive");
-        assert(nq::admit_prediction_call(gate, false, false, true, true).reason == "random-transition-event");
-        assert(nq::admit_prediction_call(gate, false, false, false, false).reason == "prng-unreadable");
+        assert(nq::admit_prediction_call(gate, true, false, false, false, false, true).reason ==
+            "baseline-partial");
+        assert(nq::admit_prediction_call(gate, false, true, false, false, false, true).reason ==
+            "state-machine-inactive");
+        assert(nq::admit_prediction_call(gate, false, false, true, false, false, true).reason ==
+            "random-transition-event");
+        assert(nq::admit_prediction_call(gate, false, false, false, true, false, true).reason ==
+            "random-transition-event");
+        assert(nq::admit_prediction_call(gate, false, false, false, false, false, false).reason ==
+            "prng-unreadable");
         gate.event_id = 0;
-        assert(nq::admit_prediction_call(gate, false, false, false, true).admitted);
+        assert(nq::admit_prediction_call(gate, false, false, false, false, false, true).admitted);
         gate.event_id = -1;
-        assert(nq::admit_prediction_call(gate, false, false, false, true).reason == "invalid-event-id");
+        assert(nq::admit_prediction_call(gate, false, false, false, false, false, true).reason ==
+            "invalid-event-id");
         gate.event_id.reset();
-        assert(nq::admit_prediction_call(gate, false, false, false, true).reason == "event-unmapped");
+        assert(nq::admit_prediction_call(gate, false, false, false, false, false, true).reason ==
+            "event-unmapped");
         gate.event_id = 2;
         gate.active = false;
-        assert(nq::admit_prediction_call(gate, true, true, true, false).reason == "behavior-inactive");
+        assert(nq::admit_prediction_call(gate, true, true, true, true, true, false).reason ==
+            "behavior-inactive");
+    }
+
+    void prediction_template_scan_truncation_is_guarded()
+    {
+        nq::PredictionGate gate{};
+        gate.source_current = true;
+        gate.manager_present = true;
+        gate.index_valid = true;
+        gate.same_graph = true;
+        gate.third_person = true;
+        gate.active = true;
+        gate.project_present = true;
+        gate.event_resolved = true;
+        gate.event_id = 21;
+        assert(nq::admit_prediction_call(gate, false, false, false, false, true, false).reason ==
+            "template-scan-truncated");
+        // A definite match (or an earlier refusal) wins over the incomplete-scan diagnostic.
+        assert(nq::admit_prediction_call(gate, true, true, true, true, true, false).reason ==
+            "baseline-partial");
+        assert(nq::admit_prediction_call(gate, false, false, true, false, true, true).reason ==
+            "random-transition-event");
+        assert(nq::admit_prediction_call(gate, false, false, false, true, true, true).reason ==
+            "random-transition-event");
+        assert(nq::admit_prediction_call(gate, false, true, true, true, true, true).reason ==
+            "state-machine-inactive");
     }
 
     // The record log is capped at 16 rows per call; a longer result is flagged truncated
@@ -288,6 +323,7 @@ int main()
     resource_container_header_matches_the_engine_layout();
     filter_variants_change_only_the_integer_mounted_field();
     prediction_call_admission_requires_gate_and_clean_scans();
+    prediction_template_scan_truncation_is_guarded();
     prediction_call_records_are_capped_at_sixteen();
-    std::cout << "native query probe: 14 constraint cases passed\n";
+    std::cout << "native query probe: 15 constraint cases passed\n";
 }

@@ -491,12 +491,13 @@ namespace animation::native_query
         return "ok";
     }
 
-    // v243 (C-3B-PRED v1): the v242 gate alone is not enough to call 32696. The call is
-    // admitted only when the activeNodes scan found no inactive state machine, no state
-    // machine whose randomTransitionEventID equals the event id (the one audited graph
-    // write branch), the pseudo-random generator state is readable for the before/after
-    // snapshot, and the binding snapshot is not partial. The ordering below fixes the
-    // reported reason when several guards fail at once.
+    // v243/v244 (C-3B-PRED v1 / C-3B-SCAN v1): the v242 gate alone is not enough to call
+    // 32696. The call is admitted only when the activeNodes scan found no inactive state
+    // machine, neither scan found a state machine whose randomTransitionEventID equals the
+    // event id (the one audited graph write branch), the widened template-tree scan
+    // completed without truncation, the pseudo-random generator state is readable for the
+    // before/after snapshot, and the binding snapshot is not partial. The ordering below
+    // fixes the reported reason when several guards fail at once.
     struct PredictionCallAdmission
     {
         bool admitted = false;
@@ -505,13 +506,15 @@ namespace animation::native_query
 
     [[nodiscard]] constexpr PredictionCallAdmission admit_prediction_call(PredictionGate const& a_gate,
         bool a_baseline_partial, bool a_state_machine_inactive, bool a_random_transition_event,
-        bool a_prng_readable) noexcept
+        bool a_template_event_match, bool a_template_scan_truncated, bool a_prng_readable) noexcept
     {
         const auto gate = prediction_gate_reason(a_gate);
         if (gate != "ok") return { false, gate };
         if (a_baseline_partial) return { false, "baseline-partial" };
         if (a_state_machine_inactive) return { false, "state-machine-inactive" };
-        if (a_random_transition_event) return { false, "random-transition-event" };
+        if (a_random_transition_event || a_template_event_match)
+            return { false, "random-transition-event" };
+        if (a_template_scan_truncated) return { false, "template-scan-truncated" };
         if (!a_prng_readable) return { false, "prng-unreadable" };
         return { true, "ok" };
     }
