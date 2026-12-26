@@ -15,8 +15,8 @@
 | 替换包或历史挂点不符 | [OAR 与 IED](oar-hooks.md)区分条件拒绝、历史读取和最终绑定 |
 | 起手重复、相位或关包残留 | [DAC](dac.md)记录标记、作用域、恢复与待机实测 |
 | 私有图能做到什么 | [独立行为图](independent-behavior-graph.md)汇总构造、站立投影、G1–G6 和并行验证。严格逐轨精度失败，限已登记例外验收 |
-| 能否交给引擎选动作 | [3A](native-animation-query-feasibility.md#resource)仅提供资源候选。当前保留私有图投影；3B（32696）在真实世界图上已被证明**无法靠静态 admission 保证零 PRNG 副作用**（v243 B 组 changed=prng FAIL；v245 离线+实测审计确认比较的是随递归切换的图内局部事件 ID，且 startStateMode=kRandom 与事件无关地推进 PRNG）；v245 scan-only 协议 PASS，[已归档](diagnostics/native-query-v245-20261226/README.md)。**3B 未判死刑，下一步改在独立私有壳上调用预测并只要求世界图零变化** |
-| 下一轮怎么测 | v245 已完成并归档（协议 PASS，无需再跑 v245）。下一轮为 **v246 私有壳预测**：在本次预测专用的独立私有 hkbCharacter/hkbBehaviorGraph 壳上调用预测入口（复用 32696 原生转换），要求**真实世界图 PRNG/clone 状态/binding 零变化**（R-4 改为世界图不变，允许私有图 PRNG 正常推进），对比预测片段与私有图投影/世界参照 W1/W2。上机前必须先完成预注册契约 |
+| 能否交给引擎选动作 | [3A](native-animation-query-feasibility.md#resource)仅提供资源候选。当前保留私有图投影；3B 已查明在真实世界图上无法保证零 PRNG 变化，**v246 改在独立私有壳上调用引擎 63595 预测**（已提交 `56cd654`，构建与上机待做）：要求世界图 PRNG/clone 字段/bindings/变量 words 零变化并带进程内熔断，预测结果直接记录片段名用于对照 |
+| 下一轮怎么测 | 按 [v246 私有壳预测步骤](testing.md#v246) 与 [C-3B-PRIV v1](diagnostics/native-query-v246-contract-20261226/README.md) 测试：装 v246 DLL、保持 `PanelClipProjection=true` 与 B 档探针开关，第三人称右手剑+左手法术开包→左手装盾→停留 2 秒→关包，再依次测卸盾（Unequip）与装剑（WeapEquip）。判据看 L1（所有 snapshot 全 `equal=true`、至少一次实际私有壳调用、0 `[E]`）与 L2（`phase=record name=` 是否命中同请求投影片段名） |
 
 ## 日志判读
 

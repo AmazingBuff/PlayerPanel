@@ -1,8 +1,29 @@
 # 上机测试与崩溃隔离
 
-[v245 scan-only 诊断](#v245) · [v244 3B 扩大扫描](#v244) · [v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
+[v246 私有壳预测](#v246) · [v245 scan-only 诊断](#v245) · [v244 3B 扩大扫描](#v244) · [v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
 
 正常复测先跑 02。保持同一 DLL、存档、动作包和加载顺序。每次切换配置先备份 `CharacterPanel.log` 和实际 INI，完全退出游戏再重启。记录构建、请求号、前后双手、实际绑定、可见交接和关包后表现。保留录像时间点，不覆盖原存档。崩溃时暂停该组，先按[隔离条例](#probe-isolation)保存现场。
+
+<a id="v246"></a>
+
+## v246 · 3B 独立私有壳预测（C-3B-PRIV v1）
+
+**代码已提交（`56cd654`）；契约已冻结（`823d903` + 修订）；待干净构建核验与上机。** 契约：[C-3B-PRIV v1](diagnostics/native-query-v246-contract-20261226/README.md)。本轮在每次预测新建的独立私有壳（`BShkbAnimationGraph` 内嵌私有 `hkbCharacter` + 独立私有 `hkbBehaviorGraph`）上直接调用引擎 `63595`，**探针代码完全不调用 32696**，只允许消耗私有壳自己的 PRNG。
+
+- [ ] **部署与配置**：退出游戏后安装 v246 DLL/PDB。INI 使用与 v245-B 相同的 B 档（`CharacterPanel.ini` 哈希 `E0AD9529…`），确认以下开关实读为 true：`NativeQueryProbe=true`、`NativeQueryPredictionGateProbe=true`、`NativeQueryPredictionProbe=true`、`DetailedAnimationTrace=true`、`PanelClipProjection=true`（私有壳隔离钩子依赖它，缺省则安全拒绝 `private-shell-hooks-unavailable`），`IndependentGraph=off`。完全重启游戏。
+- [ ] **上机步骤（单档 B，不跑 A 档）**：
+  1. 第三人称站立、站稳，保持**右手剑 + 左手法术**（左手无盾）。
+  2. 开包，在左手装备盾牌（产生 `panel-event='WeapOutLeftReplaceForceEquip'` 与默认对象 `ShdEquip` 的 gate-ok 请求），面板保持打开约 2 秒，再关包观察世界动作正常。
+  3. 若未出现任何 `phase=circuit-open` 或 `snapshot equal=false`，再补两个对照动作（可分开开包，每次停稳后再做下一个）：卸下左手盾牌（`Unequip`）、给空手/收起的手装备武器（`WeapEquip`）。全程不做其它复杂操作。
+- [ ] **日志观察**（`ANIMATION NATIVE PREDICTION` 前缀）：
+  - gate 非 `ok` 的请求只有 `phase=gate`；gate `ok` 的请求依次有 `phase=scan`（参考字段，`mode=private-shell scan-only=false`，含 `query-event`/`query-event-id`/`query-source`）。
+  - admission 拒绝：一行 `phase=refused ... reason=circuit-open|baseline-partial|prng-unreadable`（或 `query-event-unavailable`），无 `call`/`snapshot`。
+  - 私有壳准备失败（未调 63595）：一行 `phase=refused ... reason=private-shell-<detail>`（如 `private-shell-hooks-unavailable`、`private-shell-ui-not-paused` 等），`prediction-called=false`。
+  - 实际调用（每请求最多一次）：`phase=call ... mode=private-shell prediction-called=true returned=<bool> count=<n> snapshot-equal=<bool> world-snapshot-equal=<bool> source-control-ok=<bool> private-prng-changed=<bool>` + 恰好一条 `phase=snapshot ... equal=<bool> changed=<none|...>` + 最多 16 条 `phase=record ... name='<片段节点名>' weight=0x...`。
+- [ ] **判据（分层）**：
+  - **L1 安全与可达（硬判据）**：P-1 身份/INI 相符；P-2 协议自洽（refused 无 call，call 恰配一条 snapshot，`w0=` 旧记录为 0）；P-3 所有 `phase=snapshot` 全 `equal=true changed=none` 且 `PANEL CLIP PROJECTION phase=source-control when=after-cleanup` 全 `outcome=stable`（一旦出现 `equal=false` 代码会立即熔断，后续全为 `reason=circuit-open`，本轮 L1 判 **FAIL**）；P-4 至少一次实际私有壳调用（`phase=call`）；P-5 `[E]` 0、无崩溃/异常、关包后世界动作正常。
+  - **L2 预测有效性（对照报告）**：对 `query-source=panel-event` 的请求，比较 `phase=record` 的 `name` 与同一 `request` 的 `PANEL CLIP PROJECTION` 选出的片段节点名（如 `Shd_Equip_1HMOut`、`1HM_Unequip`、`1HM_Equip`）：一致 → `L2-CONSISTENT`；`count=0` → `L2-EMPTY`（S0 源图变量下预测器无片段，需下一轮考虑虚拟目标手型变量，不等于 3B 死刑）；非空但不一致 → `L2-DIVERGENT`。`query-source=default-object` 只作参考记录。
+- [ ] **停止规则**：代码已内置首次世界快照变化自动熔断，不会继续调用私有壳预测。用户侧若发现崩溃、卡死、画面角色姿态/动作异常或出现 `phase=circuit-open`，直接正常退出游戏并保留日志，交分析者归档，不要继续反复开包。
 
 <a id="v245"></a>
 
