@@ -283,7 +283,7 @@ M1–M3 用于第一轮决策。**M2 是判断能否用原生查询替代私有�
 | 方案要求改写真实玩家，或只能照搬左手法术 Equip | 此场景不接管。保留先收剑的展示要求，继续调查缺失上下文 |
 | 多条路线均通过 | 比较隔离性、复杂度、可维护性和开销。移除私有图作为可选优化单独决策 |
 
-**当前下一步**　v242 3B 门控与 WinDbg 九段已归档（[归档](diagnostics/native-query-v242-20261226/README.md)，门控 9/9 通过，不等于 3B 通过）。v243 预测调用探针（C-3B-PRED v1）已评审通过并实现（`23e640f`，2026-12-26），按 [v243 上机步骤](testing.md#v243) 先单次触发再 A/B；只允许契约内的 32696 单次调用，仍不调用 44448、32693 或深层遍历函数。D 组可独立补测资源 ID，不阻塞本轮。
+**当前下一步**　v242 3B 门控与 WinDbg 九段已归档（[归档](diagnostics/native-query-v242-20261226/README.md)，门控 9/9 通过）。v243 预测调用探针（C-3B-PRED v1，`23e640f`）B 组 2026-12-26 上机 **FAIL（R-4）**：request 9 的 `snapshot-equal=false changed=prng`，已回退 v242（[B 组归档](diagnostics/native-query-v243-20261226/README.md)）；3B 未通过。下一步需针对 `randomTransitionEventID` 分支重新设计前置阻断并评审，在此之前不调用 32696/32693/深层遍历函数。D 组复测完成（[归档](diagnostics/native-query-dgroup-20261226/README.md)，4 张网格，49/44/0）。
 
 <a id="driver"></a>
 

@@ -12,6 +12,8 @@
 
 **已部署 B 档（2026-12-26）**：安装位 `E:\SkyrimAE\mods\CharacterPanel\SKSE\Plugins\` 为 v243 DLL `E3C3FF8D…`、PDB `78F56BD9…`、INI `E0AD9529994E61ECEDFD1FD91804748F83DA64DF787C540255A1D62BBC0FA802`（= v242-B 档 + `NativeQueryPredictionProbe=true`，`dist/native-query-v243-20261226/CharacterPanel-v243-B.ini`）。回退用 `dist/deploy-backup-20261226-v242-v243pre/`（v242 三件套，INI `BF157395…`）。
 
+**已上机 B 组（2026-12-26）：FAIL（R-4）。** 日志 [CharacterPanel-v243-B-20261226.log](diagnostics/native-query-v243-20261226/CharacterPanel-v243-B-20261226.log)（15,549 行 / `2A39FB54…`）。13 条 `phase=gate reason=ok` 对应 13 条 `phase=call`；12 条 `returned=false count=0 snapshot-equal=true`；request 9（event-id 21，`ShdEquip`）`returned=true count=2` 且 `snapshot-equal=false changed=prng`（唯一一次 PRNG 变化）。停止规则要求 request 9 后停组，实际又发生 6 次调用（request 11,12,13,14,16,18）。已回退安装位到 v242（DLL `B195C449…`、PDB `72BFF0DE…`、v242-B INI `9BBB5016…`）；v243-B 三件套备份 `dist/deploy-backup-20261226-v243B-before-rollback/`。详见 [v243 B 归档](diagnostics/native-query-v243-20261226/README.md)。
+
 - [ ] **A/B 条件档**：A = [v242-B 档](diagnostics/native-query-v242-20261226/CharacterPanel.v242-B.ini) + `NativeQueryPredictionProbe=false`；B = 仅把该键改 `true`（其余同 v242-B：`DetailedAnimationTrace=true`、`NativeQueryProbe=true`、`NativeQueryPredictionGateProbe=true`）。每次换档完全重启，启动日志核对 `EXPERIMENT setting NativeQueryPredictionProbe=`。
 - [ ] **先单次触发**：同一存档、第三人称站立、左法术右剑，开包卸剑一次 → 查 `phase=call`、`phase=snapshot equal=true`、`phase=record`（若有）→ 无异常才继续。
 - [ ] **完整操作**：卸剑 → 装剑 → 再卸剑，每次待机稳定后再等 3 秒；关包看世界动作 ≥10 秒；再做左盾右剑对照。每组退出前保存完整日志与实读 INI（归档至 `docs/diagnostics/native-query-v243-日期/`）。
