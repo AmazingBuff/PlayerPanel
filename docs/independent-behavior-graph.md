@@ -6,7 +6,7 @@
 
 **可用范围**　AE 1.6.1170 的候选图能在暂停期间步进，特定输入可使相位与稳定片段族跟随来源。严格的逐轨精度检验失败，后续在明确例外下验收。未证明可替代 OAR 播放器、销毁已装载候选或在任意骨架上复现全身运动。
 
-日志编号见[逐份读数](log-index.tsv)。历史操作步骤与旧判据按[恢复说明](README.md#archive)查看。新工作按[分段验收](native-animation-query-feasibility.md)判断。3B 原生预测（63595）在独立私有壳上的最新进展：v247（[C-3B-PRIV-CTX v1](diagnostics/native-query-v247-contract-20261226/README.md)，[归档](diagnostics/native-query-v247-20261226/README.md)）已达成“私有壳 + 虚拟前置语境下装备/收刀意图预测与面板投影一致且世界图零污染”的 L2 里程碑，完整 3B 签收仍需 W1/W2 世界参照与 OAR 替换对照。
+日志编号见[逐份读数](log-index.tsv)。历史操作步骤与旧判据按[恢复说明](README.md#archive)查看。新工作按[分段验收](native-animation-query-feasibility.md)判断。3B 原生预测（63595）在独立私有壳上的最新进展：v247（[C-3B-PRIV-CTX v1](diagnostics/native-query-v247-contract-20261226/README.md)，[归档](diagnostics/native-query-v247-20261226/README.md)）已达成“私有壳 + 虚拟前置语境下装备/收刀意图预测与面板投影一致且世界图零污染”的 L2 里程碑，完整 3B 签收仍需非暂停 W1/W2 世界参照（日志中的 `accepted-handover` 为面板内部交接而非世界图播放）与 OAR 替换对照；另归档已复核注记左手变量误用 597 码而非图码（该分支不敏感）及 38–49 s 索引 `VirtualQuery` 耗时根因，留待 v248 修正。
 
 <a id="audit22"></a>
 <a id="audit27"></a>
