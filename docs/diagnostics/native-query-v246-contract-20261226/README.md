@@ -1,6 +1,6 @@
 # v246 预注册 · 3B 独立私有壳预测（C-3B-PRIV v1，2026-12-26）
 
-**状态：预注册已冻结；尚未实现与上机。** 本契约在代码提交与上机之前冻结目标、调用入口、隔离边界、判据与停止规则。
+**状态：v1 预注册已冻结（`823d903`）；本次 v1.1 为实现接线前的契约一致性修订（明确事件选择、锁边界、世界快照字段、分层判据 P-4/P-6），实现与上机随后执行。** 本契约冻结目标、调用入口、隔离边界、判据与停止规则。
 
 ## 1. 背景与核心判断
 
@@ -29,7 +29,11 @@ v246 因此直接调用 **63595**，不构造伪造 `BSAnimationGraphManager`、
 
 - 函数指针类型：`using PredictOnGraph = bool (*)(RE::BShkbAnimationGraph*, RE::BSScrapArray<RE::BSFixedString>*, RE::BSScrapArray<PrivatePredictionClipRecord>*);`，使用 `REL::ID(63595)`。
 - 参数 1（`rcx`）：独立私有壳的 `RE::BShkbAnimationGraph*`（注意不是私有 `hkbBehaviorGraph*`；63595 内部检查 `graph+0x200` 的 `projectDBData`，再用其 `+0xC8` 表解析字符串事件名，然后调 `63859(graph+0xC0, &ids, sink)` 走预测核心）。
-- 参数 2（`rdx`）：请求事件字符串容器，仅含本次 gate 解析到的那一个 `event`（与 `phase=gate` 的 `event` 字符串一致），`reserve(1)` 后 `push_back`。
+- 参数 2（`rdx`）：请求事件字符串容器，仅含 1 个事件字符串，`reserve(1)` 后 `push_back`。
+- **查询事件选择（每个 gate-ok 请求只查 1 个事件、最多调用 1 次 63595）**：
+  1. **首选 `panel-event`**（如 `WeapOutLeftReplaceForceEquip` 416、`Unequip` 144、`WeapEquip` 2）——它是面板意图分析后要派发的目标动作事件，与同一请求私有图投影（`PANEL CLIP PROJECTION`）的事件 1:1 对应，也是 3B “预测指定动作片段”的目标。前提：非空且能在项目 `ProjectDBData+0xA0`（`unkA0`）事件映射表查到非负 ID。
+  2. **回退 `default-object` `event`**（43645 解析结果，如 `ShdEquip` 21）——仅当 `panel-event` 为空或映射不到非负 ID 时使用；`event` 本身也非负有效才允许回退，否则拒绝 `query-event-unavailable`。
+  3. 日志在 `phase=scan` / `phase=refused` / `phase=call` 中记录实际查询字符串 `query-event`、其外部 ID `query-event-id` 和来源 `query-source`（`panel-event` 或 `default-object`），并同时保留 `event`/`event-id`（default-object）与 `panel-event` 字段以便区分。
 - 参数 3（`r8`）：本地 `RE::BSScrapArray<PrivatePredictionClipRecord>` 输出容器，`reserve(16)`。
 
 ### 3.2 原始记录布局（0x20 字节）
@@ -51,7 +55,8 @@ static_assert(sizeof(PrivatePredictionClipRecord) == 0x20);
 ```
 
 - 日志每条最多打印前 16 条记录：`name`（在容器析构前通过 `c_str()` 读取复制为 `std::string`）、`weight`、`f1`、`f2`、`time_offset` 的 IEEE-754 位模式（`0x........`）以及 `flag`（`0x00`/`0x01` 整数）。
-- `BSScrapArray<PrivatePredictionClipRecord>` 析构时由 RAII 自动释放 `name` 的字符串池引用计数与 ScrapHeap 缓冲（与引擎 `0x53FEA8–0x53FEC7` 的清理语义一致）。`pad` 未初始化字节不参与任何比较或日志输出。
+- **字符串与容器所有权（已核实反汇编）**：`BSScrapArray` 布局为 allocator `+0x00`、data `+0x08`、capacity `+0x10`、size `+0x18`（与引擎 `0xCC6890` 一致）。引擎写入每个记录时先 `reserve`/扩容（`0xCC6890` 只搬字节），再用 `0xCEC680` 拷贝构造 `name`（引用计数 +1）。调用方 CommonLib `~BSTArray` 的 `release()` → `clear()` 会对 `size()` 个已写元素调用 `~BSFixedString()`（release8 = `REL::ID(69192)`，RVA `0xCED9A0`，与引擎清理函数 `0xCEC740` 同体）减引用，随后 `~BSScrapArrayAllocator` 释放缓冲。
+- 实现中把 `name` 复制为 `std::string` 后存入返回结构体，`records` 局部容器在 `scratch`（私有壳）析构**之前**离开作用域并析构（先声明后析构顺序保证），不手动 `free` 引擎字符串指针。`pad` 未初始化字节不参与任何比较或日志输出；`item.flag` 日志输出为 `& 0xFF` 整数。
 
 ## 4. 私有壳构造、初始化与隔离保护（冻结）
 
@@ -111,12 +116,16 @@ PrivatePredictionAdmission admit_private_prediction(bool gate_ok,
 
 同时保留源码结构级保障：只有 `admission.admitted == true` 才进入调用代码块。
 
-### 5.2 世界图快照（R-4 判据）
+### 5.2 世界图快照与锁边界（R-4 判据）
 
-真实世界图“零变化”由两层独立比对共同判定，在**持有/不持有额外引擎锁**方面与 `standing_transition_clip` 保持一致（主线程 UI 暂停状态调用，**不额外持有 `manager->updateLock`**，避免私有壳内部引擎锁产生锁序问题）：
-
-1. `before_world = capture_prediction_call_state(...)` / `after_world`（v243 已有函数，覆盖主行为图与已发现关联图的 `pseudoRandomGenerator+4` PRNG 状态及可读性、activeNodes 的 `currentStateID`、`nextStartStateIndexOverride`、`randomTransitionEventID`、`isActive`），要求 `same_prediction_state(before_world, after_world) == true`。
-2. 私有壳函数内部的 `SourceControl`（源图 `variableValueSet` words 哈希、activeNodes 身份/模板/clone/behavior/unk88/id 字段哈希、事件队列前 `0x21` 字节哈希、`active`/`words`/`queue` 指针完整性），要求 `source_control_ok == true`（即 `finish()` 返回 true，不受引擎已知 `cloneState` bit 自翻影响）。
+- **锁边界**：`predict_on_private_shell` 内部**不持有 `manager->updateLock`**（要求 `GameIsPaused()` 且全部隔离 detour 完好），避免私有壳激活内部取锁时与外层自旋锁嵌套。接线层在 `probe_prediction_call` 中采用**短锁夹逼**：
+  1. 在短暂持有 `manager->GetRuntimeData().updateLock` 内完成 `fill_prediction_gate`（gate 非 `ok` 不进入私有壳）、参考 `phase=scan` 扫描、`before` 世界快照采集和 `admit_private_prediction`；随后**释放锁**。
+  2. 在释放锁的主线程上调用 `predict_on_private_shell(*graph_ptr, query_event, ...)`（它内部在 `RebuildScope` + `ProjectionScope` + `SourceControl` 下运行，并在函数返回前对 `records` 完成 RAII 清理、在 `scratch` 释放前析构字符串引用）。
+  3. 调用返回后重新短暂持有 `runtime.updateLock` 采集 `after` 世界快照并比对。
+- **比对内容**：
+  1. `world-snapshot-equal`：`same_prediction_state(before, after)` 为真。v246 世界快照包含：主图 `isActive`、`activeNodes` data/size、主图与全部扫描发现关联图的 PRNG（`graph+0x78` 对象 `+4` 的 dword）及可读性、主图 `activeNodes` 中状态机的 `currentStateID`/`nextStartStateIndexOverride`/`randomTransitionEventID`/`isActive`、主图 active clip 的 `animationBindingIndex` 列表、主图 `variableValueSet` words 完整序列。若任一项不同，`changed` 列出 `graph-active`/`active-nodes`/`prng`/`state-machine`/`bindings`/`variable-words`。
+  2. `source-control-ok`：私有壳函数内部 `SourceControl` 的 `finish()` 为真（源图 `variableValueSet` words 哈希、activeNodes 字段哈希、事件队列哈希与指针完整性稳定）。
+  3. 总 `equal = world-snapshot-equal && source-control-ok`，日志 `phase=snapshot equal=<equal> changed=<...>`；每次实际调用都恰好输出一条 `phase=call` 和一条 `phase=snapshot`（`refused` 不出现 `call`/`snapshot`/`record`）。
 3. 额外记录私有图 PRNG 前后 dword（若可读）以及 `private-prng-changed=true/false`。`private-prng-changed=true` 是**允许且预期的现象**（预测消耗私有随机序列），不影响 R-4。
 
 ### 5.3 进程内熔断锁存（硬停止的代码级执行）
@@ -133,15 +142,15 @@ PrivatePredictionAdmission admit_private_prediction(bool gate_ok,
 
 1. `phase=gate`：格式与 v245 一致（gate 非 `ok` 时不进入私有壳路径）。
 2. gate-ok 时：
-   - 继续输出一条 `phase=scan`（字段与 v245 相同，`scan-only` 字段改为反映本次模式：若保留字段可固定为 `scan-only=false` 或新增 `private-shell=true` 字段，契约选定：**保留 `phase=scan` 原有全部字段，首字段 `scan-only=` 改为 `scan-only=false` 并紧跟 `mode=private-shell`**；`scan` 只作参考，不再输出 `admission-blockers` 里的静态随机事件项对 admission 的影响——即调用由 `admit_private_prediction` 决定）。
+   - 继续输出一条 `phase=scan`（保留 v245 全部扫描参考字段，首字段 `scan-only=false` 并紧跟 `mode=private-shell`，追加 `query-event`、`query-event-id`、`query-source`；`scan` 只作参考，不再输出 `admission-blockers` 里的静态随机事件项对 admission 的影响——即调用由 `admit_private_prediction` 决定）。
    - 若 `admit_private_prediction` 拒绝：输出一条 `phase=refused ... reason=<circuit-open|baseline-partial|prng-unreadable> prediction-called=false`。
    - 若 admission 通过：
      - 若私有壳准备或调用被拒绝（未实际调用 63595）：输出一条 `phase=refused ... reason=private-shell-<detail> prediction-called=false`（`detail` 用下划线连接的小写安全标识，不含空格/引号）。
      - 若实际调用了 63595（恰好一次）：
        - `phase=call ... mode=private-shell prediction-called=true gate-reason=ok event='...' event-id=<n> returned=<bool> count=<n> truncated=<true|false> world-snapshot-equal=<true|false> source-control-ok=<true|false> private-prng-changed=<true|false> elapsed-us=<n>`
        - 若 `world-snapshot-equal=false` 或 `source-control-ok=false`，紧跟一行 `phase=snapshot equal=false changed=<world-prng|world-active|source-words|source-active|source-queue|world-other>`（若两者皆正常可输出 `phase=snapshot equal=true changed=none` 或不输出，契约选定：**每次实际调用都输出一条 `phase=snapshot`**，字段 `equal=<true|false> changed=<...>`，其中 `equal` = `world-snapshot-equal && source-control-ok`）。
-       - `phase=record`：最多 16 条，`seq=<i> name='<片段名>' weight=0x........ f1=0x........ f2=0x........ f3=0x........ b0=0x..`。若 `count > 16` 则 `truncated=true` 且只打前 16 条。
-3. 同一请求内私有壳路径的预测日志只能有 `refused` **或** `call`+`snapshot`(+`record`×N)，不得两者皆出现；绝不再走旧的 `32696` / `PredictionClipRecord(w0/w1)` 路径。为避免混淆，**v243 的旧 `probe_prediction_call` 真实 32696 调用块在 v246 中彻底移除或由编译期禁用替换**，确保 32696 不再被本探针调用（探针只调用 63595）。
+       - `phase=record`：最多 16 条，`seq=<i> name='<片段名>' weight=0x........ f1=0x........ f2=0x........ f3=0x........ b0=0x..`（含 `mode=private-shell` 字段；`name` 中非字母数字安全字符统一替换为 `_`）。若 `count > 16` 则 `truncated=true` 且只打前 16 条。
+3. 同一请求内私有壳路径的预测日志只能有 `refused` **或** `call`+`snapshot`(+`record`×N)，不得两者皆出现；一旦触发熔断额外打一行 `phase=circuit-open ... changed=<...>`。绝不再走旧的 `32696` 路径：**v243 的旧真实 32696 调用代码、`REL::ID(32696)` 重定位和 `PredictionClipRecord` 已从 `native_query_probe.cpp` 完全删除**，探针只调用 63595。
 
 ## 7. 判据与停止规则
 
@@ -155,10 +164,16 @@ PrivatePredictionAdmission admit_private_prediction(bool gate_ok,
   - 任何 `refused` 必须满足 `prediction-called=false` 且对应 request 无 `phase=call`；
   - 全日志 `w0=`（旧 32696 记录字段）为 0；探针代码路径对 `REL::ID(32696)` 的引用为 0（实现后用 `rg` 验证）。
 - **P-3（R-4 世界图零变化，硬判据）**：所有 `phase=snapshot` 行必须 `equal=true changed=none`；所有私有壳 `SourceControl` `when=after-cleanup` 必须 `outcome=stable`。任一 `equal=false` 即本轮 **FAIL**，且代码必须已触发熔断（后续请求 `refused reason=circuit-open`）。
-- **P-4（私有壳可达与预测返回）**：目标请求 `event='ShdEquip'`（外部 event-id 21）必须至少产生 1 次实际私有壳调用，且 `returned=true`、`count>=1`、`count<=16`（若 `count>16` 记 `truncated=true` 但判“返回数超日志上限”，需如实记录）；同时记录其余 gate-ok 事件（如 `WeapEquip` 2、`Unequip` 144 等）的返回情况作描述性数据。
+- **P-4（私有壳可达，L1 硬判据）**：正常装备测试过程中目标操作（右手剑+左手法术 → 左手装备盾）产生的 gate-ok 请求里，至少产生 **1 次实际私有壳调用**（`phase=call mode=private-shell prediction-called=true`）。允许单次私有壳准备失败（记 `phase=refused reason=private-shell-<detail>`，属安全拒绝），但全部 gate-ok 均 `refused`（0 次实际调用）则 P-4 不满足，结论为“私有壳未跑通（未测到 3B）”。
+- **P-6（预测有效性，L2 对照层，不替代 P-4 安全判据）**：对有实际调用（`called=true`）的请求，结合 `query-source` 判读：
+  - `query-source=panel-event`（如 `WeapOutLeftReplaceForceEquip` 416、`Unequip` 144、`WeapEquip` 2）：离线将 `phase=record` 的 `name`（`hkbClipGenerator` 节点名）与同一 `request` 的 `PANEL CLIP PROJECTION phase=dispatch ... node='...'`、`candidate='...'`（去掉 `.hkx` 路径即节点名）以及 `PANEL CLIP PROJECTION` 输出的片段名对照，并记录 `count`：
+    - **L2-CONSISTENT**：至少一条返回 `name` 与同一请求面板投影选出的非循环过渡候选节点名一致（且 `weight` 非零）；这是 3B 预测在私有壳上选片与现有投影相互印证的正证据。
+    - **L2-EMPTY**：`returned=false` 或 `count=0`——说明在源图当前 S0 暂停变量下，引擎预测器对该 `query-event` 没有找到权重片段（原因可能是预测器不替我们做装备变量切换或需要虚拟目标变量），**不判 32696/63595 失效，也不判 3B 死刑**，下一步按此结果决定是否加“虚拟目标手型变量”模式。
+    - **L2-DIVERGENT**：有非空返回但与该请求私有投影候选均不一致——如实报告名称与权重，进入下轮对照（不单独判 L1 失败）。
+  - `query-source=default-object`（回退的 `event`，如 `ShdEquip` 21）：只作引擎默认对象事件对照记录，**不拿它与 `panel-event` 的投影候选强行配对判一致/不一致**。
 - **P-5（进程安全）**：`[E]` 0、无 exception/crash/hang；用户上机时若发现游戏画面角色姿态异常、卡死或关包后世界行为异常，立即停止并保留日志（无需用户手动计算哈希，退出后由分析者核对）。
 
-**本轮通过定义**：P-1、P-2、P-3、P-5 全部通过且 P-4 满足（`ShdEquip` 至少一次私有壳调用返回非空记录）。此时结论表述为“**3B 私有壳预测调用可达且世界图零污染**”，并记录返回片段名用于下一阶段与 W1/W2 世界参照对照；仍不直接宣称“3B 全体验证完成”。
+**本轮 L1 通过定义**：P-1、P-2、P-3、P-4、P-5 全部满足（干净构建身份正确、协议与记录自洽、所有调用 `phase=snapshot` 全 `equal=true changed=none` 且 `SourceControl` 全 stable、至少一次实际私有壳调用、0 `[E]`/异常/崩溃且用户未见异常动作）。满足时结论表述为“**3B 私有壳预测调用可达且世界图零污染（L1 PASS）**”，并同时报告 P-6（L2）的 `CONSISTENT / EMPTY / DIVERGENT` 分类；L1 PASS 本身不等于预测片段已验证准确，也不直接宣称 3B 全体验证完成。
 
 **失败分类**：
 - P-3 FAIL → 世界图隔离边界仍有漏洞（需分析哪个字段变化，停止世界图预测路线，深入修复隔离或终止 3B 世界对照路线）；
