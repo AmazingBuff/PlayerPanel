@@ -1,6 +1,6 @@
 # v245 预注册 · 3B 扩大扫描安全诊断轮（C-3B-SCAN-DIAG v1，2026-12-26）
 
-**状态：代码已实现；离线单测通过（constraint 16、policy 10）；干净构建与上机待执行。** 本文冻结 v245 的 scan-only 诊断目标、扫描范围、日志和判据。本版 admission 永不返回 `admitted=true`；拒绝原因严格按冻结优先级，只有在 gate 至 `prng-unreadable` 均无 blocker 时才落到 `scan-only`。
+**状态：已上机（2026-12-26），协议判据 PASS；结果归档见 [native-query-v245-20261226](../native-query-v245-20261226/README.md)。** 本文冻结 v245 的 scan-only 诊断目标、扫描范围、日志和判据。本版 admission 永不返回 `admitted=true`；拒绝原因严格按冻结优先级，只有在 gate 至 `prng-unreadable` 均无 blocker 时才落到 `scan-only`。
 
 ## 1. 依据与研究问题
 

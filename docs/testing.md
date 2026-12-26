@@ -8,7 +8,9 @@
 
 ## v245 · 3B 扩大扫描安全诊断（C-3B-SCAN-DIAG v1）
 
-**代码已实现；离线单测通过（constraint 16、policy 10）；干净构建与上机待执行。** 契约：[C-3B-SCAN-DIAG v1](diagnostics/native-query-v245-contract-20261226/README.md)。本轮是固定 **scan-only** 诊断轮：`PredictionCallScanOnly=true`，admission 永不返回 `admitted=true`，无论扫描结果如何都**不得调用 32696**，也不得出现 `phase=call`、`phase=snapshot`、`phase=record` 或 `prediction-called=true`。目标是定位 v244-B 的局部截断源，不是验证 32696 可安全调用或 3B 通过。
+**已上机（2026-12-26）：协议 PASS（scan-only，0 调用）；科学结论为改道独立私有壳，v245 无需重跑。** 归档：[native-query-v245-20261226](diagnostics/native-query-v245-20261226/README.md)。契约：[C-3B-SCAN-DIAG v1](diagnostics/native-query-v245-contract-20261226/README.md)。
+
+上机摘要：5 条 gate-ok（request 2/8 ShdEquip event-id 21、request 4 event-id 416、request 9 Unequip 144、request 10 WeapEquip 2）全部只产生 gate → scan → refused reason=scan-only，scan-only=true、template-truncated=false、template-truncation-total=0、template-array-max state=975 manual=14 blender=8，scan-us 约 3.0–3.6 ms，[E] 0、exception 0。本轮是固定 **scan-only** 诊断轮：`PredictionCallScanOnly=true`，admission 永不返回 `admitted=true`，无论扫描结果如何都**不得调用 32696**，也不得出现 `phase=call`、`phase=snapshot`、`phase=record` 或 `prediction-called=true`。目标是定位 v244-B 的局部截断源，不是验证 32696 可安全调用或 3B 通过。
 
 - [ ] **部署前**：退出游戏，记录干净 v245 构建 label、commit、DLL/PDB/EXE 哈希，备份当前安装位三件套与旧日志。沿用 v244-B 同源 B 档（[v244-B INI](diagnostics/native-query-v244-20261226/CharacterPanel.v244-B.ini)）：`NativeQueryPredictionProbe=true`、`DetailedAnimationTrace=true`、`NativeQueryProbe=true`、`NativeQueryPredictionGateProbe=true`；资源、矩阵、时间线和其他实验探针关闭。不新增 INI 键，完全重启游戏。
 - [ ] **唯一目标请求**：第三人称站立，保持**右手剑 + 左手法术**；开包后在左手装备盾牌、不要卸下右手剑，直到出现 `phase=gate reason=ok event='ShdEquip' panel-event='WeapOutLeftReplaceForceEquip' event-id=21`。采集到至少一条该请求的 `phase=scan` 后即停止操作；本轮不跑 A 档或完整装备矩阵。
