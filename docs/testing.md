@@ -49,6 +49,14 @@ u SkyrimSE+0xBC72E0 SkyrimSE+0xBC7449
 - [ ] 核对 `active-index`、`graphs`、`project`、`event`、`panel-event`、`event-id`。同项目同事件 ID 应稳定，0 合法。优先看 `Unequip`。若 `graph-mismatch`，保留视角和请求号，先查默认图选择。若 `event-unmapped`，用 `lookup` 区分表不可读、链超限和确实未命中。不要用投影事件补值。
 - [ ] `current-bindings` 只列活动节点中的 clip 绑定索引，最多检查 256 个节点、记录 32 项。`partial=true` 时基线不完整。记录存在不证明片段有姿态贡献。`mapped=true` 仅说明真实角色的事件可在该项目找到，不能判 3B 预测通过。后续仍需[预测与世界参照对照](native-animation-query-feasibility.md#prediction)。
 
+**已上机（2026-12-26）：A/B 两组与同轮 WinDbg 九段采集均已归档；见[归档](diagnostics/native-query-v242-20261226/README.md)。** AE 1.6.1170，第三人称站立，同一 v242 DLL（`412ef99`，构建标识沿用旧标签 `CharacterPanel-scenegraph-v239-left-spell-arm-layer-20261219-412ef99e0b-cl94faaed0c6-20261226T032703Z`）；A/B 条件档逐行只差 `NativeQueryPredictionGateProbe` 一行。
+
+- **A 组**（`NativeQueryPredictionGateProbe=false`）：`ANIMATION NATIVE PREDICTION` 0 行；`ANIMATION NATIVE QUERY` 76 行（intent 36、condition-sources 13、virtual-context 13、default-object 13、result 1）；`[E]` 0、exception 0。req4 `WeapOutLeftReplaceForceEquip` 的 default-object `resolved=false`。
+- **B 组**（`=true`）：`ANIMATION NATIVE PREDICTION` 9 行，全部 `phase=gate`、`prediction-called=false`、`reason=ok`、`lookup=ok`、`partial=false`、`active-index=0`、`graphs=2`、`project='DefaultFemale'`；`event-id` 为 `Unequip=144` ×4（req 3/5/11/13）、`WeapEquip=2` ×4（req 4/7/12/15）、`ShdEquip=21` ×1（req 9）。9 条 `phase=default-object` 与 9 条门控逐条相邻配对，无 `reason!=ok`、无 `event-id=0`；待机请求 1/2/6/8/10/14 仅有 `phase=intent … skipped=no-transition`。`[E]` 0、exception 0。req15 `source-drawn=true`、`current-bindings=[23,681,15075]`（其余 8 条 `[12220]`）。
+- **口径**：`mapped=true` 只是 `reason=="ok"` 的别名，独立映射证据是 `lookup=ok` 与 `event-id`；`prediction-called=false` 是格式串字面量（该路径未引用 32693/32696/65232/65237 等 ID）。req9 的 default-object `ShdEquip` 对 `panel-event=WeapOutLeftReplaceForceEquip` 是门控按 43645 默认对象事件走的正常结果。
+- **判定**：门控路径成立——`reason=ok` 表示 `prediction_gate_reason()` 的 source-current → manager → index → same-graph → third-person → active → project → event-resolved → event-id 全部通过。**不等于 3B 通过**：没有预测调用，也没有世界参照对照。B 组末条 prediction 后约 0.44 s 即关包，缺待机稳定与关包后世界动作证据。
+- **WinDbg 九段（同轮）**：1,763 条指令、9 段完整、`PP_CAPTURE_END` 在 L1835/L1836，无 `???` 与读内存失败（`qd` 恢复由操作记录确认，不在日志内）。判读：32696→63374 为 `rdx=request`、`r8d=图下标`（-1 取 `manager+0xB0`），旧 `edx=graphIndex` 记录错误；63374 取 `manager+0xA0` 可重入自旋锁并在返回前释放；65237 自身 graph 写 `[graph+0x9C]=1` 受 `ctx+0x0B` 门控（本路径 0），`0xADE960`/`0xAE8510` 受 `meta+8`（=ctx+9）门控不触发，深层唯一 graph 内写是 `eventID==randomTransitionEventID` 分支的 `graph+0x78` PRNG；运行时 `0xC28B99..9F` 为 `xor eax,eax; nop×5`（静态 `movsx eax,[rdi+0x128]`），65232 初始容量恒 0、走按需扩容，来自 `SrtCrashFix_AE`（numStaticNodes 置 0）。九段判读见 [windbg-nine-segment-audit.md](diagnostics/native-query-v242-20261226/windbg-nine-segment-audit.md)。
+
 <a id="windbg"></a>
 
 ## WinDbg 通用步骤与 3A 历史命令
