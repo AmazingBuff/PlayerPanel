@@ -146,3 +146,7 @@ ANIMATION NATIVE PREDICTION actor=… request=… source-generation=… phase=sc
 - `native_query_probe.cpp`：新增有界只读模板扫描，读取主图/关联图根与 §3.2 的五类生成器；保留 activeNodes 扫描；扫描结果只写 `phase=scan`，模板匹配参与 admission；PRNG 前后快照覆盖扫描图集合。
 - 不改 32696 调用、容器、锁持有范围或既有日志字段；不新增 INI 键（仍复用 `NativeQueryPredictionProbe`，默认 `false`）。
 - 离线编译/测试须无警告通过；提交后以新 label 干净构建，再备份、部署。部署与上机结果分别登记，不能预先写成 PASS。
+
+## 9. v245 跟进
+
+v244-B 的实测结论为 **INCONCLUSIVE**：两次 gate-ok 均 `template-truncated=true`，被 `template-scan-truncated` 拒绝，0 call/snapshot/record（[归档](../native-query-v244-20261226/README.md)）。下一轮固定 scan-only 的局部截断诊断契约见 [v245（C-3B-SCAN-DIAG v1）](../native-query-v245-contract-20261226/README.md)；v245 代码已实现，尚未上机。

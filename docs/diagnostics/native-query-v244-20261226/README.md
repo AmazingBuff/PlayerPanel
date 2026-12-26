@@ -45,3 +45,7 @@
 - 本轮只有 `NativeQueryPredictionProbe=true` 的 B 档片段，缺 A 档对照和完整操作矩阵；不得把 0 call 或 0 `[E]` 写成 3B PASS/FAIL，也不得据此回答“3B 是否永远不可行”。
 - 下一步应先定位 `template-truncated` 的具体触发路径并修订契约/实现；根因明确前不扩大操作矩阵，不改写总体验收结论。
 
+## v245 跟进
+
+v244-B 的历史结果不变：**INCONCLUSIVE（扫描截断，未定位、未复现）**。后续固定 scan-only 诊断契约见 [v245（C-3B-SCAN-DIAG v1）](../native-query-v245-contract-20261226/README.md)；其代码已实现、尚未上机，不改变本归档判据。
+

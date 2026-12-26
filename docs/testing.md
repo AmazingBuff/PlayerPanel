@@ -1,14 +1,34 @@
 # 上机测试与崩溃隔离
 
-[v244 3B 扩大扫描](#v244) · [v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
+[v245 scan-only 诊断](#v245) · [v244 3B 扩大扫描](#v244) · [v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
 
 正常复测先跑 02。保持同一 DLL、存档、动作包和加载顺序。每次切换配置先备份 `CharacterPanel.log` 和实际 INI，完全退出游戏再重启。记录构建、请求号、前后双手、实际绑定、可见交接和关包后表现。保留录像时间点，不覆盖原存档。崩溃时暂停该组，先按[隔离条例](#probe-isolation)保存现场。
+
+<a id="v245"></a>
+
+## v245 · 3B 扩大扫描安全诊断（C-3B-SCAN-DIAG v1）
+
+**代码已实现；离线单测通过（constraint 16、policy 10）；干净构建与上机待执行。** 契约：[C-3B-SCAN-DIAG v1](diagnostics/native-query-v245-contract-20261226/README.md)。本轮是固定 **scan-only** 诊断轮：`PredictionCallScanOnly=true`，admission 永不返回 `admitted=true`，无论扫描结果如何都**不得调用 32696**，也不得出现 `phase=call`、`phase=snapshot`、`phase=record` 或 `prediction-called=true`。目标是定位 v244-B 的局部截断源，不是验证 32696 可安全调用或 3B 通过。
+
+- [ ] **部署前**：退出游戏，记录干净 v245 构建 label、commit、DLL/PDB/EXE 哈希，备份当前安装位三件套与旧日志。沿用 v244-B 同源 B 档（[v244-B INI](diagnostics/native-query-v244-20261226/CharacterPanel.v244-B.ini)）：`NativeQueryPredictionProbe=true`、`DetailedAnimationTrace=true`、`NativeQueryProbe=true`、`NativeQueryPredictionGateProbe=true`；资源、矩阵、时间线和其他实验探针关闭。不新增 INI 键，完全重启游戏。
+- [ ] **唯一目标请求**：第三人称站立，保持**右手剑 + 左手法术**；开包后在左手装备盾牌、不要卸下右手剑，直到出现 `phase=gate reason=ok event='ShdEquip' panel-event='WeapOutLeftReplaceForceEquip' event-id=21`。采集到至少一条该请求的 `phase=scan` 后即停止操作；本轮不跑 A 档或完整装备矩阵。
+- [ ] **检查 scan 新字段**：确认 `scan-only=true`，并查看 `template-graphs/visited/edges/state-machines/event-matches/first-match/truncated/other`、`template-other-vtables*`、`template-event-ids*`、`scan-us`。v245 新增字段必须齐全并自洽：
+  - `template-truncation-total` 与 `template-truncation-counts=<[reason:count,…]|none>`：固定 14 个原因码（`input-missing`、`graph-limit`、`graph-unreadable`、`graph-root-missing`、`node-limit`、`node-unreadable`、`edge-limit`、`array-over-limit`、`array-unreadable`、`entry-unreadable`、`child-unreadable`、`behavior-reference-null`、`active-over-limit`、`active-unreadable`）；`counts` 求和须等于 total，`template-truncated` 与 `total>0` 一致。
+  - `template-first-truncation-{reason,owner,vtable,graph-index,offset,actual,limit,pointer,bytes}`：定位第一条截断；无截断时 reason=`none`、graph-index=`-1`、其余为 `0`/`0x0`。
+  - `template-array-max=[state:…@owner/vtable,manual:…,blender:…]`；局部容器上限已从 512 提升到 32,768，超限仍记 `array-over-limit` 与 actual/limit。
+  - `template-bscyclic=<n>`、`template-bscyclic-stable-edges=<n>`、`template-bscyclic-cloned=<present>/<valid>`、`template-bscyclic-effect=<present>/<valid>`：只有稳定 `generator +0x50` 进入闭包；cloned/effect 仅观测，生命周期未审计。
+  - `admission-blockers`：列出除固定 scan-only 外的所有 blocker，按优先级 `gate → baseline-partial → state-machine-inactive → random-transition-event → template-scan-truncated → prng-unreadable → scan-only` 取最终 `phase=refused reason`；只有前面均无 blocker 时才落到 `scan-only`。reason 可以是 `random-transition-event`、`template-scan-truncated`、`prng-unreadable`、`scan-only` 等，取决于实际 blocker。
+- [ ] **验收（D-1..D-6）**：身份/配置相符；目标 gate-ok 请求确有一条 scan 和一条 refused；`scan-only=true`；全日志 call/snapshot/record/`prediction-called=true` 均为 0；scan 字段齐全且计数一致，refusal 原因符合优先级；`[E]` 0、exception/crash/hang 0，`scan-us` 为可解析非负整数；日志、INI、构建/哈希完整归档。被任何更高优先 blocker 拒绝或被 `scan-only` 拒绝都不是失败，协议违规才是。
+- [ ] **严格停止**：出现任一 `phase=call`/`snapshot`/`record`/`prediction-called=true` 或实际调用 32696、崩溃/挂起/exception/`[E]`、非预期世界可见变化/重复派发、`scan-only` 非 true、同一 request 重复 scan/refused、字段缺失或计数矛盾、refusal 不符合优先级、身份/配置不符或未采到目标 `ShdEquip`/event-id 21 → 立即停止后续操作，保留完整日志与现场，不补测，报告协议/安全问题并按[隔离条例](#probe-isolation)处理。
+- [ ] **归档**：退出后保存完整 `CharacterPanel.log`、实读 INI、构建与哈希至 `docs/diagnostics/native-query-v245-日期/`；按契约记录每个 gate-ok 请求及唯一结果分类：`TRUNCATION-LOCALIZED`（截断原因明确）、`COMPLETE-MATCH`（已知闭包完整且有匹配）、`COMPLETE-NO-MATCH`（已知闭包完整但无匹配）、`TRUNCATED-OR-NEW-GAP`（仍截断无法定位或发现新缺口）。未知/未审计 opaque 与 BSCyclic cloned/effect 不构成物理穷举；scan-only 成功不等于 32696 安全或 3B 通过。
+
+日志原始位置：`C:\Users\AmazingBuff\Documents\My Games\Skyrim Special Edition\SKSE\CharacterPanel.log`。
 
 <a id="v244"></a>
 
 ## v244 · 3B 预测调用扩大扫描（C-3B-SCAN v1）
 
-**代码已实现，尚未上机。** 契约：[C-3B-SCAN v1](diagnostics/native-query-v244-contract-20261226/README.md)。v244 保留 v243 的 32696 调用约定、R-4 硬失败和停止规则，把 `randomTransitionEventID` 扫描从 `activeNodes` clone 扩到主图/关联行为图的模板树，并把扫描图的 PRNG 状态纳入调用前后快照。本轮只判断能否在扩扫后定位并阻断已知写分支，**不是 3B 通过，也不能证明 3B 永远不可行**。
+**代码已实现；仅 B 档上机一次，结果为 INCONCLUSIVE（扫描截断，未定位、未复现）。** 契约：[C-3B-SCAN v1](diagnostics/native-query-v244-contract-20261226/README.md)。v244 保留 v243 的 32696 调用约定、R-4 硬失败和停止规则，把 `randomTransitionEventID` 扫描从 `activeNodes` clone 扩到主图/关联行为图的模板树，并把扫描图的 PRNG 状态纳入调用前后快照。本轮只判断能否在扩扫后定位并阻断已知写分支，**不是 3B 通过，也不能证明 3B 永远不可行**。[v244-B 归档](diagnostics/native-query-v244-20261226/README.md) 中两个 gate-ok 均 `template-truncated=true`、由 `template-scan-truncated` 拒绝，0 call/snapshot/record，非完整 A/B。
 
 - [ ] **部署前**：游戏退出后记录干净 v244 构建 label、DLL/PDB SHA-256，并备份安装位当前 v242 三件套与旧日志。基档取 [v242-B](diagnostics/native-query-v242-20261226/CharacterPanel.v242-B.ini)（或 v243-B 同源配置）：保持 `DetailedAnimationTrace=true`、`NativeQueryProbe=true`、`NativeQueryPredictionGateProbe=true`，关闭资源、矩阵、时间线和其他实验探针。
 - [ ] **A 档**：v244 DLL + `NativeQueryPredictionProbe=false`，完成同一操作矩阵；启动日志核对实读键值，确认 0 条 `phase=scan`、0 条 `phase=call`（预期 `ANIMATION NATIVE PREDICTION` 0 行）。换档前完全退出游戏。

@@ -1,6 +1,6 @@
 # v245 预注册 · 3B 扩大扫描安全诊断轮（C-3B-SCAN-DIAG v1，2026-12-26）
 
-**状态：预注册已冻结；尚未实现与上机。** 本文只冻结 v245 的 scan-only 诊断目标、扫描范围、日志和判据，不预写实现或实测结果。本版 admission 永不返回 `admitted=true`；拒绝原因严格按冻结优先级，只有在 gate 至 `prng-unreadable` 均无 blocker 时才落到 `scan-only`。
+**状态：代码已实现；离线单测通过（constraint 16、policy 10）；干净构建与上机待执行。** 本文冻结 v245 的 scan-only 诊断目标、扫描范围、日志和判据。本版 admission 永不返回 `admitted=true`；拒绝原因严格按冻结优先级，只有在 gate 至 `prng-unreadable` 均无 blocker 时才落到 `scan-only`。
 
 ## 1. 依据与研究问题
 
@@ -67,7 +67,7 @@ ANIMATION NATIVE PREDICTION actor=… request=… source-generation=… phase=sc
   scope=real-actor scan-only=true event='…' panel-event='…' event-id=…
   [原有 active-* / template-* / scan-us 字段不变]
   template-truncation-total=…
-  template-truncation-counts=[reason:count,…]
+  template-truncation-counts=<[reason:count,…]|none>
   template-first-truncation-reason=…
   template-first-truncation-owner=0x…
   template-first-truncation-vtable=0x…
@@ -82,7 +82,7 @@ ANIMATION NATIVE PREDICTION actor=… request=… source-generation=… phase=sc
   template-bscyclic-stable-edges=…
   template-bscyclic-cloned=<present>/<valid>
   template-bscyclic-effect=<present>/<valid>
-  admission-blockers=[…]
+  admission-blockers=<[reason,…]|none>
 ```
 
 定义：
