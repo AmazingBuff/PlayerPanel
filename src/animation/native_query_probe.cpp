@@ -2015,7 +2015,7 @@ namespace animation
                     "template-first-truncation-pointer=0x{:x} template-first-truncation-bytes={} "
                     "template-array-max={} template-bscyclic={} template-bscyclic-stable-edges={} "
                     "template-bscyclic-cloned={}/{} template-bscyclic-effect={}/{} "
-                    "admission-blockers={}",
+                    "admission-blockers={} virtual-context={}",
                     context.actor_id, context.request, context.source_generation, event ? event->c_str() : "",
                     context.panel_event, event_id, query_event, query_event_id, query_source,
                     active_machine_count,
@@ -2033,7 +2033,7 @@ namespace animation
                     template_scan.bscyclic, template_scan.bscyclic_stable_edges,
                     template_scan.bscyclic_cloned_present, template_scan.bscyclic_cloned_valid,
                     template_scan.bscyclic_effect_present, template_scan.bscyclic_effect_valid,
-                    blockers_log);
+                    blockers_log, query_event == "Unequip" ? "enabled" : "off");
             }
 
             if (!admission_ok || !graph_ptr)
@@ -2043,8 +2043,21 @@ namespace animation
             }
 
             // Run 63595 on a fresh private shell outside manager->updateLock; world snapshots bracket it.
+            // Contract section 3.1: pre-sheath virtual hand types come from the same segment
+            // derivation as the virtual-hands= row logged in phase=virtual-context.
+            std::int32_t virtual_pre_right_type = 0;
+            std::int32_t virtual_pre_left_type = 0;
+            if (query_event == "Unequip" && query_event_id >= 0)
+            {
+                const auto segment = nq::segment_context(context.panel_hands,
+                    context.hand_override ? std::optional{ context.override_hands } : std::nullopt,
+                    context.projected_drawn);
+                virtual_pre_right_type = static_cast<std::int32_t>(hand_type(segment.hands[0]));
+                virtual_pre_left_type = static_cast<std::int32_t>(hand_type(segment.hands[1]));
+            }
             const auto pred = behavior_graph::panel_clip_projection::predict_on_private_shell(
-                *graph_ptr, query_event, context.actor_id, context.request);
+                *graph_ptr, query_event, query_event_id, context.actor_id, context.request,
+                virtual_pre_right_type, virtual_pre_left_type);
 
             PredictionCallState after;
             {
@@ -2063,7 +2076,11 @@ namespace animation
                         context.actor_id, context.request, context.source_generation,
                         prediction_state_diff(before, after));
                 }
-                const std::string reason = "private-shell-" + safe_token(pred.reason);
+                const bool contract_prefixed =
+                    pred.reason.rfind("private-pre-", 0) == 0 ||
+                    pred.reason.rfind("private-default-", 0) == 0 ||
+                    pred.reason == "sync-bindings-failed";
+                const std::string reason = contract_prefixed ? safe_token(pred.reason) : "private-shell-" + safe_token(pred.reason);
                 log_prediction_refused(context, event, event_id, reason, query_event, query_event_id, query_source);
                 return;
             }
@@ -2084,11 +2101,12 @@ namespace animation
                 "query-event='{}' query-event-id={} query-source={} "
                 "gate-reason=ok prediction-called=true returned={} count={} truncated={} "
                 "snapshot-equal={} world-snapshot-equal={} source-control-ok={} "
-                "private-prng-readable={} private-prng-changed={} elapsed-us={}",
+                "private-prng-readable={} private-prng-changed={} elapsed-us={} virtual-context={}",
                 context.actor_id, context.request, context.source_generation, event ? event->c_str() : "",
                 context.panel_event, event_id, query_event, query_event_id, query_source,
                 pred.returned, pred.count, pred.truncated, equal, world_equal, source_control_ok,
-                pred.private_prng_readable, pred.private_prng_changed, pred.elapsed_us);
+                pred.private_prng_readable, pred.private_prng_changed, pred.elapsed_us,
+                pred.virtual_context_used ? "on" : "off");
             logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} phase=snapshot "
                 "scope=real-actor mode=private-shell equal={} changed={}",
                 context.actor_id, context.request, context.source_generation, equal,
@@ -2097,11 +2115,20 @@ namespace animation
             for (std::size_t i = 0; i < logged; ++i)
             {
                 auto const& record = pred.items[i];
+                std::string base_log;
+                base_log.reserve(record.base_path.size());
+                for (char ch : record.base_path)
+                {
+                    const unsigned char byte = static_cast<unsigned char>(ch);
+                    if (ch != '\'' && byte >= 0x20 && byte < 0x7F) base_log += ch;
+                }
                 logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} "
                     "phase=record scope=real-actor mode=private-shell seq={} name='{}' "
+                    "base='{}' base-index={} base-status={} "
                     "weight=0x{:08x} f1=0x{:08x} f2=0x{:08x} f3=0x{:08x} b0=0x{:02x}",
                     context.actor_id, context.request, context.source_generation, i,
-                    safe_token(record.name), record.weight_bits, record.f1_bits, record.f2_bits,
+                    safe_token(record.name), base_log, record.base_index, record.base_status,
+                    record.weight_bits, record.f1_bits, record.f2_bits,
                     record.f3_bits, record.flag & 0xFFu);
             }
             if (!equal)

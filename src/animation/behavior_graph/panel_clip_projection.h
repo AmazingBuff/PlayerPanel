@@ -89,6 +89,9 @@ namespace animation::behavior_graph::panel_clip_projection
         std::uint32_t f2_bits{};
         std::uint32_t f3_bits{};
         std::uint32_t flag{};
+        std::string base_path;
+        int base_index{ -1 };
+        std::string base_status{ "unresolved" };
     };
 
     struct PrivateShellPrediction
@@ -103,11 +106,13 @@ namespace animation::behavior_graph::panel_clip_projection
         std::string reason;
         std::vector<PrivatePredictionItem> items;
         std::uint64_t elapsed_us{};
+        bool virtual_context_used{};
     };
 
     // Runs AE 63595 on a query-dedicated private shell under the projection
     // isolation hooks. Never dispatches or updates the source graph.
     [[nodiscard]] PrivateShellPrediction predict_on_private_shell(RE::BShkbAnimationGraph const& source,
-        std::string_view event_name, std::uint32_t actor_id, std::uint64_t request);
+        std::string_view event_name, std::int32_t event_id, std::uint32_t actor_id, std::uint64_t request,
+        std::int32_t virtual_pre_right_type, std::int32_t virtual_pre_left_type);
 }
 PLUGIN_NAMESPACE_END

@@ -6,6 +6,7 @@
 #include "animation/behavior_graph/panel_clip_projection.h"
 
 #include <cassert>
+#include <cstdint>
 #include <cstdio>
 
 #ifdef NDEBUG
@@ -311,6 +312,32 @@ int main()
     multiple.consider("Animations\\AuthoredB.hkx");
     multiple.consider("Animations\\AuthoredA.hkx");
     assert(multiple.name().empty() && multiple.ambiguous());
+
+    // v247 contract section 4: clip base path canonicalization and summary states.
+    using test_plugin::animation::behavior_graph::panel_clip_projection::canonical_clip_path_lower;
+    using test_plugin::animation::behavior_graph::panel_clip_projection::summarize_clip_base;
+    assert(canonical_clip_path_lower("Animations/1HM_Equip.hkx") == "animations\\1hm_equip.hkx");
+    assert(canonical_clip_path_lower("ANIMATIONS\\SHD_EQUIP_1HMOUT.HKX") == "animations\\shd_equip_1hmout.hkx");
+
+    const auto unresolved = summarize_clip_base({});
+    assert(unresolved.base_status == "unresolved" && unresolved.base_path.empty() && unresolved.base_index == -1);
+
+    const auto unique = summarize_clip_base({
+        { "Animations\\1HM_Unequip.hkx", std::uint16_t{ 75 } },
+        { "animations/1hm_unequip.hkx", std::uint16_t{ 9001 } },
+    });
+    assert(unique.base_status == "unique" && unique.base_path == "Animations\\1HM_Unequip.hkx" && unique.base_index == 75);
+
+    const auto ambiguous = summarize_clip_base({
+        { "Animations\\A.hkx", std::uint16_t{ 22 } },
+        { "animations\\b.hkx", std::uint16_t{ 33 } },
+        { "Animations\\C.hkx", std::uint16_t{ 44 } },
+        { "Animations\\D.hkx", std::uint16_t{ 55 } },
+        { "Animations\\E.hkx", std::uint16_t{ 66 } },
+        { "animations/a.hkx", std::uint16_t{ 77 } },
+    });
+    assert(ambiguous.base_status == "ambiguous" && ambiguous.base_index == 22);
+    assert(ambiguous.base_path == "Animations\\A.hkx;animations\\b.hkx;Animations\\C.hkx;Animations\\D.hkx");
 
     weapon_routes_follow_the_changed_hand_and_actual_occupancy();
     spells_use_their_authored_events();

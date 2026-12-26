@@ -3,11 +3,15 @@
 //
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 PLUGIN_NAMESPACE_BEGIN
 namespace animation::behavior_graph::panel_clip_projection
@@ -222,5 +226,62 @@ namespace animation::behavior_graph::panel_clip_projection
         std::string_view m_name;
         bool m_ambiguous = false;
     };
+
+    // v247 (C-3B-PRIV-CTX v1, contract section 4): canonical key for template clip
+    // animationName paths. Case-insensitive, '\\' and '/' treated identically.
+    [[nodiscard]] inline std::string canonical_clip_path_lower(std::string_view raw)
+    {
+        std::string out(raw);
+        for (char& ch : out)
+        {
+            if (ch == '/') ch = '\\';
+            else if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+        }
+        return out;
+    }
+
+    struct ClipBaseSummary
+    {
+        std::string base_path;
+        int base_index{ -1 };
+        std::string base_status{ "unresolved" };
+    };
+
+    // Deduplicates (animationName, animationBindingIndex) template candidates by canonical
+    // path, keeping the first original-casing path and binding index for each canonical path.
+    // 1 distinct path -> unique (original path); >=2 -> ambiguous (';'-joined up to 4 original
+    // paths, first binding index); 0 -> unresolved (empty path, index -1).
+    [[nodiscard]] inline ClipBaseSummary summarize_clip_base(
+        std::vector<std::pair<std::string, std::uint16_t>> const& candidates)
+    {
+        std::vector<std::pair<std::string, std::uint16_t>> distinct;
+        std::vector<std::string> keys;
+        for (auto const& [raw, index] : candidates)
+        {
+            if (raw.empty()) continue;
+            const std::string key = canonical_clip_path_lower(raw);
+            if (key.empty() || std::ranges::find(keys, key) != keys.end()) continue;
+            keys.push_back(key);
+            distinct.emplace_back(raw, index);
+        }
+
+        ClipBaseSummary summary;
+        if (distinct.empty()) return summary;
+        summary.base_index = static_cast<int>(distinct.front().second);
+        if (distinct.size() == 1)
+        {
+            summary.base_path = distinct.front().first;
+            summary.base_status = "unique";
+            return summary;
+        }
+        summary.base_status = "ambiguous";
+        const std::size_t shown = (std::min)(distinct.size(), std::size_t{ 4 });
+        for (std::size_t i = 0; i < shown; ++i)
+        {
+            if (i) summary.base_path += ';';
+            summary.base_path += distinct[i].first;
+        }
+        return summary;
+    }
 }
 PLUGIN_NAMESPACE_END

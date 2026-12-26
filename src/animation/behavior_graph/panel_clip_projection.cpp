@@ -26,6 +26,7 @@
 #include "RE/H/hkbProjectData.h"
 #include "RE/H/hkbStateMachine.h"
 #include "RE/H/hkbSymbolIdMap.h"
+#include "RE/Offsets_VTABLE.h"
 #include "RE/T/TESNPC.h"
 #include "RE/T/TESObjectARMO.h"
 #include "RE/T/TESObjectWEAP.h"
@@ -46,6 +47,7 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -1226,6 +1228,409 @@ namespace animation::behavior_graph::panel_clip_projection
             return true;
         }
 
+        template <class T>
+        bool read_at_offset(void const* base, std::size_t offset, T& out) noexcept
+        {
+            if (!base) return false;
+            const auto addr = reinterpret_cast<std::uintptr_t>(base);
+            if (addr > (std::numeric_limits<std::uintptr_t>::max)() - offset) return false;
+            void const* field = reinterpret_cast<void const*>(addr + offset);
+            if (!readable_private_bytes(field, sizeof(T))) return false;
+            std::memcpy(&out, field, sizeof(T));
+            return true;
+        }
+
+        bool write_at_offset(void* base, std::size_t offset, void const* value, std::size_t size) noexcept
+        {
+            if (!base || !size) return false;
+            const auto addr = reinterpret_cast<std::uintptr_t>(base);
+            if (addr > (std::numeric_limits<std::uintptr_t>::max)() - offset) return false;
+            void* field = reinterpret_cast<void*>(addr + offset);
+            if (!readable_private_bytes(field, size)) return false;
+            MEMORY_BASIC_INFORMATION info{};
+            if (VirtualQuery(field, &info, sizeof(info)) == 0 || info.State != MEM_COMMIT) return false;
+            const DWORD protect = info.Protect & 0xFFu;
+            if (protect != PAGE_READWRITE && protect != PAGE_WRITECOPY &&
+                protect != PAGE_EXECUTE_READWRITE && protect != PAGE_EXECUTE_WRITECOPY)
+                return false;
+            std::memcpy(field, value, size);
+            return true;
+        }
+
+        bool read_hk_string_at(void const* obj, std::size_t offset, std::size_t max_len, std::string& out) noexcept
+        {
+            out.clear();
+            std::uintptr_t tagged = 0;
+            if (!read_at_offset(obj, offset, tagged) || !tagged) return false;
+            char const* const text = reinterpret_cast<char const*>(tagged & ~std::uintptr_t{ 1 });
+            if (reinterpret_cast<std::uintptr_t>(text) < 0x10000) return false;
+            std::size_t verified = 0;
+            for (std::size_t i = 0; i < max_len; ++i)
+            {
+                if (i >= verified)
+                {
+                    const std::size_t chunk = (std::min)(std::size_t{ 64 }, max_len - i);
+                    if (readable_private_bytes(text + i, chunk)) verified = i + chunk;
+                    else if (readable_private_bytes(text + i, 1)) verified = i + 1;
+                    else return false;
+                }
+                if (text[i] == '\0')
+                {
+                    out.assign(text, i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool is_clone_node(void const* node) noexcept
+        {
+            if (!node || !readable_private_bytes(node, 0x48)) return false;
+            std::uint8_t clone_state = 0;
+            if (!read_at_offset(node, 0x42, clone_state) ||
+                clone_state != static_cast<std::uint8_t>(RE::hkbNode::CloneState::kClone))
+                return false;
+            return !shared_wrapper(*reinterpret_cast<RE::hkbBindable const*>(node));
+        }
+
+        // Traverses private kClone non-shared-wrapper generators starting from activeNodes
+        // nodeClone seeds. SM children come only from states[] StateInfo+0x58 (StateInfo+0x50
+        // is TransitionInfoArray, which holds transitions rather than child generators).
+        void collect_private_clones(std::size_t max_nodes,
+            std::vector<RE::hkbNode*> const& seeds, std::vector<RE::hkbNode*>& out)
+        {
+            std::unordered_set<std::uintptr_t> seen;
+            std::vector<RE::hkbNode*> queue;
+            const auto enqueue = [&](void const* raw) {
+                if (queue.size() >= max_nodes || !is_clone_node(raw)) return;
+                const auto addr = reinterpret_cast<std::uintptr_t>(raw);
+                if (seen.insert(addr).second) queue.push_back(const_cast<RE::hkbNode*>(reinterpret_cast<RE::hkbNode const*>(raw)));
+            };
+            for (RE::hkbNode* seed : seeds) enqueue(seed);
+            for (std::size_t cursor = 0; cursor < queue.size() && cursor < max_nodes; ++cursor)
+            {
+                RE::hkbNode* node = queue[cursor];
+                std::uintptr_t vt = 0;
+                if (!read_at_offset(node, 0, vt)) continue;
+                const auto push_ptr_array = [&](std::size_t arr_off, std::size_t gen_off) {
+                    std::uintptr_t entries = 0;
+                    std::int32_t count = 0;
+                    if (!read_at_offset(node, arr_off, entries) || !read_at_offset(node, arr_off + 8, count) ||
+                        count <= 0 || count > 32768 || !entries ||
+                        !readable_private_bytes(reinterpret_cast<void const*>(entries),
+                            static_cast<std::size_t>(count) * sizeof(void*)))
+                        return;
+                    for (std::int32_t i = 0; i < count && queue.size() < max_nodes; ++i)
+                    {
+                        void const* entry = nullptr;
+                        if (!read_at_offset(reinterpret_cast<void const*>(entries + static_cast<std::size_t>(i) * sizeof(void*)),
+                                0, entry) || !entry)
+                            continue;
+                        void const* child = entry;
+                        if (gen_off && !read_at_offset(entry, gen_off, child)) continue;
+                        enqueue(child);
+                    }
+                };
+                if (vt == RE::VTABLE_hkbStateMachine[0].address()) push_ptr_array(0x90, 0x58);
+                else if (vt == RE::VTABLE_hkbManualSelectorGenerator[0].address()) push_ptr_array(0x48, 0);
+                else if (vt == RE::VTABLE_hkbBlenderGenerator[0].address() ||
+                         vt == RE::VTABLE_hkbPoseMatchingGenerator[0].address())
+                    push_ptr_array(0x60, 0x30);
+                else if (vt == RE::VTABLE_hkbModifierGenerator[0].address() ||
+                         vt == RE::VTABLE_BSCyclicBlendTransitionGenerator[0].address())
+                {
+                    void const* child = nullptr;
+                    if (read_at_offset(node, 0x50, child)) enqueue(child);
+                }
+            }
+            out = std::move(queue);
+        }
+
+        std::vector<RE::hkbNode*> graph_active_clones(RE::hkbBehaviorGraph const* graph)
+        {
+            std::vector<RE::hkbNode*> seeds;
+            if (!graph || !graph->activeNodes ||
+                !readable_private_bytes(graph->activeNodes, sizeof(RE::NodeList)))
+                return seeds;
+            const auto size = graph->activeNodes->size();
+            if (size <= 0 || size > 8192 || !graph->activeNodes->data() ||
+                !readable_private_bytes(graph->activeNodes->data(), static_cast<std::size_t>(size) * sizeof(RE::hkbNodeInfo)))
+                return seeds;
+            seeds.reserve(static_cast<std::size_t>(size));
+            for (std::int32_t i = 0; i < size; ++i)
+            {
+                if (graph->activeNodes->data()[i].nodeClone)
+                    seeds.push_back(graph->activeNodes->data()[i].nodeClone);
+            }
+            return seeds;
+        }
+
+        // Contract section 3: writes virtual pre-sheath words into the private variableValueSet,
+        // syncs bindings on private SM/MSG clones, and places private Default_Behavior on its
+        // Weap_Readied_State (identified by generator name "Weap_Readied_Lean_Blend").
+        // Returns "ok" on success; never touches source or template memory.
+        std::string_view apply_unequip_private_context(RE::BShkbAnimationGraph& shell, RE::hkbBehaviorGraph& graph,
+            RE::hkbBehaviorGraphData const& data, std::span<RE::hkbVariableValue> words,
+            std::int32_t right_type, std::int32_t left_type, Window& window)
+        {
+            if (right_type < 0 || left_type < 0) return "private-pre-hand-unknown";
+            if (!data.stringData || words.empty()) return "private-pre-word-missing";
+
+            auto const& var_names = data.stringData->variableNames;
+            auto valid_var = [&](char const* name, bool integer_only, std::int32_t& index) -> bool {
+                index = name_index(var_names, name);
+                if (index < 0 || index >= data.variableInfos.size() || static_cast<std::size_t>(index) >= words.size())
+                    return false;
+                const auto type = data.variableInfos[index].m_type.get();
+                if (type < RE::hkbVariableInfo::VARIABLE_TYPE_BOOL || type > RE::hkbVariableInfo::VARIABLE_TYPE_INT32)
+                    return false;
+                if (integer_only && type == RE::hkbVariableInfo::VARIABLE_TYPE_BOOL) return false;
+                return true;
+            };
+            auto write_index = [&](std::int32_t index, std::int32_t value) {
+                const auto type = data.variableInfos[index].m_type.get();
+                words[static_cast<std::size_t>(index)].i =
+                    type == RE::hkbVariableInfo::VARIABLE_TYPE_BOOL ? (value != 0 ? 1 : 0) : value;
+            };
+
+            struct RequiredWord
+            {
+                char const* name;
+                std::int32_t value;
+                bool integer_only;
+            };
+            const std::array<RequiredWord, 5> required{
+                RequiredWord{ "iRightHandType", right_type, true },
+                RequiredWord{ "iLeftHandType", left_type, true },
+                RequiredWord{ "iRightHandEquipped", right_type != 0 ? right_type : 0, true },
+                RequiredWord{ "iLeftHandEquipped", left_type != 0 ? left_type : 0, true },
+                RequiredWord{ "currentDefaultState", 1, false },
+            };
+            std::array<std::int32_t, 5> indices{};
+            for (std::size_t i = 0; i < required.size(); ++i)
+            {
+                if (!valid_var(required[i].name, required[i].integer_only, indices[i]))
+                    return "private-pre-word-missing";
+            }
+            for (std::size_t i = 0; i < required.size(); ++i)
+                write_index(indices[i], required[i].value);
+
+            for (char const* optional_name : { Input_Names[Sneak], Input_Names[Locomotion], Input_Names[In_Move_Template] })
+            {
+                std::int32_t idx = -1;
+                if (valid_var(optional_name, false, idx)) write_index(idx, 0);
+            }
+            const char* first_person_name = "i1stPerson";
+            if (name_index(var_names, first_person_name) < 0) first_person_name = "IsFirstPerson";
+            {
+                std::int32_t idx = -1;
+                if (valid_var(first_person_name, false, idx)) write_index(idx, 0);
+            }
+
+            std::vector<RE::hkbNode*> clones;
+            collect_private_clones(8192, graph_active_clones(&graph), clones);
+
+            // Build the context with engine builder 58315 into raw storage (matching
+            // ScratchShell::context); avoid stack destructor on incomplete hkRefPtr types.
+            alignas(16) std::array<std::byte, sizeof(RE::hkbContext)> context_storage{};
+            RE::hkbContext& ctx = *reinterpret_cast<RE::hkbContext*>(context_storage.data());
+            static const REL::Relocation<BuildContext> build_context{ REL::ID(58315) };
+            build_context(std::addressof(ctx), &shell.characterInstance, nullptr, nullptr, nullptr);
+            ctx.behavior = &graph;
+            for (RE::hkbNode* node : clones)
+            {
+                std::uintptr_t vt = 0;
+                if (!read_at_offset(node, 0, vt)) continue;
+                if (vt == RE::VTABLE_hkbStateMachine[0].address() ||
+                    vt == RE::VTABLE_hkbManualSelectorGenerator[0].address())
+                {
+                    s_bindings.chain(reinterpret_cast<RE::hkbBindable*>(node), ctx, false);
+                    if (!window.capture.failure.empty())
+                        return "sync-bindings-failed";
+                }
+            }
+
+            std::vector<RE::hkbStateMachine*> matches;
+            for (RE::hkbNode* node : clones)
+            {
+                std::uintptr_t vt = 0;
+                std::string name;
+                if (read_at_offset(node, 0, vt) && vt == RE::VTABLE_hkbStateMachine[0].address() &&
+                    read_hk_string_at(node, 0x38, 256, name) && name == "Default_Behavior")
+                    matches.push_back(reinterpret_cast<RE::hkbStateMachine*>(node));
+            }
+            if (matches.empty()) return "private-default-sm-missing";
+            if (matches.size() != 1) return "private-default-sm-ambiguous";
+            RE::hkbStateMachine* const sm = matches.front();
+            if (!sm->isActive) return "private-default-sm-missing";
+
+            std::uintptr_t entries = 0;
+            std::int32_t count = 0;
+            if (!read_at_offset(sm, 0x90, entries) || !read_at_offset(sm, 0x98, count) ||
+                count <= 0 || count > 64 || !entries ||
+                !readable_private_bytes(reinterpret_cast<void const*>(entries), static_cast<std::size_t>(count) * sizeof(void*)))
+                return "private-default-sm-missing";
+
+            bool sig_readied = false, sig_unequip = false, sig_mt = false;
+            std::int32_t target_state_id = -1;
+            std::int32_t target_index = -1;
+            for (std::int32_t i = 0; i < count; ++i)
+            {
+                void const* si = nullptr;
+                void const* gen = nullptr;
+                std::int32_t sid = -1;
+                std::string gen_name;
+                if (!read_at_offset(reinterpret_cast<void const*>(entries + static_cast<std::size_t>(i) * sizeof(void*)), 0, si) ||
+                    !si || !read_at_offset(si, 0x58, gen) || !gen || !readable_private_bytes(gen, 0x48) ||
+                    !read_at_offset(si, 0x68, sid) ||
+                    !read_hk_string_at(gen, 0x38, 256, gen_name))
+                    return "private-default-sm-missing";
+                if (gen_name == "Weap_Readied_Lean_Blend")
+                {
+                    sig_readied = true;
+                    target_state_id = sid;
+                    target_index = i;
+                }
+                if (gen_name == "Weap_UnequipModifierGenerator") sig_unequip = true;
+                if (gen_name == "MT_LeftHandOverride") sig_mt = true;
+            }
+            if (!sig_readied || !sig_unequip || !sig_mt || target_index < 0 || target_state_id < 0)
+                return "private-default-sm-missing";
+            if (sm->activeTransitions.size() != 0)
+                return "private-default-active-transitions";
+
+            std::uint16_t packed = 0;
+            if (!read_at_offset(sm, 0x102, packed))
+                return "private-default-sm-missing";
+            packed = static_cast<std::uint16_t>((packed & 0x0001u) | (static_cast<std::uint32_t>(target_index) << 1));
+            if (!write_at_offset(sm, 0x80, &target_state_id, sizeof(target_state_id)) ||
+                !write_at_offset(sm, 0x102, &packed, sizeof(packed)))
+                return "private-default-sm-missing";
+            return "ok";
+        }
+
+        // Read-only mapping of predicted hkbClipGenerator node names to their authored .hkx
+        // paths, built from the source graph's shared template tree only (contract section 4).
+        std::unordered_map<std::string, std::vector<std::pair<std::string, std::uint16_t>>> index_template_clip_paths(
+            RE::hkbBehaviorGraph const* source_graph, std::vector<std::string> const& wanted)
+        {
+            std::unordered_map<std::string, std::vector<std::pair<std::string, std::uint16_t>>> result;
+            for (auto const& w : wanted) result.try_emplace(w);
+            if (!source_graph || wanted.empty()) return result;
+
+            constexpr std::size_t MaxGraphs = 64, MaxNodes = 262144, MaxEdges = 524288;
+            std::unordered_set<std::uintptr_t> seen_graphs, seen_nodes;
+            std::vector<void const*> queue;
+
+            const auto push_graph = [&](RE::hkbBehaviorGraph const* g) {
+                if (!g || !readable_private_bytes(g, 0x80 + sizeof(void*))) return;
+                std::uintptr_t vt = 0;
+                if (!read_at_offset(g, 0, vt) || vt != RE::VTABLE_hkbBehaviorGraph[0].address()) return;
+                if (!seen_graphs.insert(reinterpret_cast<std::uintptr_t>(g)).second || seen_graphs.size() > MaxGraphs) return;
+                void const* root = nullptr;
+                if (read_at_offset(g, 0x80, root) && root && seen_nodes.size() < MaxNodes &&
+                    readable_private_bytes(root, 0x48) &&
+                    seen_nodes.insert(reinterpret_cast<std::uintptr_t>(root)).second)
+                    queue.push_back(root);
+            };
+
+            push_graph(source_graph);
+            const auto seed_active_behaviors = [&](RE::hkbBehaviorGraph const* g) {
+                if (!g) return;
+                RE::NodeList const* active = nullptr;
+                if (read_at_offset(g, 0x98, active) && active &&
+                    readable_private_bytes(active, sizeof(RE::NodeList)) && active->size() > 0 &&
+                    active->size() <= 16384 && active->data() &&
+                    readable_private_bytes(active->data(), static_cast<std::size_t>(active->size()) * sizeof(RE::hkbNodeInfo)))
+                {
+                    for (std::int32_t i = 0; i < active->size(); ++i)
+                        push_graph(active->data()[i].behavior);
+                }
+            };
+            seed_active_behaviors(source_graph);
+
+            const auto push_child = [&](void const* child) {
+                if (!child) return;
+                const auto addr = reinterpret_cast<std::uintptr_t>(child);
+                if (seen_nodes.contains(addr) || seen_nodes.size() >= MaxNodes) return;
+                if (!readable_private_bytes(child, 0x48)) return;
+                seen_nodes.insert(addr);
+                queue.push_back(child);
+            };
+
+            std::size_t edges = 0;
+            for (std::size_t cursor = 0; cursor < queue.size() && seen_nodes.size() <= MaxNodes; ++cursor)
+            {
+                void const* const node = queue[cursor];
+                std::uintptr_t vt = 0;
+                if (!read_at_offset(node, 0, vt)) continue;
+                if (vt == RE::VTABLE_hkbClipGenerator[0].address())
+                {
+                    std::string node_name;
+                    if (!read_hk_string_at(node, 0x38, 256, node_name) || !result.contains(node_name)) continue;
+                    auto& list = result[node_name];
+                    if (list.size() >= 5) continue;
+                    std::string anim_name;
+                    if (!read_hk_string_at(node, 0x48, 1024, anim_name) || anim_name.empty()) continue;
+                    const std::string key = canonical_clip_path_lower(anim_name);
+                    const bool duplicate = std::ranges::any_of(list, [&](auto const& entry) {
+                        return canonical_clip_path_lower(entry.first) == key;
+                    });
+                    if (duplicate) continue;
+                    std::uint16_t binding_index = 0xFFFF;
+                    (void)read_at_offset(node, 0x70, binding_index);
+                    list.emplace_back(std::move(anim_name), binding_index);
+                    continue;
+                }
+                if (edges >= MaxEdges) break;
+                ++edges;
+
+                const auto push_ptr_array = [&](std::size_t arr_off, std::size_t gen_off) {
+                    std::uintptr_t entries = 0;
+                    std::int32_t count = 0;
+                    if (!read_at_offset(node, arr_off, entries) || !read_at_offset(node, arr_off + 8, count) ||
+                        count <= 0 || count > 32768 || !entries ||
+                        !readable_private_bytes(reinterpret_cast<void const*>(entries),
+                            static_cast<std::size_t>(count) * sizeof(void*)))
+                        return;
+                    for (std::int32_t i = 0; i < count; ++i)
+                    {
+                        void const* entry = nullptr;
+                        if (!read_at_offset(reinterpret_cast<void const*>(entries + static_cast<std::size_t>(i) * sizeof(void*)),
+                                0, entry) || !entry)
+                            continue;
+                        void const* child = entry;
+                        if (gen_off && !read_at_offset(entry, gen_off, child)) continue;
+                        push_child(child);
+                    }
+                };
+                if (vt == RE::VTABLE_hkbStateMachine[0].address()) push_ptr_array(0x90, 0x58);
+                else if (vt == RE::VTABLE_hkbManualSelectorGenerator[0].address()) push_ptr_array(0x48, 0);
+                else if (vt == RE::VTABLE_hkbBlenderGenerator[0].address() ||
+                         vt == RE::VTABLE_hkbPoseMatchingGenerator[0].address())
+                    push_ptr_array(0x60, 0x30);
+                else if (vt == RE::VTABLE_hkbModifierGenerator[0].address() ||
+                         vt == RE::VTABLE_BSCyclicBlendTransitionGenerator[0].address())
+                {
+                    void const* child = nullptr;
+                    if (read_at_offset(node, 0x50, child)) push_child(child);
+                }
+                else if (vt == RE::VTABLE_hkbBehaviorReferenceGenerator[0].address())
+                {
+                    RE::hkbBehaviorGraph const* linked = nullptr;
+                    if (read_at_offset(node, 0x50, linked)) push_graph(linked);
+                }
+                else if (vt == RE::VTABLE_hkbBlendingTransitionEffect[0].address())
+                {
+                    void const* from = nullptr;
+                    void const* to = nullptr;
+                    if (read_at_offset(node, 0x60, from)) push_child(from);
+                    if (read_at_offset(node, 0x68, to)) push_child(to);
+                }
+            }
+            return result;
+        }
+
         class SourceControl final
         {
         public:
@@ -2335,7 +2740,8 @@ namespace animation::behavior_graph::panel_clip_projection
     }
 
     PrivateShellPrediction predict_on_private_shell(RE::BShkbAnimationGraph const& source,
-        std::string_view event_name, std::uint32_t actor_id, std::uint64_t request)
+        std::string_view event_name, std::int32_t event_id, std::uint32_t actor_id, std::uint64_t request,
+        std::int32_t virtual_pre_right_type, std::int32_t virtual_pre_left_type)
     {
         PrivateShellPrediction result;
         const auto refuse = [&result](std::string_view reason)
@@ -2520,10 +2926,21 @@ namespace animation::behavior_graph::panel_clip_projection
                 std::string_view("private-activation-incomplete") :
                 std::string_view(activation_failure));
         }
-        const auto private_words = words_of(*static_cast<RE::hkbVariableValueSet const*>(graph->variableValueSet.get()));
+        auto private_words = words_of(*static_cast<RE::hkbVariableValueSet*>(graph->variableValueSet.get()));
         if (private_words.empty() || private_words.data() == window.source_words.data())
         {
             return refuse_loaded("private-words-not-private");
+        }
+
+        const bool use_virtual_context = (event_name == "Unequip" && event_id >= 0);
+        if (use_virtual_context)
+        {
+            const std::string_view context_result = apply_unequip_private_context(
+                scratch->shell(), *graph, data, private_words,
+                virtual_pre_right_type, virtual_pre_left_type, window);
+            if (context_result != "ok") return refuse_loaded(context_result);
+            if (!window.capture.failure.empty()) return refuse_loaded("sync-bindings-failed");
+            result.virtual_context_used = true;
         }
 
         std::uint32_t private_before = 0;
@@ -2554,6 +2971,8 @@ namespace animation::behavior_graph::panel_clip_projection
             result.truncated = result.count > 16;
             const std::size_t keep = (std::min)(result.count, std::size_t{ 16 });
             result.items.reserve(keep);
+            std::vector<std::string> wanted;
+            wanted.reserve(keep);
             for (std::uint32_t index = 0; index < static_cast<std::uint32_t>(keep); ++index)
             {
                 PrivatePredictionItem item;
@@ -2563,7 +2982,23 @@ namespace animation::behavior_graph::panel_clip_projection
                 std::memcpy(&item.f2_bits, &records[index].f2, sizeof(item.f2_bits));
                 std::memcpy(&item.f3_bits, &records[index].time_offset, sizeof(item.f3_bits));
                 item.flag = records[index].flag;
+                wanted.push_back(item.name);
                 result.items.push_back(std::move(item));
+            }
+            if (!wanted.empty())
+            {
+                // Contract section 4: read-only template index built while scratch is alive,
+                // storing only copied std::string / integer values into result.items.
+                const auto paths = index_template_clip_paths(source_graph, wanted);
+                for (PrivatePredictionItem& item : result.items)
+                {
+                    const auto found = paths.find(item.name);
+                    if (found == paths.end()) continue;
+                    const ClipBaseSummary summary = summarize_clip_base(found->second);
+                    item.base_path = summary.base_path;
+                    item.base_index = summary.base_index;
+                    item.base_status = summary.base_status;
+                }
             }
         }
         const bool private_after_ok = read_private_prng_word(graph, private_after);
