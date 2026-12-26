@@ -1,8 +1,28 @@
 # 上机测试与崩溃隔离
 
-[v246 私有壳预测](#v246) · [v245 scan-only 诊断](#v245) · [v244 3B 扩大扫描](#v244) · [v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
+[v247 私有壳虚拟前置语境](#v247) · [v246 私有壳预测](#v246) · [v245 scan-only 诊断](#v245) · [v244 3B 扩大扫描](#v244) · [v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
 
 正常复测先跑 02。保持同一 DLL、存档、动作包和加载顺序。每次切换配置先备份 `CharacterPanel.log` 和实际 INI，完全退出游戏再重启。记录构建、请求号、前后双手、实际绑定、可见交接和关包后表现。保留录像时间点，不覆盖原存档。崩溃时暂停该组，先按[隔离条例](#probe-isolation)保存现场。
+
+<a id="v247"></a>
+
+## v247 · 3B 私有壳虚拟前置语境（C-3B-PRIV-CTX v1）
+
+**代码已实现并提交（`09c017f`）；契约已冻结（`32b1777`）；待上机。** 契约：[C-3B-PRIV-CTX v1](diagnostics/native-query-v247-contract-20261226/README.md)。本轮只对 `query-event='Unequip'` 且 `query-event-id >= 0` 的查询在独立私有壳上启用“收刀前虚拟语境”（写私有变量 words → 同步私有 SM/MSG clone 绑定 → 私有 `Default_Behavior` 置于 `Weap_Readied_Lean_Blend` 状态），其它事件严格走 v246 S0 行为。
+
+- [ ] **部署与配置**：退出游戏后安装 v247 DLL/PDB。INI 沿用 B 档（`CharacterPanel.ini` 哈希 `E0AD9529…`，无需改 INI）：`NativeQueryProbe=true`、`NativeQueryPredictionGateProbe=true`、`NativeQueryPredictionProbe=true`、`DetailedAnimationTrace=true`、`PanelClipProjection=true`、`PanelClipProjectionShell=separate`、`PanelClipProjectionModeGate=looping`，`IndependentGraph=off`。完全重启游戏。
+- [ ] **上机步骤（只跑 B 档）**：
+  1. 第三人称站稳，保持**右手剑 + 左手法术**（左手无盾）。
+  2. **第 1 次开包**：卸下右手剑（收剑，触发 `Unequip`）→ 面板保持打开约 2 秒 → 关包观察世界动作正常（核心 `Unequip` 样本）。
+  3. 若无 `phase=circuit-open` / `equal=false` / 异常，**第 2 次开包**：装备一把武器（或左手装盾后卸盾），再做一次收剑/卸下武器，补第 2 份 `Unequip` 或装备对照。全程不做其它复杂操作。
+- [ ] **日志观察**（`ANIMATION NATIVE PREDICTION` 前缀）：
+  - `phase=scan` 末尾 `virtual-context=enabled`（`query-event='Unequip'`）或 `off`（其它事件）。
+  - 拒绝：`phase=refused ... prediction-called=false`；虚拟语境拒绝 reason 为 `private-pre-hand-unknown`、`private-pre-word-missing`、`private-default-sm-missing`、`private-default-sm-ambiguous`、`private-default-active-transitions` 或 `sync-bindings-failed`（均不调用 63595，故无 `call`/`snapshot`）。
+  - 实际调用：`phase=call ... prediction-called=true ... virtual-context=<on|off>`（`Unequip` 只有完成全部私有写入与状态设置才为 `on`）+ 恰好一条 `phase=snapshot ... equal=<bool> changed=<...>` + 最多 16 条 `phase=record ... seq=<i> name='<节点名>' base='<原始路径或分号分隔候选>' base-index=<n> base-status=<unique|ambiguous|unresolved> weight=0x...`。
+- [ ] **判据（按契约 §6）**：
+  - **L1 安全与协议（硬判据）**：身份含 `v247` 且无 `+dirty`、INI 开关相符；协议自洽（refused 无 call，call 恰配 1 条 snapshot 与 `min(count,16)` 条 record，`w0=` 0 条）；所有 `phase=snapshot` 全 `equal=true changed=none`（`world-snapshot-equal=true`、`source-control-ok=true`），`phase=source-control when=after-cleanup` 全 `outcome=stable`，全日志无 `circuit-open`；`[E]` 0、exception 0、无崩溃/卡死、关包后世界动作正常。
+  - **L2 结果分类**：`Unequip` 至少一次 `virtual-context=on` 且 `count>=1` 且记录 `name` 等于同请求面板投影节点名（如 `1HM_Unequip`）或 `base-status=unique` 且规范化 `base` 等于同请求投影 `base`（`animations\1hm_unequip.hkx`）→ `L2-TARGET-CONSISTENT`；有记录但均不匹配 → `L2-DIVERGENT`；`count=0` 或被 `private-pre-*`/`private-default-*` 拒绝 → `L2-EMPTY-OR-REFUSED`（记录精确 reason）。对照：`WeapOutLeftReplaceForceEquip`（`virtual-context=off`）应为 `Shd_Equip_1HMOut`、`WeapEquip` 应为 `DG_1hmEquip`（未触发记 `NOT-OBSERVED`）。
+- [ ] **停止与回退**：代码内置首次世界变化自动熔断。若出现 `phase=circuit-open`、任一 `phase=snapshot equal=false`、崩溃、卡死或关包动作异常，立即正常退出游戏并保留日志交分析者；L1 FAIL 时回退 `dist/deploy-backup-20261226-v246-v247pre/` 的 v246 三件套。
 
 <a id="v246"></a>
 
