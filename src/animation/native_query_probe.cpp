@@ -26,10 +26,12 @@
 #include "RE/B/BGSAction.h"
 #include "RE/B/BSFixedString.h"
 #include "RE/B/BSAnimationGraphManager.h"
+#include "RE/B/BSCyclicBlendTransitionGenerator.h"
 #include "RE/B/BShkbAnimationGraph.h"
 #include "RE/B/BSFadeNode.h"
 #include "RE/B/BSTArray.h"
 #include "RE/H/hkbClipGenerator.h"
+#include "RE/H/hkbBlendingTransitionEffect.h"
 #include "RE/H/hkbStateMachine.h"
 #include "RE/C/CRC.h"
 #include "RE/F/FixedStrings.h"
@@ -861,7 +863,7 @@ namespace animation
         constexpr std::size_t PredictionTemplateMaxGraphs = 32;
         constexpr std::size_t PredictionTemplateMaxNodes = 262144;
         constexpr std::size_t PredictionTemplateMaxEdges = 524288;
-        constexpr std::size_t PredictionTemplateMaxChildren = 512;
+        constexpr std::size_t PredictionTemplateMaxChildren = 32768;
         // Same boundary as v243 snapshot_bindings(): above this the baseline is partial.
         constexpr std::size_t PredictionTemplateMaxActiveNodes = 256;
         constexpr std::size_t PredictionTemplateMaxLoggedEventIDs = 32;
@@ -875,6 +877,9 @@ namespace animation
         constexpr std::size_t PredictionTemplateBlenderChildGenerator_Offset = 0x30;
         constexpr std::size_t PredictionTemplateModifierChild_Offset = 0x50;
         constexpr std::size_t PredictionTemplateBehaviorReference_Offset = 0x50;
+        constexpr std::size_t PredictionTemplateCyclicGenerator_Offset = 0x50;
+        constexpr std::size_t PredictionTemplateCyclicCloned_Offset = 0x90;
+        constexpr std::size_t PredictionTemplateCyclicEffect_Offset = 0xA0;
 
         template <class T>
         T prediction_read_at(void const* a_object, std::size_t a_offset) noexcept
@@ -971,6 +976,67 @@ namespace animation
             std::size_t count = 0;
         };
 
+        enum class PredictionTruncationReason : std::uint8_t
+        {
+            input_missing,
+            graph_limit,
+            graph_unreadable,
+            graph_root_missing,
+            node_limit,
+            node_unreadable,
+            edge_limit,
+            array_over_limit,
+            array_unreadable,
+            entry_unreadable,
+            child_unreadable,
+            behavior_reference_null,
+            active_over_limit,
+            active_unreadable,
+            count
+        };
+
+        inline constexpr std::size_t PredictionTruncationReasonCount =
+            static_cast<std::size_t>(PredictionTruncationReason::count);
+        inline constexpr std::array<std::string_view, PredictionTruncationReasonCount>
+            PredictionTruncationReasonNames{
+                "input-missing", "graph-limit", "graph-unreadable", "graph-root-missing",
+                "node-limit", "node-unreadable", "edge-limit", "array-over-limit",
+                "array-unreadable", "entry-unreadable", "child-unreadable",
+                "behavior-reference-null", "active-over-limit", "active-unreadable"
+            };
+
+        struct PredictionTruncationDetail
+        {
+            PredictionTruncationReason reason = PredictionTruncationReason::input_missing;
+            std::uintptr_t owner = 0;
+            std::uintptr_t vtable = 0;
+            std::int32_t graph_index = -1;
+            std::size_t offset = 0;
+            std::uint64_t actual = 0;
+            std::uint64_t limit = 0;
+            std::uintptr_t pointer = 0;
+            std::size_t bytes = 0;
+        };
+
+        enum class PredictionArrayKind : std::uint8_t
+        {
+            state,
+            manual,
+            blender,
+            count
+        };
+
+        inline constexpr std::size_t PredictionArrayKindCount =
+            static_cast<std::size_t>(PredictionArrayKind::count);
+
+        struct PredictionArrayMaximum
+        {
+            bool sampled = false;
+            std::uint64_t count = 0;
+            std::uintptr_t owner = 0;
+            std::uintptr_t vtable = 0;
+        };
+
         struct PredictionTemplateScan
         {
             std::size_t graphs = 0;
@@ -986,7 +1052,55 @@ namespace animation
             std::vector<RE::hkbBehaviorGraph const*> behavior_graphs;
             std::vector<PredictionOtherVtable> other_vtables;
             bool other_vtables_truncated = false;
+            std::size_t truncation_total = 0;
+            std::array<std::size_t, PredictionTruncationReasonCount> truncation_counts{};
+            PredictionTruncationDetail first_truncation;
+            std::array<PredictionArrayMaximum, PredictionArrayKindCount> array_max{};
+            std::size_t bscyclic = 0;
+            std::size_t bscyclic_stable_edges = 0;
+            std::size_t bscyclic_cloned_present = 0;
+            std::size_t bscyclic_cloned_valid = 0;
+            std::size_t bscyclic_effect_present = 0;
+            std::size_t bscyclic_effect_valid = 0;
         };
+
+        void record_prediction_truncation(PredictionTemplateScan& a_result,
+            PredictionTruncationReason a_reason, std::uintptr_t a_owner, std::uintptr_t a_vtable,
+            std::int32_t a_graph_index, std::size_t a_offset, std::uint64_t a_actual,
+            std::uint64_t a_limit, std::uintptr_t a_pointer, std::size_t a_bytes)
+        {
+            const auto index = static_cast<std::size_t>(a_reason);
+            if (a_result.truncation_total == 0)
+            {
+                a_result.first_truncation.reason = a_reason;
+                a_result.first_truncation.owner = a_owner;
+                a_result.first_truncation.vtable = a_vtable;
+                a_result.first_truncation.graph_index = a_graph_index;
+                a_result.first_truncation.offset = a_offset;
+                a_result.first_truncation.actual = a_actual;
+                a_result.first_truncation.limit = a_limit;
+                a_result.first_truncation.pointer = a_pointer;
+                a_result.first_truncation.bytes = a_bytes;
+            }
+            ++a_result.truncation_counts[index];
+            ++a_result.truncation_total;
+            a_result.truncated = true;
+        }
+
+        void update_prediction_array_max(PredictionTemplateScan& a_result, PredictionArrayKind a_kind,
+            std::int32_t a_count, std::uintptr_t a_owner, std::uintptr_t a_vtable)
+        {
+            if (a_count < 0) return;
+            auto& maximum = a_result.array_max[static_cast<std::size_t>(a_kind)];
+            const auto count = static_cast<std::uint64_t>(a_count);
+            if (!maximum.sampled || count > maximum.count)
+            {
+                maximum.sampled = true;
+                maximum.count = count;
+                maximum.owner = a_owner;
+                maximum.vtable = a_vtable;
+            }
+        }
 
         enum class PredictionTemplateGenerator : std::uint8_t
         {
@@ -996,18 +1110,20 @@ namespace animation
             e_modifier,
             e_clip,
             e_behavior_reference,
+            e_bscyclic,
             e_opaque
         };
 
         PredictionTemplateGenerator prediction_template_generator(std::uintptr_t a_vtable) noexcept
         {
-            static const std::array<std::uintptr_t, 6> s_vtables{
+            static const std::array<std::uintptr_t, 7> s_vtables{
                 RE::VTABLE_hkbStateMachine[0].address(),
                 RE::VTABLE_hkbManualSelectorGenerator[0].address(),
                 RE::VTABLE_hkbBlenderGenerator[0].address(),
                 RE::VTABLE_hkbModifierGenerator[0].address(),
                 RE::VTABLE_hkbClipGenerator[0].address(),
-                RE::VTABLE_hkbBehaviorReferenceGenerator[0].address()
+                RE::VTABLE_hkbBehaviorReferenceGenerator[0].address(),
+                RE::VTABLE_BSCyclicBlendTransitionGenerator[0].address()
             };
             const auto found = std::ranges::find(s_vtables, a_vtable);
             if (found == s_vtables.end()) return PredictionTemplateGenerator::e_opaque;
@@ -1019,13 +1135,39 @@ namespace animation
             RE::hkbBehaviorGraph const* a_behavior, std::int32_t a_event_id)
         {
             PredictionTemplateScan result;
-            if (!a_behavior)
-            {
-                result.truncated = true;
-                return result;
-            }
             PredictionScanReadableCache readable_cache;
             const std::uintptr_t graph_type = RE::VTABLE_hkbBehaviorGraph[0].address();
+
+            const auto safe_vtable = [&](void const* a_pointer) {
+                if (!a_pointer || !readable_cache.readable(a_pointer, sizeof(std::uintptr_t)))
+                    return std::uintptr_t{ 0 };
+                return prediction_read_at<std::uintptr_t>(a_pointer, 0);
+            };
+
+            if (!a_behavior)
+            {
+                record_prediction_truncation(result, PredictionTruncationReason::input_missing,
+                    0, 0, -1, 0, 0, 0, 0, 0);
+                return result;
+            }
+            const bool input_readable =
+                readable_cache.readable(a_behavior, sizeof(RE::hkbBehaviorGraph));
+            if (!input_readable)
+            {
+                record_prediction_truncation(result, PredictionTruncationReason::input_missing,
+                    reinterpret_cast<std::uintptr_t>(a_behavior), safe_vtable(a_behavior), -1, 0, 0, 0,
+                    reinterpret_cast<std::uintptr_t>(a_behavior), sizeof(RE::hkbBehaviorGraph));
+                return result;
+            }
+            const std::uintptr_t input_vtable =
+                prediction_read_at<std::uintptr_t>(a_behavior, 0);
+            if (input_vtable != graph_type)
+            {
+                record_prediction_truncation(result, PredictionTruncationReason::graph_unreadable,
+                    reinterpret_cast<std::uintptr_t>(a_behavior), input_vtable, -1, 0, 0, 0,
+                    reinterpret_cast<std::uintptr_t>(a_behavior), sizeof(RE::hkbBehaviorGraph));
+                return result;
+            }
 
             std::unordered_set<RE::hkbBehaviorGraph const*> seen_graphs;
             std::vector<RE::hkbBehaviorGraph const*> pending_graphs;
@@ -1041,83 +1183,142 @@ namespace animation
                 if (!a_pointer) return;
                 auto const* graph = static_cast<RE::hkbBehaviorGraph const*>(a_pointer);
                 if (seen_graphs.find(graph) != seen_graphs.end()) return;
-                if (pending_graphs.size() >= PredictionTemplateMaxGraphs ||
-                    !readable_cache.readable(graph, sizeof(RE::hkbBehaviorGraph)) ||
-                    prediction_read_at<std::uintptr_t>(graph, 0) != graph_type)
+                const auto owner = reinterpret_cast<std::uintptr_t>(graph);
+                const bool object_readable =
+                    readable_cache.readable(graph, sizeof(RE::hkbBehaviorGraph));
+                const std::uintptr_t vtable =
+                    object_readable ? prediction_read_at<std::uintptr_t>(graph, 0) : safe_vtable(graph);
+                if (!object_readable || vtable != graph_type)
                 {
-                    result.truncated = true;
+                    record_prediction_truncation(result, PredictionTruncationReason::graph_unreadable,
+                        owner, vtable, -1, 0, 0, 0, owner, sizeof(RE::hkbBehaviorGraph));
+                    return;
+                }
+                if (pending_graphs.size() >= PredictionTemplateMaxGraphs)
+                {
+                    record_prediction_truncation(result, PredictionTruncationReason::graph_limit,
+                        owner, vtable, -1, 0, pending_graphs.size() + 1,
+                        PredictionTemplateMaxGraphs, owner, 0);
                     return;
                 }
                 seen_graphs.insert(graph);
                 pending_graphs.push_back(graph);
             };
 
-            const auto add_node = [&](void const* a_pointer) {
-                if (!a_pointer) return;
-                if (seen_nodes.find(a_pointer) != seen_nodes.end()) return;
-                if (seen_nodes.size() >= PredictionTemplateMaxNodes ||
-                    !readable_cache.readable(a_pointer, sizeof(std::uintptr_t)))
+            const auto add_node = [&](void const* a_pointer, std::size_t a_graph_index) {
+                if (!a_pointer) return true;
+                if (seen_nodes.find(a_pointer) != seen_nodes.end()) return true;
+                const auto owner = reinterpret_cast<std::uintptr_t>(a_pointer);
+                if (!readable_cache.readable(a_pointer, sizeof(std::uintptr_t)))
                 {
-                    result.truncated = true;
-                    return;
+                    record_prediction_truncation(result, PredictionTruncationReason::node_unreadable,
+                        owner, 0, static_cast<std::int32_t>(a_graph_index), 0, 0, 0, owner,
+                        sizeof(std::uintptr_t));
+                    return false;
+                }
+                const std::uintptr_t vtable = prediction_read_at<std::uintptr_t>(a_pointer, 0);
+                if (seen_nodes.size() >= PredictionTemplateMaxNodes)
+                {
+                    record_prediction_truncation(result, PredictionTruncationReason::node_limit,
+                        owner, vtable, static_cast<std::int32_t>(a_graph_index), 0,
+                        seen_nodes.size() + 1, PredictionTemplateMaxNodes, owner, 0);
+                    return false;
                 }
                 seen_nodes.insert(a_pointer);
                 pending_nodes.push_back(a_pointer);
+                return true;
             };
 
-            const auto consume_edge = [&]() {
+            const auto consume_edge = [&](void const* a_owner, std::uintptr_t a_vtable,
+                std::size_t a_graph_index, std::size_t a_offset, std::uintptr_t a_pointer,
+                std::size_t a_bytes) {
                 if (result.edges >= PredictionTemplateMaxEdges)
                 {
-                    result.truncated = true;
+                    record_prediction_truncation(result, PredictionTruncationReason::edge_limit,
+                        reinterpret_cast<std::uintptr_t>(a_owner), a_vtable,
+                        static_cast<std::int32_t>(a_graph_index), a_offset, result.edges + 1,
+                        PredictionTemplateMaxEdges, a_pointer, a_bytes);
                     return false;
                 }
                 ++result.edges;
                 return true;
             };
 
-            const auto walk_pointer_array = [&](void const* a_owner, std::size_t a_array_offset,
-                std::size_t a_entry_generator_offset) {
+            const auto walk_pointer_array = [&](void const* a_owner, std::uintptr_t a_vtable,
+                std::size_t a_graph_index, std::size_t a_array_offset,
+                std::size_t a_entry_generator_offset, PredictionArrayKind a_kind) {
+                const auto owner = reinterpret_cast<std::uintptr_t>(a_owner);
+                const auto header = reinterpret_cast<void const*>(owner + a_array_offset);
+                if (!readable_cache.readable(header, 0x10))
+                {
+                    record_prediction_truncation(result, PredictionTruncationReason::array_unreadable,
+                        owner, a_vtable, static_cast<std::int32_t>(a_graph_index), a_array_offset,
+                        0, 0, 0, 0x10);
+                    return;
+                }
                 std::int32_t const count =
                     prediction_read_at<std::int32_t>(a_owner, a_array_offset + sizeof(void*));
                 if (count < 0)
                 {
-                    result.truncated = true;
+                    record_prediction_truncation(result, PredictionTruncationReason::array_unreadable,
+                        owner, a_vtable, static_cast<std::int32_t>(a_graph_index), a_array_offset,
+                        0, 0, 0, 0x10);
                     return;
                 }
+                update_prediction_array_max(result, a_kind, count, owner, a_vtable);
                 if (count == 0) return;
                 auto const* entries = prediction_read_at<void const* const*>(a_owner, a_array_offset);
-                if (!entries)
-                {
-                    result.truncated = true;
-                    return;
-                }
                 std::size_t const available = static_cast<std::size_t>(count);
                 std::size_t const scan_count = (std::min)(available, PredictionTemplateMaxChildren);
-                if (available > scan_count) result.truncated = true;
+                const bool over_limit = available > scan_count;
+                if (over_limit)
+                {
+                    record_prediction_truncation(result, PredictionTruncationReason::array_over_limit,
+                        owner, a_vtable, static_cast<std::int32_t>(a_graph_index), a_array_offset,
+                        available, PredictionTemplateMaxChildren,
+                        reinterpret_cast<std::uintptr_t>(entries),
+                        scan_count * sizeof(void*));
+                }
                 if (scan_count > 0 &&
                     !readable_cache.readable(entries, scan_count * sizeof(void*)))
                 {
-                    result.truncated = true;
+                    if (!over_limit)
+                    {
+                        record_prediction_truncation(result, PredictionTruncationReason::array_unreadable,
+                            owner, a_vtable, static_cast<std::int32_t>(a_graph_index), a_array_offset,
+                            available, 0, reinterpret_cast<std::uintptr_t>(entries),
+                            scan_count * sizeof(void*));
+                    }
                     return;
                 }
                 for (std::size_t i = 0; i < scan_count; ++i)
                 {
-                    if (!consume_edge()) return;
+                    const auto slot =
+                        reinterpret_cast<std::uintptr_t>(entries) + i * sizeof(void*);
+                    if (!consume_edge(a_owner, a_vtable, a_graph_index, a_array_offset,
+                            slot, sizeof(void*)))
+                        return;
                     void const* const entry =
                         prediction_read_at<void const*>(entries, i * sizeof(void*));
                     if (!entry) continue;
                     if (a_entry_generator_offset == 0)
                     {
-                        add_node(entry);
+                        add_node(entry, a_graph_index);
                         continue;
                     }
-                    if (!readable_cache.readable(entry,
-                            a_entry_generator_offset + sizeof(void*)))
+                    const auto entry_owner = reinterpret_cast<std::uintptr_t>(entry);
+                    const auto generator_field = reinterpret_cast<void const*>(
+                        entry_owner + a_entry_generator_offset);
+                    if (!readable_cache.readable(generator_field, sizeof(void*)))
                     {
-                        result.truncated = true;
+                        record_prediction_truncation(result,
+                            PredictionTruncationReason::entry_unreadable, entry_owner,
+                            safe_vtable(entry), static_cast<std::int32_t>(a_graph_index),
+                            a_entry_generator_offset, 0, 0, 0, sizeof(void*));
                         continue;
                     }
-                    add_node(prediction_read_at<void const*>(entry, a_entry_generator_offset));
+                    add_node(prediction_read_at<void const*>(entry, a_entry_generator_offset),
+                        a_graph_index);
                 }
             };
 
@@ -1135,30 +1336,63 @@ namespace animation
                 {
                     auto const* const active =
                         prediction_read_at<RE::NodeList const*>(graph, PredictionTemplateGraphActiveNodes_Offset);
-                    if (active)
+                    if (!active)
                     {
-                        if (!readable_cache.readable(active, sizeof(*active)))
-                            result.truncated = true;
+                        record_prediction_truncation(result, PredictionTruncationReason::active_unreadable,
+                            reinterpret_cast<std::uintptr_t>(graph), graph_type, 0,
+                            PredictionTemplateGraphActiveNodes_Offset, 0, 0, 0, 0);
+                    }
+                    else if (!readable_cache.readable(active, sizeof(*active)))
+                    {
+                        record_prediction_truncation(result, PredictionTruncationReason::active_unreadable,
+                            reinterpret_cast<std::uintptr_t>(graph), graph_type, 0,
+                            PredictionTemplateGraphActiveNodes_Offset, 0, 0,
+                            reinterpret_cast<std::uintptr_t>(active), sizeof(*active));
+                    }
+                    else
+                    {
+                        std::int32_t active_count = active->size();
+                        if (active_count < 0)
+                        {
+                            record_prediction_truncation(result, PredictionTruncationReason::active_unreadable,
+                                reinterpret_cast<std::uintptr_t>(graph), graph_type, 0,
+                                PredictionTemplateGraphActiveNodes_Offset, 0, 0,
+                                reinterpret_cast<std::uintptr_t>(active), sizeof(*active));
+                        }
                         else
                         {
-                            std::int32_t active_count = active->size();
-                            if (active_count < 0)
-                            {
-                                result.truncated = true;
-                                active_count = 0;
-                            }
                             const std::size_t available = static_cast<std::size_t>(active_count);
                             const std::size_t scan_count =
                                 (std::min)(available, PredictionTemplateMaxActiveNodes);
-                            if (available > scan_count) result.truncated = true;
+                            auto const* const data = active->data();
+                            const bool over_limit = available > scan_count;
+                            if (over_limit)
+                            {
+                                record_prediction_truncation(result,
+                                    PredictionTruncationReason::active_over_limit,
+                                    reinterpret_cast<std::uintptr_t>(graph), graph_type, 0,
+                                    PredictionTemplateGraphActiveNodes_Offset,
+                                    available, PredictionTemplateMaxActiveNodes,
+                                    reinterpret_cast<std::uintptr_t>(data), 0);
+                            }
                             if (scan_count > 0 &&
-                                !readable_cache.readable(active->data(),
+                                !readable_cache.readable(data,
                                     scan_count * sizeof(RE::hkbNodeInfo)))
-                                result.truncated = true;
+                            {
+                                if (!over_limit)
+                                {
+                                    record_prediction_truncation(result,
+                                        PredictionTruncationReason::active_unreadable,
+                                        reinterpret_cast<std::uintptr_t>(graph), graph_type, 0,
+                                        PredictionTemplateGraphActiveNodes_Offset, available, 0,
+                                        reinterpret_cast<std::uintptr_t>(data),
+                                        scan_count * sizeof(RE::hkbNodeInfo));
+                                }
+                            }
                             else if (scan_count > 0)
                             {
                                 for (std::size_t i = 0; i < scan_count; ++i)
-                                    add_graph(active->data()[i].behavior);
+                                    add_graph(data[i].behavior);
                             }
                         }
                     }
@@ -1167,9 +1401,16 @@ namespace animation
                 void const* const root =
                     prediction_read_at<void const*>(graph, PredictionTemplateGraphRoot_Offset);
                 if (!root)
-                    result.truncated = true;
+                {
+                    record_prediction_truncation(result, PredictionTruncationReason::graph_root_missing,
+                        reinterpret_cast<std::uintptr_t>(graph), graph_type,
+                        static_cast<std::int32_t>(graph_index),
+                        PredictionTemplateGraphRoot_Offset, 0, 0, 0, 0);
+                }
                 else
-                    add_node(root);
+                {
+                    add_node(root, graph_index);
+                }
                 while (next_node < pending_nodes.size())
                 {
                     void const* const node = pending_nodes[next_node++];
@@ -1195,30 +1436,53 @@ namespace animation
                     if (kind == PredictionTemplateGenerator::e_clip) continue;
                     if (kind == PredictionTemplateGenerator::e_modifier)
                     {
-                        if (!consume_edge()) continue;
-                        if (!readable_cache.readable(node,
-                                PredictionTemplateModifierChild_Offset + sizeof(void*)))
+                        const auto field = reinterpret_cast<void const*>(
+                            reinterpret_cast<std::uintptr_t>(node) +
+                            PredictionTemplateModifierChild_Offset);
+                        if (!consume_edge(node, vtable, graph_index,
+                                PredictionTemplateModifierChild_Offset, 0, sizeof(void*)))
+                            continue;
+                        if (!readable_cache.readable(field, sizeof(void*)))
                         {
-                            result.truncated = true;
+                            record_prediction_truncation(result,
+                                PredictionTruncationReason::child_unreadable,
+                                reinterpret_cast<std::uintptr_t>(node), vtable,
+                                static_cast<std::int32_t>(graph_index),
+                                PredictionTemplateModifierChild_Offset, 0, 0, 0, sizeof(void*));
                             continue;
                         }
-                        add_node(prediction_read_at<void const*>(
-                            node, PredictionTemplateModifierChild_Offset));
+                        void const* const child = prediction_read_at<void const*>(
+                            node, PredictionTemplateModifierChild_Offset);
+                        if (child) add_node(child, graph_index);
                         continue;
                     }
                     if (kind == PredictionTemplateGenerator::e_behavior_reference)
                     {
-                        if (!consume_edge()) continue;
-                        if (!readable_cache.readable(node,
-                                PredictionTemplateBehaviorReference_Offset + sizeof(void*)))
+                        const auto field = reinterpret_cast<void const*>(
+                            reinterpret_cast<std::uintptr_t>(node) +
+                            PredictionTemplateBehaviorReference_Offset);
+                        if (!consume_edge(node, vtable, graph_index,
+                                PredictionTemplateBehaviorReference_Offset, 0, sizeof(void*)))
+                            continue;
+                        if (!readable_cache.readable(field, sizeof(void*)))
                         {
-                            result.truncated = true;
+                            record_prediction_truncation(result,
+                                PredictionTruncationReason::child_unreadable,
+                                reinterpret_cast<std::uintptr_t>(node), vtable,
+                                static_cast<std::int32_t>(graph_index),
+                                PredictionTemplateBehaviorReference_Offset, 0, 0, 0, sizeof(void*));
                             continue;
                         }
                         void const* const referenced =
                             prediction_read_at<void const*>(node, PredictionTemplateBehaviorReference_Offset);
                         if (!referenced)
-                            result.truncated = true;
+                        {
+                            record_prediction_truncation(result,
+                                PredictionTruncationReason::behavior_reference_null,
+                                reinterpret_cast<std::uintptr_t>(node), vtable,
+                                static_cast<std::int32_t>(graph_index),
+                                PredictionTemplateBehaviorReference_Offset, 0, 0, 0, sizeof(void*));
+                        }
                         else
                             add_graph(referenced);
                         continue;
@@ -1226,9 +1490,15 @@ namespace animation
                     if (kind == PredictionTemplateGenerator::e_state_machine)
                     {
                         ++result.state_machines;
-                        if (!readable_cache.readable(node, sizeof(RE::hkbStateMachine)))
+                        const auto random_field = reinterpret_cast<void const*>(
+                            reinterpret_cast<std::uintptr_t>(node) + 0x70);
+                        if (!readable_cache.readable(random_field, sizeof(std::int32_t)))
                         {
-                            result.truncated = true;
+                            record_prediction_truncation(result,
+                                PredictionTruncationReason::array_unreadable,
+                                reinterpret_cast<std::uintptr_t>(node), vtable,
+                                static_cast<std::int32_t>(graph_index), 0x70, 0, 0, 0,
+                                sizeof(std::int32_t));
                             continue;
                         }
                         auto const* const machine = static_cast<RE::hkbStateMachine const*>(node);
@@ -1249,31 +1519,85 @@ namespace animation
                             if (!result.first_match)
                                 result.first_match = reinterpret_cast<std::uintptr_t>(node);
                         }
-                        walk_pointer_array(node, PredictionTemplateStateMachineStates_Offset,
-                            PredictionTemplateStateInfoGenerator_Offset);
+                        walk_pointer_array(node, vtable, graph_index,
+                            PredictionTemplateStateMachineStates_Offset,
+                            PredictionTemplateStateInfoGenerator_Offset, PredictionArrayKind::state);
                         continue;
                     }
                     if (kind == PredictionTemplateGenerator::e_manual_selector)
                     {
-                        if (!readable_cache.readable(node,
-                                PredictionTemplateManualSelectorGenerators_Offset + 0x10))
-                        {
-                            result.truncated = true;
-                            continue;
-                        }
-                        walk_pointer_array(node, PredictionTemplateManualSelectorGenerators_Offset, 0);
+                        walk_pointer_array(node, vtable, graph_index,
+                            PredictionTemplateManualSelectorGenerators_Offset, 0,
+                            PredictionArrayKind::manual);
                         continue;
                     }
                     if (kind == PredictionTemplateGenerator::e_blender)
                     {
+                        walk_pointer_array(node, vtable, graph_index,
+                            PredictionTemplateBlenderChildren_Offset,
+                            PredictionTemplateBlenderChildGenerator_Offset,
+                            PredictionArrayKind::blender);
+                        continue;
+                    }
+                    if (kind == PredictionTemplateGenerator::e_bscyclic)
+                    {
+                        ++result.bscyclic;
                         if (!readable_cache.readable(node,
-                                PredictionTemplateBlenderChildren_Offset + 0x10))
+                                sizeof(RE::BSCyclicBlendTransitionGenerator)))
                         {
-                            result.truncated = true;
+                            record_prediction_truncation(result,
+                                PredictionTruncationReason::child_unreadable,
+                                reinterpret_cast<std::uintptr_t>(node), vtable,
+                                static_cast<std::int32_t>(graph_index), 0, 0, 0, 0,
+                                sizeof(RE::BSCyclicBlendTransitionGenerator));
                             continue;
                         }
-                        walk_pointer_array(node, PredictionTemplateBlenderChildren_Offset,
-                            PredictionTemplateBlenderChildGenerator_Offset);
+
+                        void const* const stable_generator = prediction_read_at<void const*>(
+                            node, PredictionTemplateCyclicGenerator_Offset);
+                        if (stable_generator)
+                        {
+                            if (consume_edge(node, vtable, graph_index,
+                                    PredictionTemplateCyclicGenerator_Offset,
+                                    reinterpret_cast<std::uintptr_t>(stable_generator), sizeof(void*)))
+                            {
+                                if (!readable_cache.readable(stable_generator, sizeof(std::uintptr_t)))
+                                {
+                                    record_prediction_truncation(result,
+                                        PredictionTruncationReason::child_unreadable,
+                                        reinterpret_cast<std::uintptr_t>(node), vtable,
+                                        static_cast<std::int32_t>(graph_index),
+                                        PredictionTemplateCyclicGenerator_Offset, 0, 0,
+                                        reinterpret_cast<std::uintptr_t>(stable_generator),
+                                        sizeof(std::uintptr_t));
+                                }
+                                else if (add_node(stable_generator, graph_index))
+                                {
+                                    ++result.bscyclic_stable_edges;
+                                }
+                            }
+                        }
+
+                        void const* const cloned = prediction_read_at<void const*>(
+                            node, PredictionTemplateCyclicCloned_Offset);
+                        if (cloned)
+                        {
+                            ++result.bscyclic_cloned_present;
+                            if (readable_cache.readable(cloned, sizeof(std::uintptr_t)) &&
+                                prediction_read_at<std::uintptr_t>(cloned, 0) != 0)
+                                ++result.bscyclic_cloned_valid;
+                        }
+
+                        void const* const effect = prediction_read_at<void const*>(
+                            node, PredictionTemplateCyclicEffect_Offset);
+                        if (effect)
+                        {
+                            ++result.bscyclic_effect_present;
+                            if (readable_cache.readable(effect, sizeof(std::uintptr_t)) &&
+                                prediction_read_at<std::uintptr_t>(effect, 0) ==
+                                    RE::VTABLE_hkbBlendingTransitionEffect[0].address())
+                                ++result.bscyclic_effect_valid;
+                        }
                     }
                 }
             }
@@ -1281,6 +1605,7 @@ namespace animation
             result.graphs = pending_graphs.size();
             result.behavior_graphs = pending_graphs;
             result.visited = seen_nodes.size();
+            result.truncated = result.truncation_total > 0;
             result.random_event_ids.assign(observed_event_ids.begin(), observed_event_ids.end());
             std::ranges::sort(result.other_vtables,
                 [](PredictionOtherVtable const& a_lhs, PredictionOtherVtable const& a_rhs) {
@@ -1514,6 +1839,7 @@ namespace animation
             PredictionTemplateScan template_scan;
             bool template_scan_ran = false;
             std::uint64_t scan_us = 0;
+            std::string admission_blockers = "none";
             {
                 auto& runtime = manager->GetRuntimeData();
                 const RE::BSSpinLockGuard guard(runtime.updateLock);
@@ -1540,39 +1866,56 @@ namespace animation
                         manager.get(), snapshot, event_id, template_scan.behavior_graphs);
                     active_machine_count = before.state_machines.size();
                     active_event_matches = before.random_transition_event_matches;
+                    admission_blockers.clear();
+                    const auto add_blocker = [&](std::string_view a_name) {
+                        if (!admission_blockers.empty()) admission_blockers += ',';
+                        admission_blockers += a_name;
+                    };
+                    if (snapshot.partial) add_blocker("baseline-partial");
+                    if (before.state_machine_inactive) add_blocker("state-machine-inactive");
+                    if (before.random_transition_event || template_scan.random_event_matches > 0)
+                        add_blocker("random-transition-event");
+                    if (template_scan.truncated) add_blocker("template-scan-truncated");
+                    if (!before.prng_readable) add_blocker("prng-unreadable");
+                    if (admission_blockers.empty()) admission_blockers = "none";
+                    static_assert(nq::PredictionCallScanOnly,
+                        "v245 must remain a scan-only diagnostic build");
                     const auto admission = nq::admit_prediction_call(snapshot.gate, snapshot.partial,
                         before.state_machine_inactive,
                         before.random_transition_event, template_scan.random_event_matches > 0,
                         template_scan.truncated, before.prng_readable);
                     refusal = admission.reason;
-                    if (admission.admitted)
+                    if constexpr (!nq::PredictionCallScanOnly)
                     {
-                        called = true;
-                        RE::BSScrapArray<RE::BSFixedString> request;
-                        request.reserve(1);
-                        request.push_back(*event);
-                        RE::BSScrapArray<PredictionClipRecord> out;
-                        out.reserve(static_cast<std::uint32_t>(nq::PredictionCallRecordLimit));
+                        if (admission.admitted)
+                        {
+                            called = true;
+                            RE::BSScrapArray<RE::BSFixedString> request;
+                            request.reserve(1);
+                            request.push_back(*event);
+                            RE::BSScrapArray<PredictionClipRecord> out;
+                            out.reserve(static_cast<std::uint32_t>(nq::PredictionCallRecordLimit));
 
-                        LARGE_INTEGER frequency{}, start{}, stop{};
-                        QueryPerformanceFrequency(&frequency);
-                        QueryPerformanceCounter(&start);
-                        returned = predict_animation_call(manager.get(),
-                            static_cast<std::int32_t>(snapshot.index), &request, &out);
-                        QueryPerformanceCounter(&stop);
-                        elapsed_us = frequency.QuadPart > 0 ?
-                            static_cast<std::uint64_t>((stop.QuadPart - start.QuadPart) * 1000000 /
-                                frequency.QuadPart) : 0;
+                            LARGE_INTEGER frequency{}, start{}, stop{};
+                            QueryPerformanceFrequency(&frequency);
+                            QueryPerformanceCounter(&start);
+                            returned = predict_animation_call(manager.get(),
+                                static_cast<std::int32_t>(snapshot.index), &request, &out);
+                            QueryPerformanceCounter(&stop);
+                            elapsed_us = frequency.QuadPart > 0 ?
+                                static_cast<std::uint64_t>((stop.QuadPart - start.QuadPart) * 1000000 /
+                                    frequency.QuadPart) : 0;
 
-                        const auto after = capture_prediction_call_state(
-                            manager.get(), snapshot, event_id, template_scan.behavior_graphs);
-                        changed = prediction_state_diff(before, after);
-                        equal = same_prediction_state(before, after);
-                        count = out.size();
-                        truncated = nq::prediction_call_truncated(count);
-                        logged = std::min<std::size_t>(count, nq::PredictionCallRecordLimit);
-                        if (returned && out.data() && logged)
-                            std::memcpy(records.data(), out.data(), logged * sizeof(PredictionClipRecord));
+                            const auto after = capture_prediction_call_state(
+                                manager.get(), snapshot, event_id, template_scan.behavior_graphs);
+                            changed = prediction_state_diff(before, after);
+                            equal = same_prediction_state(before, after);
+                            count = out.size();
+                            truncated = nq::prediction_call_truncated(count);
+                            logged = std::min<std::size_t>(count, nq::PredictionCallRecordLimit);
+                            if (returned && out.data() && logged)
+                                std::memcpy(records.data(), out.data(), logged * sizeof(PredictionClipRecord));
+                        }
                     }
                 }
             }
@@ -1593,20 +1936,70 @@ namespace animation
                         template_scan.other_vtables[i].vtable,
                         template_scan.other_vtables[i].count);
                 }
+                std::string truncation_counts = "none";
+                if (template_scan.truncation_total > 0)
+                {
+                    truncation_counts = "[";
+                    for (std::size_t i = 0; i < PredictionTruncationReasonCount; ++i)
+                    {
+                        if (template_scan.truncation_counts[i] == 0) continue;
+                        if (truncation_counts.size() > 1) truncation_counts += ',';
+                        truncation_counts += fmt::format("{}:{}",
+                            PredictionTruncationReasonNames[i], template_scan.truncation_counts[i]);
+                    }
+                    truncation_counts += ']';
+                }
+                const auto& first_truncation = template_scan.first_truncation;
+                const std::string first_reason =
+                    template_scan.truncation_total > 0
+                        ? std::string(PredictionTruncationReasonNames[
+                              static_cast<std::size_t>(first_truncation.reason)])
+                        : "none";
+                const auto& state_max = template_scan.array_max[
+                    static_cast<std::size_t>(PredictionArrayKind::state)];
+                const auto& manual_max = template_scan.array_max[
+                    static_cast<std::size_t>(PredictionArrayKind::manual)];
+                const auto& blender_max = template_scan.array_max[
+                    static_cast<std::size_t>(PredictionArrayKind::blender)];
+                const std::string array_max = fmt::format(
+                    "[state:{}@0x{:x}/0x{:x},manual:{}@0x{:x}/0x{:x},blender:{}@0x{:x}/0x{:x}]",
+                    state_max.count, state_max.owner, state_max.vtable,
+                    manual_max.count, manual_max.owner, manual_max.vtable,
+                    blender_max.count, blender_max.owner, blender_max.vtable);
+                const std::string blockers_log =
+                    admission_blockers == "none" ? admission_blockers : "[" + admission_blockers + "]";
                 logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} "
-                    "phase=scan scope=real-actor event='{}' panel-event='{}' event-id={} active-machines={} "
+                    "phase=scan scope=real-actor scan-only=true event='{}' panel-event='{}' event-id={} "
+                    "active-machines={} "
                     "active-event-matches={} template-graphs={} template-visited={} template-edges={} "
                     "template-state-machines={} template-event-matches={} template-first-match=0x{:x} "
                     "template-truncated={} template-other={} template-other-vtables=[{}] "
                     "template-other-vtables-truncated={} template-event-ids=[{}] "
-                    "template-event-ids-truncated={} scan-us={}",
+                    "template-event-ids-truncated={} scan-us={} template-truncation-total={} "
+                    "template-truncation-counts={} template-first-truncation-reason={} "
+                    "template-first-truncation-owner=0x{:x} template-first-truncation-vtable=0x{:x} "
+                    "template-first-truncation-graph-index={} template-first-truncation-offset=0x{:x} "
+                    "template-first-truncation-actual={} template-first-truncation-limit={} "
+                    "template-first-truncation-pointer=0x{:x} template-first-truncation-bytes={} "
+                    "template-array-max={} template-bscyclic={} template-bscyclic-stable-edges={} "
+                    "template-bscyclic-cloned={}/{} template-bscyclic-effect={}/{} "
+                    "admission-blockers={}",
                     context.actor_id, context.request, context.source_generation, event ? event->c_str() : "",
                     context.panel_event, event_id, active_machine_count, active_event_matches,
                     template_scan.graphs, template_scan.visited, template_scan.edges,
                     template_scan.state_machines, template_scan.random_event_matches,
                     template_scan.first_match, template_scan.truncated, template_scan.other_nodes,
                     other_vtables, template_scan.other_vtables_truncated,
-                    random_event_ids, template_scan.random_event_ids_truncated, scan_us);
+                    random_event_ids, template_scan.random_event_ids_truncated, scan_us,
+                    template_scan.truncation_total, truncation_counts, first_reason,
+                    first_truncation.owner, first_truncation.vtable,
+                    first_truncation.graph_index, first_truncation.offset,
+                    first_truncation.actual, first_truncation.limit,
+                    first_truncation.pointer, first_truncation.bytes, array_max,
+                    template_scan.bscyclic, template_scan.bscyclic_stable_edges,
+                    template_scan.bscyclic_cloned_present, template_scan.bscyclic_cloned_valid,
+                    template_scan.bscyclic_effect_present, template_scan.bscyclic_effect_valid,
+                    blockers_log);
             }
             if (!called)
             {
