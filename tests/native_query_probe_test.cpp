@@ -341,6 +341,22 @@ namespace
         assert(!nq::prediction_call_truncated(16));
         assert(nq::prediction_call_truncated(17));
     }
+
+    void private_prediction_admission_checks_circuit_and_baseline()
+    {
+        const auto clean = nq::admit_private_prediction(false, false, true);
+        assert(clean.admitted && clean.reason == "ok");
+        const auto open_clean = nq::admit_private_prediction(true, false, true);
+        assert(!open_clean.admitted && open_clean.reason == "circuit-open");
+        const auto open_all = nq::admit_private_prediction(true, true, false);
+        assert(!open_all.admitted && open_all.reason == "circuit-open");
+        const auto partial = nq::admit_private_prediction(false, true, true);
+        assert(!partial.admitted && partial.reason == "baseline-partial");
+        const auto partial_unreadable = nq::admit_private_prediction(false, true, false);
+        assert(!partial_unreadable.admitted && partial_unreadable.reason == "baseline-partial");
+        const auto unreadable = nq::admit_private_prediction(false, false, false);
+        assert(!unreadable.admitted && unreadable.reason == "prng-unreadable");
+    }
 }
 
 int main()
@@ -361,5 +377,6 @@ int main()
     prediction_template_scan_truncation_is_guarded();
     prediction_scan_only_never_admits_and_preserves_priority();
     prediction_call_records_are_capped_at_sixteen();
-    std::cout << "native query probe: 16 constraint cases passed\n";
+    private_prediction_admission_checks_circuit_and_baseline();
+    std::cout << "native query probe: 17 constraint cases passed\n";
 }

@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace RE
 {
@@ -78,5 +80,34 @@ namespace animation::behavior_graph::panel_clip_projection
         EquippedWriteMode a_equipped_write = EquippedWriteMode::e_weapon_type,
         PipelineShellMode a_pipeline_shell = PipelineShellMode::e_separate,
         CaptureModeGate a_mode_gate = CaptureModeGate::e_looping);
+
+    struct PrivatePredictionItem
+    {
+        std::string name;
+        std::uint32_t weight_bits{};
+        std::uint32_t f1_bits{};
+        std::uint32_t f2_bits{};
+        std::uint32_t f3_bits{};
+        std::uint32_t flag{};
+    };
+
+    struct PrivateShellPrediction
+    {
+        bool called{};
+        bool returned{};
+        std::size_t count{};
+        bool truncated{};
+        bool source_control_ok{};
+        bool private_prng_readable{};
+        bool private_prng_changed{};
+        std::string reason;
+        std::vector<PrivatePredictionItem> items;
+        std::uint64_t elapsed_us{};
+    };
+
+    // Runs AE 63595 on a query-dedicated private shell under the projection
+    // isolation hooks. Never dispatches or updates the source graph.
+    [[nodiscard]] PrivateShellPrediction predict_on_private_shell(RE::BShkbAnimationGraph const& source,
+        std::string_view event_name, std::uint32_t actor_id, std::uint64_t request);
 }
 PLUGIN_NAMESPACE_END

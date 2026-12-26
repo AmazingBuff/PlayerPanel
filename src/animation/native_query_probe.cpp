@@ -9,9 +9,10 @@
 // caller-owned container. Neither call dispatches, writes the player, advances a graph or
 // replaces a manager. This file never calls 13106, 63468, 41557 (Process),
 // NotifyAnimationGraph or any graph setter. Stage 3B v242 snapshots manager state
-// under its update lock. Stage 3B v243 (C-3B-PRED v1) additionally calls the audited
-// candidate 32696 once per gate-passing request with a local request/out container;
-// it never calls 44448, 32693 or any graph setter.
+// under its update lock. Stage 3B v246 (C-3B-PRIV v1) never calls 32696 on the world graph:
+// it runs engine 63595 on a query-dedicated private shell under the projection isolation
+// hooks and requires the world graph snapshot to remain unchanged. It never calls 44448,
+// 32693 or any graph setter.
 //
 // The opt-in matrix compares two hand fields against the same pair plus the
 // resource table mounted parameter. All results are observational.
@@ -19,6 +20,7 @@
 #include "animation/native_query_probe.h"
 
 #include "animation/native_query_policy.h"
+#include "animation/behavior_graph/panel_clip_projection.h"
 #include "animation/settings.h"
 
 #include "RE/A/Actor.h"
@@ -54,6 +56,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -826,28 +829,6 @@ namespace animation
 
         // 32696's out sink: 0x20-byte records [0] ptr, [8] ptr, +0x10/+0x14 f32 (raw bits),
         // +0x18 one byte (32696 writes one byte; CommonLib's UtilsClipData calls it a float).
-        struct PredictionClipRecord
-        {
-            std::uint64_t first = 0;
-            std::uint64_t second = 0;
-            std::uint32_t value0_bits = 0;
-            std::uint32_t value1_bits = 0;
-            std::uint8_t flag = 0;
-            std::uint8_t pad[7]{};
-        };
-        static_assert(sizeof(PredictionClipRecord) == 0x20);
-        static_assert(sizeof(RE::BSScrapArray<RE::BSFixedString>) == 0x20);
-        static_assert(sizeof(RE::BSScrapArray<PredictionClipRecord>) == 0x20);
-
-        // AE 1.6.1170 candidate for GetClipInfo: bool f(manager, activeGraphIndex, request, out).
-        // request is the BSScrapArray<BSFixedString> built below; out is the 0x20-byte record
-        // array. The engine's own container helpers (0xCC67E0/0xCC6860/0xCC6890 and
-        // 0xCEC680/0xCEC740) are the same BSScrapArray allocator/size fields CommonLib's
-        // BSScrapArray exposes (allocator 0x00..0x17, data +0x08, capacity +0x10, size +0x18).
-        using PredictAnimationCall = bool (*)(RE::BSAnimationGraphManager*, std::int32_t,
-            RE::BSScrapArray<RE::BSFixedString>*, RE::BSScrapArray<PredictionClipRecord>*);
-        REL::Relocation<PredictAnimationCall> const predict_animation_call{ REL::ID(32696) };
-
         struct PredictionStateMachine
         {
             std::uintptr_t node = 0;
@@ -1632,6 +1613,10 @@ namespace animation
             bool state_machine_inactive = false;
             bool random_transition_event = false;
             std::size_t random_transition_event_matches = 0;
+            bool bindings_readable = false;
+            std::vector<std::uint16_t> bindings;
+            bool variable_words_readable = false;
+            std::vector<std::int32_t> variable_words;
         };
 
         bool same_prediction_state(PredictionCallState const& a_lhs, PredictionCallState const& a_rhs)
@@ -1641,7 +1626,11 @@ namespace animation
                 a_lhs.active_nodes_size != a_rhs.active_nodes_size ||
                 a_lhs.prng_readable != a_rhs.prng_readable ||
                 a_lhs.prngs.size() != a_rhs.prngs.size() ||
-                a_lhs.state_machines.size() != a_rhs.state_machines.size())
+                a_lhs.state_machines.size() != a_rhs.state_machines.size() ||
+                a_lhs.bindings_readable != a_rhs.bindings_readable ||
+                a_lhs.bindings != a_rhs.bindings ||
+                a_lhs.variable_words_readable != a_rhs.variable_words_readable ||
+                a_lhs.variable_words != a_rhs.variable_words)
                 return false;
             for (std::size_t i = 0; i < a_lhs.prngs.size(); ++i)
             {
@@ -1709,6 +1698,11 @@ namespace animation
                     }
                 }
             }
+            if (a_lhs.bindings_readable != a_rhs.bindings_readable || a_lhs.bindings != a_rhs.bindings)
+                add("bindings");
+            if (a_lhs.variable_words_readable != a_rhs.variable_words_readable ||
+                a_lhs.variable_words != a_rhs.variable_words)
+                add("variable-words");
             return changed;
         }
 
@@ -1786,16 +1780,55 @@ namespace animation
                 }
                 result.state_machines.push_back(entry);
             }
+
+            PredictionSnapshot binding_snapshot;
+            snapshot_bindings(nodes, binding_snapshot);
+            result.bindings_readable = !binding_snapshot.partial;
+            result.bindings.assign(binding_snapshot.bindings.begin(),
+                binding_snapshot.bindings.begin() + binding_snapshot.count);
+
+            if (behavior->variableValueSet)
+            {
+                using WordArray = RE::hkArray<RE::hkbVariableValue>;
+                auto const& words = *reinterpret_cast<WordArray const*>(
+                    reinterpret_cast<std::byte const*>(behavior->variableValueSet.get()) + 0x10);
+                if (words.size() >= 0 && words.size() <= 0x8000 &&
+                    (words.size() == 0 || readable(words.data(),
+                        static_cast<std::size_t>(words.size()) * sizeof(RE::hkbVariableValue))))
+                {
+                    result.variable_words_readable = true;
+                    result.variable_words.reserve(static_cast<std::size_t>(words.size()));
+                    for (std::int32_t w = 0; w < words.size(); ++w)
+                        result.variable_words.push_back(words.data()[w].i);
+                }
+            }
             return result;
         }
 
-        void log_prediction_refused(NativeQueryProbeContext const& context, RE::BSFixedString const* event,
-            std::int32_t a_event_id, std::string_view a_reason)
+        void log_prediction_refused(NativeQueryProbeContext const& context,
+            RE::BSFixedString const* event, std::int32_t a_event_id, std::string_view a_reason,
+            std::string_view a_query_event = {}, std::int32_t a_query_event_id = -1,
+            std::string_view a_query_source = "none")
         {
             logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} phase=refused "
-                "scope=real-actor event='{}' panel-event='{}' event-id={} reason={} prediction-called=false",
+                "scope=real-actor mode=private-shell event='{}' panel-event='{}' event-id={} reason={} "
+                "prediction-called=false query-event='{}' query-event-id={} query-source={}",
                 context.actor_id, context.request, context.source_generation, event ? event->c_str() : "",
-                context.panel_event, a_event_id, a_reason);
+                context.panel_event, a_event_id, a_reason, a_query_event, a_query_event_id, a_query_source);
+        }
+
+        std::atomic<bool> s_private_circuit_open{ false };
+
+        std::string safe_token(std::string_view a_text)
+        {
+            std::string out;
+            out.reserve(a_text.size());
+            for (unsigned char ch : a_text)
+            {
+                if (out.size() >= 160) break;
+                out += (ch >= 0x20 && ch < 0x7F && ch != '\'' && ch != ' ') ? static_cast<char>(ch) : '_';
+            }
+            return out.empty() ? "empty" : out;
         }
 
         void probe_prediction_call(NativeQueryProbeContext const& context, RE::Actor& source,
@@ -1821,27 +1854,23 @@ namespace animation
                 return;
             }
 
-            // Everything that reads or calls the graph runs under the update lock; the log
-            // rows are emitted after the guard is released.
-            bool called = false;
-            bool returned = false;
-            bool equal = true;
-            bool truncated = false;
-            std::uint64_t elapsed_us = 0;
-            std::size_t count = 0;
-            std::size_t logged = 0;
-            std::array<PredictionClipRecord, nq::PredictionCallRecordLimit> records{};
-            std::string changed;
             std::string_view refusal;
             std::int32_t event_id = -1;
+            std::int32_t query_event_id = -1;
+            std::string query_event;
+            std::string query_source = "none";
             std::size_t active_machine_count = 0;
             std::size_t active_event_matches = 0;
             PredictionTemplateScan template_scan;
             bool template_scan_ran = false;
             std::uint64_t scan_us = 0;
             std::string admission_blockers = "none";
+            bool admission_ok = false;
+            PredictionCallState before;
+            RE::BSTSmartPointer<RE::BShkbAnimationGraph> graph_ptr;
+            auto& runtime = manager->GetRuntimeData();
+
             {
-                auto& runtime = manager->GetRuntimeData();
                 const RE::BSSpinLockGuard guard(runtime.updateLock);
                 fill_prediction_gate(context, source, event, manager.get(), snapshot);
                 const auto gate_reason = nq::prediction_gate_reason(snapshot.gate);
@@ -1849,10 +1878,42 @@ namespace animation
                 refusal = gate_reason;
                 if (gate_reason == "ok")
                 {
-                    auto const* const graph = manager->graphs[snapshot.index].get();
+                    graph_ptr = manager->graphs[snapshot.index];
+                    auto const* graph = graph_ptr.get();
                     RE::hkbBehaviorGraph const* behavior = nullptr;
                     if (graph && readable(graph, sizeof(*graph)))
                         behavior = graph->characterInstance.behaviorGraph.get();
+
+                    // Prefer the panel intent event; fall back to the resolved default-object event.
+                    if (!context.panel_event.empty())
+                    {
+                        RE::BSFixedString panel_event_name(context.panel_event);
+                        auto const* db = graph->projectDBData;
+                        if (db && readable(db, sizeof(*db)))
+                        {
+                            const auto slot = lookup_map_slot(
+                                reinterpret_cast<std::uintptr_t>(&db->unkA0),
+                                first_qword(&panel_event_name));
+                            if (slot.found)
+                            {
+                                std::int32_t pid = -1;
+                                std::memcpy(&pid, reinterpret_cast<void const*>(slot.value_address), sizeof(pid));
+                                if (pid >= 0)
+                                {
+                                    query_event.assign(context.panel_event);
+                                    query_event_id = pid;
+                                    query_source = "panel-event";
+                                }
+                            }
+                        }
+                    }
+                    if (query_event.empty() && event && !event->empty() && event_id >= 0)
+                    {
+                        query_event.assign(event->c_str());
+                        query_event_id = event_id;
+                        query_source = "default-object";
+                    }
+
                     LARGE_INTEGER scan_frequency{}, scan_start{}, scan_stop{};
                     QueryPerformanceFrequency(&scan_frequency);
                     QueryPerformanceCounter(&scan_start);
@@ -1862,60 +1923,30 @@ namespace animation
                         static_cast<std::uint64_t>((scan_stop.QuadPart - scan_start.QuadPart) * 1000000 /
                             scan_frequency.QuadPart) : 0;
                     template_scan_ran = true;
-                    const auto before = capture_prediction_call_state(
+
+                    before = capture_prediction_call_state(
                         manager.get(), snapshot, event_id, template_scan.behavior_graphs);
                     active_machine_count = before.state_machines.size();
                     active_event_matches = before.random_transition_event_matches;
+
+                    const auto admission = nq::admit_private_prediction(
+                        s_private_circuit_open.load(std::memory_order_relaxed), snapshot.partial, before.prng_readable);
+                    admission_ok = admission.admitted;
+                    refusal = admission.reason;
+
                     admission_blockers.clear();
                     const auto add_blocker = [&](std::string_view a_name) {
                         if (!admission_blockers.empty()) admission_blockers += ',';
                         admission_blockers += a_name;
                     };
+                    if (s_private_circuit_open.load(std::memory_order_relaxed)) add_blocker("circuit-open");
                     if (snapshot.partial) add_blocker("baseline-partial");
-                    if (before.state_machine_inactive) add_blocker("state-machine-inactive");
-                    if (before.random_transition_event || template_scan.random_event_matches > 0)
-                        add_blocker("random-transition-event");
-                    if (template_scan.truncated) add_blocker("template-scan-truncated");
                     if (!before.prng_readable) add_blocker("prng-unreadable");
                     if (admission_blockers.empty()) admission_blockers = "none";
-                    static_assert(nq::PredictionCallScanOnly,
-                        "v245 must remain a scan-only diagnostic build");
-                    const auto admission = nq::admit_prediction_call(snapshot.gate, snapshot.partial,
-                        before.state_machine_inactive,
-                        before.random_transition_event, template_scan.random_event_matches > 0,
-                        template_scan.truncated, before.prng_readable);
-                    refusal = admission.reason;
-                    if constexpr (!nq::PredictionCallScanOnly)
+                    if (query_event.empty())
                     {
-                        if (admission.admitted)
-                        {
-                            called = true;
-                            RE::BSScrapArray<RE::BSFixedString> request;
-                            request.reserve(1);
-                            request.push_back(*event);
-                            RE::BSScrapArray<PredictionClipRecord> out;
-                            out.reserve(static_cast<std::uint32_t>(nq::PredictionCallRecordLimit));
-
-                            LARGE_INTEGER frequency{}, start{}, stop{};
-                            QueryPerformanceFrequency(&frequency);
-                            QueryPerformanceCounter(&start);
-                            returned = predict_animation_call(manager.get(),
-                                static_cast<std::int32_t>(snapshot.index), &request, &out);
-                            QueryPerformanceCounter(&stop);
-                            elapsed_us = frequency.QuadPart > 0 ?
-                                static_cast<std::uint64_t>((stop.QuadPart - start.QuadPart) * 1000000 /
-                                    frequency.QuadPart) : 0;
-
-                            const auto after = capture_prediction_call_state(
-                                manager.get(), snapshot, event_id, template_scan.behavior_graphs);
-                            changed = prediction_state_diff(before, after);
-                            equal = same_prediction_state(before, after);
-                            count = out.size();
-                            truncated = nq::prediction_call_truncated(count);
-                            logged = std::min<std::size_t>(count, nq::PredictionCallRecordLimit);
-                            if (returned && out.data() && logged)
-                                std::memcpy(records.data(), out.data(), logged * sizeof(PredictionClipRecord));
-                        }
+                        admission_ok = false;
+                        refusal = "query-event-unavailable";
                     }
                 }
             }
@@ -1969,7 +2000,8 @@ namespace animation
                 const std::string blockers_log =
                     admission_blockers == "none" ? admission_blockers : "[" + admission_blockers + "]";
                 logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} "
-                    "phase=scan scope=real-actor scan-only=true event='{}' panel-event='{}' event-id={} "
+                    "phase=scan scope=real-actor scan-only=false mode=private-shell event='{}' panel-event='{}' event-id={} "
+                    "query-event='{}' query-event-id={} query-source={} "
                     "active-machines={} "
                     "active-event-matches={} template-graphs={} template-visited={} template-edges={} "
                     "template-state-machines={} template-event-matches={} template-first-match=0x{:x} "
@@ -1985,7 +2017,9 @@ namespace animation
                     "template-bscyclic-cloned={}/{} template-bscyclic-effect={}/{} "
                     "admission-blockers={}",
                     context.actor_id, context.request, context.source_generation, event ? event->c_str() : "",
-                    context.panel_event, event_id, active_machine_count, active_event_matches,
+                    context.panel_event, event_id, query_event, query_event_id, query_source,
+                    active_machine_count,
+                    active_event_matches,
                     template_scan.graphs, template_scan.visited, template_scan.edges,
                     template_scan.state_machines, template_scan.random_event_matches,
                     template_scan.first_match, template_scan.truncated, template_scan.other_nodes,
@@ -2001,31 +2035,84 @@ namespace animation
                     template_scan.bscyclic_effect_present, template_scan.bscyclic_effect_valid,
                     blockers_log);
             }
-            if (!called)
+
+            if (!admission_ok || !graph_ptr)
             {
-                log_prediction_refused(context, event, event_id, refusal);
+                log_prediction_refused(context, event, event_id, refusal, query_event, query_event_id, query_source);
                 return;
             }
+
+            // Run 63595 on a fresh private shell outside manager->updateLock; world snapshots bracket it.
+            const auto pred = behavior_graph::panel_clip_projection::predict_on_private_shell(
+                *graph_ptr, query_event, context.actor_id, context.request);
+
+            PredictionCallState after;
+            {
+                const RE::BSSpinLockGuard guard(runtime.updateLock);
+                after = capture_prediction_call_state(
+                    manager.get(), snapshot, event_id, template_scan.behavior_graphs);
+            }
+
+            if (!pred.called)
+            {
+                if (template_scan_ran && !same_prediction_state(before, after))
+                {
+                    s_private_circuit_open.store(true, std::memory_order_relaxed);
+                    logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} "
+                        "phase=circuit-open scope=real-actor reason=world-snapshot-changed-during-prepare changed={}",
+                        context.actor_id, context.request, context.source_generation,
+                        prediction_state_diff(before, after));
+                }
+                const std::string reason = "private-shell-" + safe_token(pred.reason);
+                log_prediction_refused(context, event, event_id, reason, query_event, query_event_id, query_source);
+                return;
+            }
+
+            const bool world_equal = same_prediction_state(before, after);
+            const bool source_control_ok = pred.source_control_ok;
+            const bool equal = world_equal && source_control_ok;
+            std::string changed = prediction_state_diff(before, after);
+            if (!source_control_ok)
+            {
+                if (changed != "none" && !changed.empty()) changed += ',';
+                else changed.clear();
+                changed += "source-control";
+            }
+
             logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} phase=call "
-                "scope=real-actor event='{}' panel-event='{}' event-id={} active-index={} graphs={} project='{}' "
-                "gate-reason={} prediction-called=true returned={} count={} truncated={} snapshot-equal={} elapsed-us={}",
+                "scope=real-actor mode=private-shell event='{}' panel-event='{}' event-id={} "
+                "query-event='{}' query-event-id={} query-source={} "
+                "gate-reason=ok prediction-called=true returned={} count={} truncated={} "
+                "snapshot-equal={} world-snapshot-equal={} source-control-ok={} "
+                "private-prng-readable={} private-prng-changed={} elapsed-us={}",
                 context.actor_id, context.request, context.source_generation, event ? event->c_str() : "",
-                context.panel_event, event_id, snapshot.index, snapshot.graphs, snapshot.project, refusal,
-                returned, count, truncated, equal, elapsed_us);
+                context.panel_event, event_id, query_event, query_event_id, query_source,
+                pred.returned, pred.count, pred.truncated, equal, world_equal, source_control_ok,
+                pred.private_prng_readable, pred.private_prng_changed, pred.elapsed_us);
             logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} phase=snapshot "
-                "scope=real-actor equal={} changed={}", context.actor_id, context.request,
-                context.source_generation, equal, changed);
+                "scope=real-actor mode=private-shell equal={} changed={}",
+                context.actor_id, context.request, context.source_generation, equal,
+                changed.empty() ? "none" : changed);
+            const std::size_t logged = (std::min)(pred.items.size(), static_cast<std::size_t>(nq::PredictionCallRecordLimit));
             for (std::size_t i = 0; i < logged; ++i)
             {
-                auto const& record = records[i];
+                auto const& record = pred.items[i];
                 logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} "
-                    "phase=record scope=real-actor seq={} w0=0x{:016x} w1=0x{:016x} f0=0x{:08x} f1=0x{:08x} "
-                    "b0=0x{:02x}", context.actor_id, context.request, context.source_generation, i,
-                    record.first, record.second, record.value0_bits, record.value1_bits,
-                    static_cast<unsigned>(record.flag));
+                    "phase=record scope=real-actor mode=private-shell seq={} name='{}' "
+                    "weight=0x{:08x} f1=0x{:08x} f2=0x{:08x} f3=0x{:08x} b0=0x{:02x}",
+                    context.actor_id, context.request, context.source_generation, i,
+                    safe_token(record.name), record.weight_bits, record.f1_bits, record.f2_bits,
+                    record.f3_bits, record.flag & 0xFFu);
+            }
+            if (!equal)
+            {
+                s_private_circuit_open.store(true, std::memory_order_relaxed);
+                logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} "
+                    "phase=circuit-open scope=real-actor reason=world-snapshot-changed changed={}",
+                    context.actor_id, context.request, context.source_generation,
+                    changed.empty() ? "none" : changed);
             }
         }
-
         void probe_resource_query(NativeQueryProbeContext const& context, RE::Actor& source,
             std::uint32_t requested, RE::BSFixedString const* resolved_event)
         {

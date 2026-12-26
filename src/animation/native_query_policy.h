@@ -520,6 +520,23 @@ namespace animation::native_query
         return { false, "scan-only" };
     }
 
+    struct PrivatePredictionAdmission
+    {
+        bool admitted = false;
+        std::string_view reason;
+    };
+
+    // C-3B-PRIV v1: world graph snapshots are compared by the caller; this admission
+    // only checks the process circuit breaker and world snapshot completeness.
+    [[nodiscard]] constexpr PrivatePredictionAdmission admit_private_prediction(
+        bool a_circuit_open, bool a_baseline_partial, bool a_world_prng_readable) noexcept
+    {
+        if (a_circuit_open) return { false, "circuit-open" };
+        if (a_baseline_partial) return { false, "baseline-partial" };
+        if (!a_world_prng_readable) return { false, "prng-unreadable" };
+        return { true, "ok" };
+    }
+
     inline constexpr std::size_t PredictionCallRecordLimit = 16;
 
     [[nodiscard]] constexpr bool prediction_call_truncated(std::size_t a_count) noexcept

@@ -11,6 +11,7 @@
 #include "animation/settings.h"
 
 #include "RE/B/BShkbAnimationGraph.h"
+#include "RE/B/BSTArray.h"
 #include "RE/H/hkContainerAllocators.h"
 #include "RE/H/hkMemoryAllocator.h"
 #include "RE/H/hkMemoryRouter.h"
@@ -29,6 +30,7 @@
 #include "RE/T/TESObjectARMO.h"
 #include "RE/T/TESObjectWEAP.h"
 #include "RE/T/TESRace.h"
+#include "RE/U/UI.h"
 
 #include <Windows.h>
 #include <detours/detours.h>
@@ -37,6 +39,8 @@
 #include <array>
 #include <cstring>
 #include <cstdio>
+#include <chrono>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -1176,6 +1180,52 @@ namespace animation::behavior_graph::panel_clip_projection
             return snapshot;
         }
 
+        struct PrivatePredictionClipRecord
+        {
+            RE::BSFixedString name;
+            float weight;
+            float f1;
+            float f2;
+            float time_offset;
+            std::uint8_t flag;
+        std::array<std::uint8_t, 7> pad{};
+        };
+        static_assert(sizeof(PrivatePredictionClipRecord) == 0x20);
+
+        using PredictOnGraph = bool (*)(RE::BShkbAnimationGraph*, RE::BSScrapArray<RE::BSFixedString>*,
+            RE::BSScrapArray<PrivatePredictionClipRecord>*);
+
+        bool readable_private_bytes(void const* address, std::size_t bytes) noexcept
+        {
+            if (!address || bytes == 0) return false;
+            const auto start = reinterpret_cast<std::uintptr_t>(address);
+            if (start > (std::numeric_limits<std::uintptr_t>::max)() - bytes) return false;
+            const auto end = start + bytes;
+            auto cursor = start;
+            while (cursor < end)
+            {
+                MEMORY_BASIC_INFORMATION info{};
+                if (VirtualQuery(reinterpret_cast<void const*>(cursor), &info, sizeof(info)) == 0) return false;
+                if (info.State != MEM_COMMIT || (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0) return false;
+                const auto region = reinterpret_cast<std::uintptr_t>(info.BaseAddress);
+                if (region > cursor || info.RegionSize == 0 || region + info.RegionSize <= cursor) return false;
+                cursor = region + info.RegionSize;
+            }
+            return true;
+        }
+
+        bool read_private_prng_word(RE::hkbBehaviorGraph const* graph, std::uint32_t& out) noexcept
+        {
+            out = 0;
+            if (!graph || !graph->pseudoRandomGenerator.get()) return false;
+            const auto base = reinterpret_cast<std::uintptr_t>(graph->pseudoRandomGenerator.get());
+            if (base > (std::numeric_limits<std::uintptr_t>::max)() - 8) return false;
+            void const* const address = reinterpret_cast<void const*>(base + 4);
+            if (!readable_private_bytes(address, sizeof(std::uint32_t))) return false;
+            std::memcpy(&out, address, sizeof(out));
+            return true;
+        }
+
         class SourceControl final
         {
         public:
@@ -2282,6 +2332,248 @@ namespace animation::behavior_graph::panel_clip_projection
         scratch.reset();
         if (!source_control.finish()) return fallback("source-control-mismatch");
         return resolved;
+    }
+
+    PrivateShellPrediction predict_on_private_shell(RE::BShkbAnimationGraph const& source,
+        std::string_view event_name, std::uint32_t actor_id, std::uint64_t request)
+    {
+        PrivateShellPrediction result;
+        const auto refuse = [&result](std::string_view reason)
+        {
+            result.reason.assign(reason);
+            return result;
+        };
+
+        if (REL::Module::get().version() != SKSE::RUNTIME_SSE_1_6_1170)
+            return refuse("unsupported-runtime");
+        const std::string_view route = oar::clip_activate::projection_route();
+        if (!s_installed || route.empty() || !shared_callbacks_intact() || !hook_intact(s_rebuild) ||
+            !hook_intact(s_bindings) || !hook_intact(s_default_update) ||
+            (s_linked_update.address && !hook_intact(s_linked_update)) ||
+            !std::ranges::all_of(s_clones, [](auto const& hook) { return hook_intact(hook); }))
+            return refuse("hooks-unavailable");
+        if (s_window) return refuse("nested-scope");
+        RE::UI* const ui = RE::UI::GetSingleton();
+        if (!ui || !ui->GameIsPaused()) return refuse("ui-not-paused");
+        if (event_name.empty() || event_name.find('\'') != std::string_view::npos)
+            return refuse("invalid-event-name");
+
+        RE::hkMemoryRouter const* const router = RE::hkMemoryRouter::GetInstancePtr();
+        const auto* const monitor_slot = reinterpret_cast<std::uint32_t const*>(REL::Module::get().base() + Monitor_Tls_Rva);
+        if (!router || !router->Heap || !TlsGetValue(*monitor_slot))
+            return refuse("havok-thread-unavailable");
+
+        RE::hkbCharacter const& original = source.characterInstance;
+        RE::hkbBehaviorGraph const* const source_graph = original.behaviorGraph.get();
+        RE::hkbCharacterSetup const* const setup = original.setup.get();
+        RE::hkaSkeleton const* const skeleton = setup ? setup->animationSkeleton.get() : nullptr;
+        RE::hkbAnimationBindingSet const* const bindings = binding_set(original);
+        if (!source_graph || !source_graph->rootGenerator || !source_graph->data ||
+            !source_graph->data->stringData || active_nodes(*source_graph).empty() ||
+            !source_graph->variableValueSet || !original.projectData || !source.projectDBData ||
+            !skeleton || !setup->data || !bindings || !skeleton->referencePose.data() ||
+            skeleton->bones.size() <= 0 || skeleton->referencePose.size() != skeleton->bones.size())
+            return refuse("source-project-unavailable");
+
+        Window window{};
+        window.source_graph = source_graph;
+        window.mode_gate = CaptureModeGate::e_looping;
+        window.heap = router->Heap;
+        window.capture.state = &window;
+        window.capture.observe = &capture_clip;
+        window.source_words = words_of(*static_cast<RE::hkbVariableValueSet const*>(source_graph->variableValueSet.get()));
+        RE::hkbBehaviorGraphData const& data = *source_graph->data;
+        for (std::size_t i = 0; i < Input_Names.size(); ++i)
+        {
+            const std::int32_t index = name_index(data.stringData->variableNames, Input_Names[i]);
+            if (index < 0 || index >= data.variableInfos.size() ||
+                static_cast<std::size_t>(index) >= window.source_words.size())
+            {
+                if (i == In_Move_Template)
+                {
+                    window.inputs[i] = { -1, 0 };
+                    continue;
+                }
+                return refuse("input-unavailable");
+            }
+            const RE::hkbVariableInfo::VariableType type = data.variableInfos[index].m_type.get();
+            if (type < RE::hkbVariableInfo::VARIABLE_TYPE_BOOL || type > RE::hkbVariableInfo::VARIABLE_TYPE_INT32 ||
+                ((i == Right_Type || i == Right_Equipped || i == Left_Type) &&
+                    type == RE::hkbVariableInfo::VARIABLE_TYPE_BOOL))
+                return refuse("input-type");
+            const std::int32_t word = window.source_words[static_cast<std::size_t>(index)].i;
+            const std::int32_t observed = type == RE::hkbVariableInfo::VARIABLE_TYPE_BOOL ? (word & 0xFF) != 0 : word;
+            window.inputs[i] = { index, i <= Locomotion ? 0 : observed };
+        }
+
+        RebuildScope rebuild_scope(window);
+        oar::clip_activate::ProjectionScope clip_scope(window.capture);
+        SourceControl source_control(original, actor_id, request);
+        if (!source_control.ready()) return refuse("source-control-unavailable");
+
+        const RE::hkbProjectData* const project = original.projectData.get();
+        const RE::hkbProjectStringData* const strings = project ? project->stringData.get() : nullptr;
+        const char* const behavior_path = strings && !strings->behaviorPath.empty() ? strings->behaviorPath.c_str() : "";
+        const std::string source_project_name = source.projectName.c_str();
+
+        std::array<std::pair<char const*, std::string>, 4> tries{};
+        std::size_t try_count = 0;
+        const auto push_try = [&tries, &try_count](char const* origin, char const* value)
+        {
+            if (!value || !*value || try_count == tries.size()) return;
+            for (std::size_t existing = 0; existing < try_count; ++existing)
+                if (tries[existing].second == value) return;
+            tries[try_count++] = { origin, std::string(value) };
+        };
+
+        const RE::Actor* const holder = source.holder;
+        const RE::TESRace* race = nullptr;
+        std::size_t sex = 0;
+        if (holder && holder->GetActorBase())
+        {
+            if (const RE::TESNPC* const npc = holder->GetActorBase()->As<RE::TESNPC>())
+                sex = npc->GetSex() == RE::SEX::kFemale ? 1u : 0u;
+            race = holder->GetRace();
+        }
+        if (race)
+        {
+            push_try("race-bg-model", race->behaviorGraphs[sex].model.c_str());
+            push_try("race-project-name", race->behaviorGraphProjectNames[sex].c_str());
+            push_try("race-root-name", race->rootBehaviorGraphNames[sex].c_str());
+        }
+        std::string rebuilt(behavior_path);
+        if (!rebuilt.empty() && rebuilt.back() != '\\' && rebuilt.back() != '/') rebuilt += '\\';
+        rebuilt += source_project_name;
+        push_try("string-data-rebuilt", rebuilt.c_str());
+
+        static const REL::Relocation<LoadGraph> load_project{ REL::ID(63585) };
+        std::optional<ScratchShell> scratch;
+        for (std::size_t index = 0; index < try_count; ++index)
+        {
+            ScratchShell& candidate = scratch.emplace(window, actor_id, request);
+            const bool loaded = load_project(&candidate.shell(), tries[index].second.c_str(), false);
+            RE::hkbCharacter const& candidate_character = candidate.character();
+            RE::hkbBehaviorGraph const* const candidate_graph = candidate_character.behaviorGraph.get();
+            const bool matching = loaded && candidate_character.projectData.get() == project &&
+                candidate.shell().projectDBData == source.projectDBData && candidate_graph &&
+                candidate_graph->data.get() == &data &&
+                candidate_graph->rootGenerator == source_graph->rootGenerator &&
+                binding_set(candidate_character) == bindings;
+            if (matching) break;
+            scratch.reset();
+        }
+        if (!scratch)
+        {
+            result.source_control_ok = source_control.finish();
+            return refuse("project-load-unavailable");
+        }
+
+        RE::hkbCharacter& character = scratch->character();
+        RE::hkbBehaviorGraph* const graph = character.behaviorGraph.get();
+        const auto refuse_loaded = [&](std::string_view reason)
+        {
+            scratch.reset();
+            result.source_control_ok = source_control.finish();
+            return refuse(reason);
+        };
+        if (!scratch->isolated() || !character.eventQueue ||
+            character.eventQueue.get() == original.eventQueue.get() || !character.worldFromModel ||
+            character.worldFromModel == original.worldFromModel || character.poseLocal || !character.setup ||
+            character.setup->animationSkeleton.get() != skeleton ||
+            character.setup->data.get() != setup->data.get())
+        {
+            return refuse_loaded("private-character-not-isolated");
+        }
+        if (!graph || graph == source_graph || graph != scratch->shell().behaviorGraph ||
+            graph->isActive || graph->activeNodes || graph->activeNodeTemplateToIndexMap ||
+            graph->activeNodesChildrenIndices || graph->variableValueSet ||
+            !graph->nodeTemplateToCloneMap || !graph->nodeCloneToTemplateMap ||
+            graph->nodeTemplateToCloneMap == source_graph->nodeTemplateToCloneMap ||
+            graph->nodeCloneToTemplateMap == source_graph->nodeCloneToTemplateMap)
+        {
+            return refuse_loaded("loaded-runtime-not-private");
+        }
+        if (!graph->pseudoRandomGenerator.get() ||
+            (source_graph->pseudoRandomGenerator.get() &&
+                graph->pseudoRandomGenerator.get() == source_graph->pseudoRandomGenerator.get()))
+        {
+            return refuse_loaded("prng-not-private");
+        }
+
+        if (preflight_authored(window, *graph->rootGenerator))
+        {
+            return refuse_loaded("authored-preflight-failed");
+        }
+
+        window.capture.character = &character;
+        window.capture.root = graph;
+        static const REL::Relocation<ActivateCharacter> activate{ REL::ID(58453) };
+        activate(&character);
+        const std::string activation_failure(window.capture.failure);
+        const std::span initial_nodes = active_nodes(*graph);
+        if (!window.capture.failure.empty() || !graph->isActive || initial_nodes.empty() ||
+            !character.poseLocal || character.poseLocal == original.poseLocal ||
+            window.active_rebuilds == 0 || !private_active_nodes(window, *graph) ||
+            !graph->variableValueSet)
+        {
+            return refuse_loaded(activation_failure.empty() ?
+                std::string_view("private-activation-incomplete") :
+                std::string_view(activation_failure));
+        }
+        const auto private_words = words_of(*static_cast<RE::hkbVariableValueSet const*>(graph->variableValueSet.get()));
+        if (private_words.empty() || private_words.data() == window.source_words.data())
+        {
+            return refuse_loaded("private-words-not-private");
+        }
+
+        std::uint32_t private_before = 0;
+        std::uint32_t private_after = 0;
+        result.private_prng_readable =
+            read_private_prng_word(graph, private_before);
+        if (!result.private_prng_readable)
+        {
+            return refuse_loaded("private-prng-unreadable");
+        }
+
+        static const REL::Relocation<PredictOnGraph> predict{ REL::ID(63595) };
+        bool returned = false;
+        {
+            RE::BSScrapArray<RE::BSFixedString> request_names;
+            request_names.reserve(1);
+            request_names.push_back(RE::BSFixedString(event_name));
+            RE::BSScrapArray<PrivatePredictionClipRecord> records;
+            records.reserve(16);
+            const auto start_time = std::chrono::steady_clock::now();
+            returned = predict(&scratch->shell(), &request_names, &records);
+            const auto end_time = std::chrono::steady_clock::now();
+            result.elapsed_us = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(end_time - start_time).count());
+            result.called = true;
+            result.returned = returned;
+            result.count = records.size();
+            result.truncated = result.count > 16;
+            const std::size_t keep = (std::min)(result.count, std::size_t{ 16 });
+            result.items.reserve(keep);
+            for (std::uint32_t index = 0; index < static_cast<std::uint32_t>(keep); ++index)
+            {
+                PrivatePredictionItem item;
+                item.name = records[index].name.c_str();
+                std::memcpy(&item.weight_bits, &records[index].weight, sizeof(item.weight_bits));
+                std::memcpy(&item.f1_bits, &records[index].f1, sizeof(item.f1_bits));
+                std::memcpy(&item.f2_bits, &records[index].f2, sizeof(item.f2_bits));
+                std::memcpy(&item.f3_bits, &records[index].time_offset, sizeof(item.f3_bits));
+                item.flag = records[index].flag;
+                result.items.push_back(std::move(item));
+            }
+        }
+        const bool private_after_ok = read_private_prng_word(graph, private_after);
+        result.private_prng_readable = result.private_prng_readable && private_after_ok;
+        result.private_prng_changed = result.private_prng_readable && private_before != private_after;
+        scratch.reset();
+        source_control.checkpoint("after-cleanup");
+        result.source_control_ok = source_control.finish();
+        result.reason = "ok";
+        return result;
     }
 }
 PLUGIN_NAMESPACE_END
