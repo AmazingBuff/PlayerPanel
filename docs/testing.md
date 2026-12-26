@@ -8,7 +8,9 @@
 
 ## v247 · 3B 私有壳虚拟前置语境（C-3B-PRIV-CTX v1）
 
-**代码已实现并提交（`09c017f`）；契约已冻结（`32b1777`）；待上机。** 契约：[C-3B-PRIV-CTX v1](diagnostics/native-query-v247-contract-20261226/README.md)。本轮只对 `query-event='Unequip'` 且 `query-event-id >= 0` 的查询在独立私有壳上启用“收刀前虚拟语境”（写私有变量 words → 同步私有 SM/MSG clone 绑定 → 私有 `Default_Behavior` 置于 `Weap_Readied_Lean_Blend` 状态），其它事件严格走 v246 S0 行为。
+**已上机（2026-12-27 00:17–00:27，B 档单轮）：L1 PASS，`Unequip` 3/3 `L2-TARGET-CONSISTENT`，回归对照 4/4 `L2-REGRESSION-PASS` → L2 里程碑达成。** 归档：[native-query-v247-20261226](diagnostics/native-query-v247-20261226/README.md)。契约：[C-3B-PRIV-CTX v1](diagnostics/native-query-v247-contract-20261226/README.md)（`32b1777`，代码 `09c017f`，文档 `8ef84eb`）。本轮只对 `query-event='Unequip'` 且 `query-event-id >= 0` 的查询在独立私有壳上启用“收刀前虚拟语境”（写私有变量 words → 同步私有 SM/MSG clone 绑定 → 私有 `Default_Behavior` 置于 `Weap_Readied_Lean_Blend` 状态），其它事件严格走 v246 S0 行为。
+
+上机摘要（构建 `CharacterPanel-scenegraph-v247-priv-ctx-20261226-8ef84ebc2a-…`，无 `+dirty`）：7 个 gate-ok 请求严格按 `gate → scan → call → snapshot(1) → record(1)` 各出现一次（`refused=0`、`w0=` 0）。`Unequip`（request 2/5/14，`virtual-context=enabled→on`）全部 `count=1`、`name='1HM_Unequip'`、`base='Animations\1HM_Unequip.hkx'`、`base-index=75`、`base-status=unique`（26–34 µs，`private-prng-changed=false`），与同请求投影的节点名、`.hkx` 路径、`base-index` 完全一致。对照（`virtual-context=off`）`WeapEquip`（request 3/12）→ `DG_1hmEquip`（22）、`WeapOutLeftReplaceForceEquip`（request 7/10）→ `Shd_Equip_1HMOut`（1401）。7 条 `phase=snapshot` 全 `equal=true changed=none`、14 条 `after-cleanup` `SourceControl` 全 `outcome=stable`、0 `circuit-open`、`[E]` 0。范围限定：本轮基准为面板投影 P 且仅覆盖站立收刀域，完整 3B 签收仍需 W1/W2 世界参照、OAR 替换绑定判据与语境泛化矩阵；预测给出原始模板片段（OAR 替换由既有投影/OAR 链解析，7/7 投影 `accepted-index` 与世界实际交接一致）；`authored-walk` 到 `shell-destroy` 间私有壳准备墙钟约 49 s（`63595` 本身 12–34 µs）。
 
 - [ ] **部署与配置**：退出游戏后安装 v247 DLL/PDB。INI 沿用 B 档（`CharacterPanel.ini` 哈希 `E0AD9529…`，无需改 INI）：`NativeQueryProbe=true`、`NativeQueryPredictionGateProbe=true`、`NativeQueryPredictionProbe=true`、`DetailedAnimationTrace=true`、`PanelClipProjection=true`、`PanelClipProjectionShell=separate`、`PanelClipProjectionModeGate=looping`，`IndependentGraph=off`。完全重启游戏。
 - [ ] **上机步骤（只跑 B 档）**：
