@@ -87,12 +87,13 @@ PrivateShellPrediction predict_on_private_shell(
 5. **模板预检与输入初始化**：
    - 激活前调用 `preflight_authored(window, *graph->rootGenerator)` 填充 `window.authored`（用于 `private_active_nodes` 拒绝共享模板混入私有 activeNodes）并确认 authored 模板树克隆入口全部已审计；失败返回 `refused`。
    - `window.source_words` 绑定源图 `variableValueSet` 的只读 words span。`window.inputs` 按 `Input_Names` 初始化：各槽位 index 取自源图 `stringData->variableNames`（可选的 `bIsInMT` 缺失允许 `-1`，其余必需项缺失返回 `refused`），值取**源图当前观测值**（`Sneak` 与 `Locomotion` 按投影惯例置 `0` 或源图值——为保持初始状态简单确定，本轮冻结：`Sneak`、`Locomotion` 置 `0`，其余 8 项取源图观测值；**不覆盖目标手型**，因为预测函数自己会传入事件）。激活时 `update_active_nodes_thunk` 会把这些输入写入私有 `variableValueSet`（私有 `private_words`），不写源图。
-6. **激活与激活后校验**：调用 `activate (58453)(&character)`。校验：
+6. **私有壳清理与源图检查顺序**：私有壳在其独立内层作用域或提前释放分支中，于 `RebuildScope` + `ProjectionScope` 仍然存活期间析构（`scratch.reset()`，此时隔离 detour 仍保护私有上下文、字符串引用已在私有壳存活期内释放）；**所有 `SourceControl::finish()` 采样一律发生在私有壳析构完成之后**，确保检查覆盖激活、预测遍历和壳清理全过程。
+7. **激活与激活后校验**：调用 `activate (58453)(&character)`。校验：
    - `window.capture.failure` 为空、`graph->isActive`、`active_nodes(*graph)` 非空且 `private_active_nodes` 为真（所有 `nodeClone` 要么非共享模板/源图 clone，要么是跳过检查的 reference wrapper，绝不含源图 `nodeClone`）；
    - 私有 `variableValueSet` words 与源图 `source_words.data()` 不同（确认有独立变量数组）；
    - `window.capture.failure` 为空且 `SourceControl` 激活后检查源图快照未变（否则直接熔断，不调 63595）。
-7. **激活后、预测前冻结私有壳状态**：激活完成后不再对私有壳调用 `DispatchEvent`、`UpdateGraph`、`Generate`、`UpdateActiveNodes` 等推进函数；直接调用一次 63595。
-8. **析构与 Havok 堆**：沿用 `ScratchShell` 已验证的析构保护（`outer_graph` 未激活/不匹配时走 cold-release 避免 63556 重复 Deactivate，否则交给 63556 正常析构）以及 `AuthoredChildren` 的缓冲释放。注意私有壳可能分配在 `window.heap`（Havok 堆），与 `standing_transition_clip` 保持同一堆上下文。
+8. **激活后、预测前冻结私有壳状态**：激活完成后不再对私有壳调用 `DispatchEvent`、`UpdateGraph`、`Generate`、`UpdateActiveNodes` 等推进函数；直接调用一次 63595。
+9. **析构与 Havok 堆**：沿用 `ScratchShell` 已验证的析构保护（`outer_graph` 未激活/不匹配时走 cold-release 避免 63556 重复 Deactivate，否则交给 63556 正常析构）以及 `AuthoredChildren` 的缓冲释放。注意私有壳可能分配在 `window.heap`（Havok 堆），与 `standing_transition_clip` 保持同一堆上下文。
 
 ## 5. Admission、世界图快照与熔断（冻结）
 
@@ -132,7 +133,7 @@ PrivatePredictionAdmission admit_private_prediction(bool gate_ok,
 
 在 `native_query_probe.cpp` 维护 `static std::atomic<bool> s_private_world_circuit_open{false};`（或普通 `bool`，仅在主线程调用路径读写）。任一已发生的私有壳调用出现 `world_snapshot_equal == false`（含 `SourceControl` 变化或世界 PRNG/active clone 变化）时：
 
-- 将该原子/布尔标志立即置为 `true`；
+- 将该原子/布尔标志立即置为 `true`（打印 `phase=circuit-open ... changed=<...>`）；对“已尝试进入私有壳构建但提前 `refused`（`called=false`）”的请求，接线层同样对 `before`/`after` 世界快照做比对，若私有壳构建过程引起世界快照不等，也立即触发熔断并记录 `reason=world-snapshot-changed-during-prepare`；
 - 后续所有请求即使 gate-ok 也通过 `admit_private_prediction` 拒绝 `circuit-open`，**不再发生任何私有壳调用**；
 - 日志打印明确熔断行 `phase=circuit-open`（或 `phase=refused reason=circuit-open`），本轮结果直接判 FAIL。
 
