@@ -1,0 +1,590 @@
+{
+  "log_path": "E:\\SkyrimTools\\Proj\\CharacterPanel\\docs\\diagnostics\\native-query-v248-20261227\\CharacterPanel-v248-B-20261227.log",
+  "install_dir": "E:\\SkyrimAE\\mods\\CharacterPanel\\SKSE\\Plugins",
+  "overall": "PASS (C-3B-WREF v1)",
+  "L1": "PASS",
+  "L1_items": {
+    "P-1": {
+      "status": "PASS",
+      "failures": [],
+      "hash_details": {
+        "dll": {
+          "actual": "7D2801510B78F67BC2D99266BB6067DE0040874468C485C63FC0E37627F96943",
+          "expected": "7D2801510B78F67BC2D99266BB6067DE0040874468C485C63FC0E37627F96943",
+          "ok": true,
+          "path": "E:\\SkyrimAE\\mods\\CharacterPanel\\SKSE\\Plugins\\CharacterPanel.dll"
+        },
+        "pdb": {
+          "actual": "712C5367F5F0E780B89A54E0BAAEB1BADBC960E0A289B7BBFFBE2EC4153576A0",
+          "expected": "712C5367F5F0E780B89A54E0BAAEB1BADBC960E0A289B7BBFFBE2EC4153576A0",
+          "ok": true,
+          "path": "E:\\SkyrimAE\\mods\\CharacterPanel\\SKSE\\Plugins\\CharacterPanel.pdb"
+        },
+        "ini": {
+          "actual": "EA9CF16EFB839E8E865414848696C759403C0DF2AF4C1FD7A1CCDFB0C01DC4E3",
+          "expected": "EA9CF16EFB839E8E865414848696C759403C0DF2AF4C1FD7A1CCDFB0C01DC4E3",
+          "ok": true,
+          "path": "E:\\SkyrimAE\\mods\\CharacterPanel\\SKSE\\Plugins\\CharacterPanel.ini"
+        }
+      }
+    },
+    "P-2": {
+      "status": "PASS",
+      "failures": []
+    },
+    "P-3": {
+      "status": "PASS",
+      "failures": []
+    },
+    "P-5": {
+      "status": "PASS",
+      "failures": []
+    }
+  },
+  "E-1": {
+    "status": "PASS",
+    "call_count": 3,
+    "failures": []
+  },
+  "L2": {
+    "verdict": "L2-W1-PASS",
+    "S_W1_count": 2,
+    "S_PRED_count": 2,
+    "ref_B": "animations\\1hm_unequip.hkx",
+    "ref_sign_w": 1,
+    "fail_signals": [],
+    "W1_NO_TRANSITION": [],
+    "pred_match_details": [
+      {
+        "request": 2,
+        "line_no": 472,
+        "ok": true,
+        "matched_record_line": 474
+      },
+      {
+        "request": 6,
+        "line_no": 1907,
+        "ok": true,
+        "matched_record_line": 1909
+      }
+    ],
+    "regression": "L2-REGRESSION-PASS",
+    "regression_detail": {
+      "WeapOutLeftReplaceForceEquip": {
+        "triggered_calls": 0,
+        "matched": 0,
+        "failures": []
+      },
+      "WeapEquip": {
+        "triggered_calls": 1,
+        "matched": 1,
+        "failures": []
+      }
+    },
+    "out_of_scope_seg": [
+      {
+        "segment": 1,
+        "line_no": 73,
+        "start": [
+          1,
+          9,
+          0
+        ],
+        "trigger-source": "pause-resume"
+      },
+      {
+        "segment": 4,
+        "line_no": 133,
+        "start": [
+          1,
+          9,
+          0
+        ],
+        "trigger-source": "pause-resume"
+      },
+      {
+        "segment": 5,
+        "line_no": 792,
+        "start": [
+          0,
+          9,
+          1
+        ],
+        "trigger-source": "pause-resume"
+      },
+      {
+        "segment": 6,
+        "line_no": 1573,
+        "start": [
+          1,
+          9,
+          0
+        ],
+        "trigger-source": "pause-resume"
+      },
+      {
+        "segment": 7,
+        "line_no": 2228,
+        "start": [
+          0,
+          9,
+          1
+        ],
+        "trigger-source": "pause-resume"
+      }
+    ],
+    "out_of_scope_not_rise": [],
+    "out_of_scope_pred": [],
+    "PRED-CONTEXT-REFUSED": [],
+    "ENV-REFUSED": []
+  },
+  "L3_and_W2": [
+    {
+      "segment": 2,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+      "main_bound": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm Shield\\1hm Shield Non-combat Equip Base\\1hm_unequip.hkx",
+      "oar-variant": "",
+      "oar-mod": "Smooth Moveset - 1hm",
+      "p_side_bound": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+      "p_side_line": 506,
+      "class": "L3-OAR-MATCH",
+      "w2_idle_stable": [
+        {
+          "base": "Animations\\male\\MT_Idle.HKX",
+          "oar-path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\SDB SVFI\\SVFI 2 EXT Both Hands Hip\\female\\mt_idle.hkx",
+          "speed": 1.0,
+          "line_no": 105
+        }
+      ]
+    },
+    {
+      "segment": 3,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+      "main_bound": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm Shield\\1hm Shield Non-combat Equip Base\\1hm_unequip.hkx",
+      "oar-variant": "",
+      "oar-mod": "Smooth Moveset - 1hm",
+      "p_side_bound": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+      "p_side_line": 506,
+      "class": "L3-OAR-MATCH",
+      "w2_idle_stable": [
+        {
+          "base": "Animations\\male\\MT_Idle.HKX",
+          "oar-path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\SDB SVFI\\SVFI 1 Base Idle\\female\\mt_idle.hkx",
+          "speed": 1.0,
+          "line_no": 132
+        }
+      ]
+    }
+  ],
+  "P_three_way": [
+    {
+      "request": 2,
+      "line_no": 472,
+      "p_node": "1HM_Unequip",
+      "p_base": "Animations\\1HM_Unequip.hkx",
+      "pred_bases": [
+        "animations\\1hm_unequip.hkx"
+      ],
+      "P_eq_W1": true,
+      "Pred_eq_W1": true,
+      "Pred_eq_P": true
+    },
+    {
+      "request": 6,
+      "line_no": 1907,
+      "p_node": "1HM_Unequip",
+      "p_base": "Animations\\1HM_Unequip.hkx",
+      "pred_bases": [
+        "animations\\1hm_unequip.hkx"
+      ],
+      "P_eq_W1": true,
+      "Pred_eq_W1": true,
+      "Pred_eq_P": true
+    }
+  ],
+  "summary_counts": {
+    "pred_lines": 15,
+    "pred_phase_counts": {
+      "call": 3,
+      "gate": 3,
+      "record": 3,
+      "refused": 0,
+      "scan": 3,
+      "snapshot": 3
+    },
+    "wref_lines": 111,
+    "wref_phase_counts": {
+      "segment-start": 7,
+      "pre-clip": 20,
+      "idle-stable": 21,
+      "clip-enter": 31,
+      "clip-exit": 32
+    },
+    "after_cleanup_count": 6,
+    "snapshot_count": 3,
+    "error_e_count": 0,
+    "exception_count": 0,
+    "w0_count": 0,
+    "circuit_open_count": 0
+  },
+  "request_summary": [
+    {
+      "request": 2,
+      "phases": [
+        "gate",
+        "scan",
+        "call",
+        "snapshot",
+        "record"
+      ],
+      "call_count": 1,
+      "snapshot_count": 1,
+      "record_count": 1,
+      "refused_count": 0
+    },
+    {
+      "request": 4,
+      "phases": [
+        "gate",
+        "scan",
+        "call",
+        "snapshot",
+        "record"
+      ],
+      "call_count": 1,
+      "snapshot_count": 1,
+      "record_count": 1,
+      "refused_count": 0
+    },
+    {
+      "request": 6,
+      "phases": [
+        "gate",
+        "scan",
+        "call",
+        "snapshot",
+        "record"
+      ],
+      "call_count": 1,
+      "snapshot_count": 1,
+      "record_count": 1,
+      "refused_count": 0
+    }
+  ],
+  "identity_strings": [
+    "CharacterPanel-scenegraph-v248-world-ref-20261227-c3eb773526-cl94faaed0c6-20261226T172654Z"
+  ],
+  "ini_check": {
+    "path": "E:\\SkyrimAE\\mods\\CharacterPanel\\SKSE\\Plugins\\CharacterPanel.ini",
+    "exists": true,
+    "ok": true,
+    "items": [
+      {
+        "section": "Experiment",
+        "key": "IndependentGraph",
+        "expected": "off",
+        "actual": "off",
+        "ok": true
+      },
+      {
+        "section": "Experiment",
+        "key": "PanelClipProjection",
+        "expected": "true",
+        "actual": "true",
+        "ok": true
+      },
+      {
+        "section": "Experiment",
+        "key": "PanelClipProjectionShell",
+        "expected": "separate",
+        "actual": "separate",
+        "ok": true
+      },
+      {
+        "section": "Experiment",
+        "key": "PanelClipProjectionModeGate",
+        "expected": "looping",
+        "actual": "looping",
+        "ok": true
+      },
+      {
+        "section": "Experiment",
+        "key": "NativeQueryProbe",
+        "expected": "true",
+        "actual": "true",
+        "ok": true
+      },
+      {
+        "section": "Experiment",
+        "key": "NativeQueryPredictionGateProbe",
+        "expected": "true",
+        "actual": "true",
+        "ok": true
+      },
+      {
+        "section": "Experiment",
+        "key": "NativeQueryPredictionProbe",
+        "expected": "true",
+        "actual": "true",
+        "ok": true
+      },
+      {
+        "section": "Experiment",
+        "key": "NativeQueryWorldRefProbe",
+        "expected": "true",
+        "actual": "true",
+        "ok": true
+      },
+      {
+        "section": "Experiment",
+        "key": "SourceTimeline",
+        "expected": "off",
+        "actual": "off",
+        "ok": true
+      },
+      {
+        "section": "Experiment",
+        "key": "ClipActivateWatch",
+        "expected": "false",
+        "actual": "false",
+        "ok": true
+      },
+      {
+        "section": "Experiment",
+        "key": "WorldEquipProbe",
+        "expected": "false",
+        "actual": "false",
+        "ok": true
+      },
+      {
+        "section": "Diagnostics",
+        "key": "DetailedAnimationTrace",
+        "expected": "true",
+        "actual": "true",
+        "ok": true
+      }
+    ]
+  },
+  "log_setting_checks": [
+    {
+      "key": "IndependentGraph",
+      "logged": [
+        [
+          11,
+          "off"
+        ]
+      ],
+      "ok": true
+    },
+    {
+      "key": "PanelClipProjection",
+      "logged": [
+        [
+          24,
+          "true"
+        ]
+      ],
+      "ok": true
+    },
+    {
+      "key": "PanelClipProjectionShell",
+      "logged": [
+        [
+          25,
+          "separate"
+        ]
+      ],
+      "ok": true
+    },
+    {
+      "key": "PanelClipProjectionModeGate",
+      "logged": [
+        [
+          26,
+          "looping"
+        ]
+      ],
+      "ok": true
+    },
+    {
+      "key": "NativeQueryProbe",
+      "logged": [
+        [
+          18,
+          "true"
+        ]
+      ],
+      "ok": true
+    },
+    {
+      "key": "NativeQueryPredictionGateProbe",
+      "logged": [
+        [
+          21,
+          "true"
+        ]
+      ],
+      "ok": true
+    },
+    {
+      "key": "NativeQueryPredictionProbe",
+      "logged": [
+        [
+          22,
+          "true"
+        ]
+      ],
+      "ok": true
+    },
+    {
+      "key": "NativeQueryWorldRefProbe",
+      "logged": [
+        [
+          23,
+          "true"
+        ]
+      ],
+      "ok": true
+    },
+    {
+      "key": "SourceTimeline",
+      "logged": [
+        [
+          15,
+          "off"
+        ]
+      ],
+      "ok": true
+    },
+    {
+      "key": "ClipActivateWatch",
+      "logged": [],
+      "ok": true
+    },
+    {
+      "key": "WorldEquipProbe",
+      "logged": [],
+      "ok": true
+    },
+    {
+      "key": "DetailedAnimationTrace",
+      "logged": [
+        [
+          9,
+          "true"
+        ]
+      ],
+      "ok": true
+    }
+  ],
+  "crash_files_checked": [],
+  "tail_lines": [
+    "[11:36:29.958] [2944 ] [I] WORLD REF PROBE actor=00000014 segment=7 seq=107 phase=idle-stable t-ms=10044 trigger-source=pause-resume r-type=0 l-type=9 r-eq=0 l-eq=9 cds=1 iuneq=0 drawn=1 wstate=3 paused=0 name='SCAR_1HM_Ready_Dummy0' base='Animations\\SCAR_1hmReadyDummy.hkx' binding-index=15073 speed=1.0000 local-time=5.9556 mode=0 flags=0x10 bound='data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Dummy\\DumDum\\scar_1hmreadydummy.hkx' oar-path='data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Dummy\\DumDum\\SCAR_1hmReadyDummy.hkx' oar-variant='' oar-mod='Dummy' truncated=false",
+    "[11:36:29.958] [2944 ] [I] WORLD REF PROBE actor=00000014 segment=7 seq=108 phase=idle-stable t-ms=10044 trigger-source=pause-resume r-type=0 l-type=9 r-eq=0 l-eq=9 cds=1 iuneq=0 drawn=1 wstate=3 paused=0 name='1HM_Idle' base='Animations\\1HM_Idle.hkx' binding-index=9069 speed=1.0000 local-time=0.8226 mode=1 flags=0x00 bound='data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031909\\1hm_idle.hkx' oar-path='data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031909\\1hm_idle.hkx' oar-variant='' oar-mod='Legacy' truncated=false",
+    "[11:36:29.958] [2944 ] [I] WORLD REF PROBE actor=00000014 segment=7 seq=109 phase=idle-stable t-ms=10044 trigger-source=pause-resume r-type=0 l-type=9 r-eq=0 l-eq=9 cds=1 iuneq=0 drawn=1 wstate=3 paused=0 name='MLh_Idle' base='Animations\\MLh_Idle.hkx' binding-index=9069 speed=1.0000 local-time=0.8226 mode=1 flags=0x00 bound='data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031909\\1hm_idle.hkx' oar-path='data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031909\\mlh_idle.HKX' oar-variant='' oar-mod='Legacy' truncated=false",
+    "[11:36:30.624] [2944 ] [I] WORLD REF PROBE actor=00000014 segment=7 seq=110 phase=clip-enter t-ms=10710 trigger-source=pause-resume r-type=0 l-type=9 r-eq=0 l-eq=9 cds=1 iuneq=0 drawn=1 wstate=3 paused=0 name='SCAR_1HM_Ready_Dummy1' base='Animations\\SCAR_1hmReadyDummy.hkx' binding-index=15073 speed=1.0000 local-time=0.0000 mode=0 flags=0x10 bound='data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Dummy\\DumDum\\scar_1hmreadydummy.hkx' oar-path='data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Dummy\\DumDum\\SCAR_1hmReadyDummy.hkx' oar-variant='' oar-mod='Dummy' truncated=false",
+    "[11:36:30.624] [2944 ] [I] WORLD REF PROBE actor=00000014 segment=7 seq=111 phase=clip-exit t-ms=10710 trigger-source=pause-resume r-type=0 l-type=9 r-eq=0 l-eq=9 cds=1 iuneq=0 drawn=1 wstate=3 paused=0 name='SCAR_1HM_Ready_Dummy0' base='Animations\\SCAR_1hmReadyDummy.hkx' binding-index=15073 speed=1.0000 local-time=6.3278 mode=0 flags=0x10 bound='data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Dummy\\DumDum\\scar_1hmreadydummy.hkx' oar-path='data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Dummy\\DumDum\\SCAR_1hmReadyDummy.hkx' oar-variant='' oar-mod='Dummy' truncated=false lived-ms=8323"
+  ],
+  "_S_W1": [
+    {
+      "segment": 2,
+      "line_no": 99,
+      "segment_start_line": 95,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_speed": 1.0,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+      "main_bound": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm Shield\\1hm Shield Non-combat Equip Base\\1hm_unequip.hkx",
+      "main_name": "1HM_Unequip",
+      "main_t_ms": 0,
+      "main_dur_ms": 2246,
+      "oar-variant": "",
+      "oar-mod": "Smooth Moveset - 1hm",
+      "w1_candidates": [
+        {
+          "base": "animations\\1hm_unequip.hkx",
+          "name": "1HM_Unequip",
+          "t_ms": 0,
+          "dur_ms": 2246,
+          "seq": 19
+        }
+      ],
+      "w2_idle_stable": [
+        {
+          "base": "Animations\\male\\MT_Idle.HKX",
+          "oar-path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\SDB SVFI\\SVFI 2 EXT Both Hands Hip\\female\\mt_idle.hkx",
+          "speed": 1.0,
+          "line_no": 105
+        }
+      ]
+    },
+    {
+      "segment": 3,
+      "line_no": 126,
+      "segment_start_line": 122,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_speed": 1.0,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+      "main_bound": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm Shield\\1hm Shield Non-combat Equip Base\\1hm_unequip.hkx",
+      "main_name": "1HM_Unequip",
+      "main_t_ms": 0,
+      "main_dur_ms": 2239,
+      "oar-variant": "",
+      "oar-mod": "Smooth Moveset - 1hm",
+      "w1_candidates": [
+        {
+          "base": "animations\\1hm_unequip.hkx",
+          "name": "1HM_Unequip",
+          "t_ms": 0,
+          "dur_ms": 2239,
+          "seq": 46
+        }
+      ],
+      "w2_idle_stable": [
+        {
+          "base": "Animations\\male\\MT_Idle.HKX",
+          "oar-path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\SDB SVFI\\SVFI 1 Base Idle\\female\\mt_idle.hkx",
+          "speed": 1.0,
+          "line_no": 132
+        }
+      ]
+    }
+  ],
+  "_S_PRED": [
+    {
+      "request": 2,
+      "line_no": 472,
+      "count": 1,
+      "returned": "true",
+      "records": [
+        {
+          "line_no": 474,
+          "name": "1HM_Unequip",
+          "base": "Animations\\1HM_Unequip.hkx",
+          "base-index": 75,
+          "base-status": "unique",
+          "weight": "3f800000",
+          "f1": "3f800000"
+        }
+      ]
+    },
+    {
+      "request": 6,
+      "line_no": 1907,
+      "count": 1,
+      "returned": "true",
+      "records": [
+        {
+          "line_no": 1909,
+          "name": "1HM_Unequip",
+          "base": "Animations\\1HM_Unequip.hkx",
+          "base-index": 75,
+          "base-status": "unique",
+          "weight": "3f800000",
+          "f1": "3f800000"
+        }
+      ]
+    }
+  ]
+}

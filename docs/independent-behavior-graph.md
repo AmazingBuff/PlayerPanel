@@ -6,7 +6,7 @@
 
 **可用范围**　AE 1.6.1170 的候选图能在暂停期间步进，特定输入可使相位与稳定片段族跟随来源。严格的逐轨精度检验失败，后续在明确例外下验收。未证明可替代 OAR 播放器、销毁已装载候选或在任意骨架上复现全身运动。
 
-日志编号见[逐份读数](log-index.tsv)。历史操作步骤与旧判据按[恢复说明](README.md#archive)查看。新工作按[分段验收](native-animation-query-feasibility.md)判断。3B 原生预测（63595）在独立私有壳上的最新进展：v247（[C-3B-PRIV-CTX v1](diagnostics/native-query-v247-contract-20261226/README.md)，[归档](diagnostics/native-query-v247-20261226/README.md)）已达成“私有壳 + 虚拟前置语境下装备/收刀意图预测与面板投影一致且世界图零污染”的 L2 里程碑，完整 3B 签收仍需非暂停 W1/W2 世界参照（日志中的 `accepted-handover` 为面板内部交接而非世界图播放）与 OAR 替换对照；另归档已复核注记左手变量误用 597 码而非图码（该分支不敏感）及 38–49 s 索引 `VirtualQuery` 耗时根因，留待 v248 修正。
+日志编号见[逐份读数](log-index.tsv)。历史操作步骤与旧判据按[恢复说明](README.md#archive)查看。新工作按[分段验收](native-animation-query-feasibility.md)判断。3B 原生预测（63595）在独立私有壳上的最新进展：**v248（[C-3B-WREF v1](diagnostics/native-query-v248-contract-20261227/README.md)，[归档](diagnostics/native-query-v248-20261227/README.md)，代码 `c3eb773`）上机 `PASS (C-3B-WREF v1)`**——在去面板化输入（固定意图 `Unequip` + 动作前 `previous_hands` 的 `GraphHandType` 图码 `(1,9)`）下，探索轮 2 次非暂停主动收鞘 W1 与 2 次开包 `Unequip` 预测的原始 `.hkx`（`Animations\1HM_Unequip.hkx`）与播放方向（`+1.0`）一致并与 P 三方一致；L1 监控快照零变化（3/3 `equal=true`），路径索引耗时由 v247 的 38–49 s 降至 **4.2–6.3 ms**（单次预测总耗时 0.017–0.344 s）。完整 3B 正式签收仍需 v249 补 3×2 独立冷启动与 N0/N1 对照、手型/潜行泛化矩阵及 3B 侧 OAR 替换对照。
 
 <a id="audit22"></a>
 <a id="audit27"></a>

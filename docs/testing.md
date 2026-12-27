@@ -1,8 +1,33 @@
 # 上机测试与崩溃隔离
 
-[v247 私有壳虚拟前置语境](#v247) · [v246 私有壳预测](#v246) · [v245 scan-only 诊断](#v245) · [v244 3B 扩大扫描](#v244) · [v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
+[v248 独立 W1 世界参照](#v248) · [v247 私有壳虚拟前置语境](#v247) · [v246 私有壳预测](#v246) · [v245 scan-only 诊断](#v245) · [v244 3B 扩大扫描](#v244) · [v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
 
 正常复测先跑 02。保持同一 DLL、存档、动作包和加载顺序。每次切换配置先备份 `CharacterPanel.log` 和实际 INI，完全退出游戏再重启。记录构建、请求号、前后双手、实际绑定、可见交接和关包后表现。保留录像时间点，不覆盖原存档。崩溃时暂停该组，先按[隔离条例](#probe-isolation)保存现场。
+
+<a id="v248"></a>
+
+## v248 · 独立 W1 世界参照、图码修正与去同源化收刀预测（C-3B-WREF v1）
+
+**已上机（2026-12-27 11:32–11:36，一次独立冷启动）：`PASS (C-3B-WREF v1)`** —— L1 全 PASS、E-1 性能 PASS、L2 `L2-W1-PASS`（回归 `L2-REGRESSION-PASS`），L3 报告项 2/2 `L3-OAR-MATCH`。归档：[native-query-v248-20261227](diagnostics/native-query-v248-20261227/README.md)。冻结契约：[C-3B-WREF v1](diagnostics/native-query-v248-contract-20261227/README.md)（`49ca17b`，代码 `c3eb773`）。本轮在 v247 私有壳收刀语境基础上修正为 `GraphHandType` 图码（法术 `9` 而非 597 码 `12`），`Unequip` 查询改为去面板化输入（固定意图 `"Unequip"`，`query-source=intent-fixed-unequip`，动作前手型 FormID 取自 `context.previous_hands`），新增纯只读非暂停世界片段追踪器 `NativeQueryWorldRefProbe`（按 `IsUnequipping` 0→正 上升沿切分 W1 segment），并用单次调用内 region 缓存消除了 `index_template_clip_paths` 的 `VirtualQuery` 墙钟瓶颈。
+
+实测摘要（身份 `CharacterPanel-scenegraph-v248-world-ref-20261227-c3eb773526-cl94faaed0c6-20261226T172654Z`，无 `+dirty`；DLL SHA-256 `7D280151…`）：3 次预测（request 2/4/6）协议严格 `call`→1 `snapshot`→1 `record`，3 条 `snapshot` 全 `equal=true changed=none`，6 条 `after-cleanup` 全 `stable`，`circuit-open` 0、`[E]` 0、无崩溃。`index-us` 为 6.3/4.2/6.3 ms（v247 为 38–49 s），`total-shell-us` 为 343.5/16.8/344.3 ms。2 个非暂停主动收鞘 W1（segment 2/3）主过渡段均为 `Animations\1HM_Unequip.hkx`、`speed=1.0`，与 2 次 `Unequip` 预测返回的唯一 `1HM_Unequip`（`base-index=75`、`playbackSpeed=+1.0`）及同请求投影 P 三方一致。范围限定：探索轮（同一冷启动 ≥2×2），仅覆盖右剑(1)+左法术(9)站立非潜行收刀；正式 3B 签收仍需 3 次独立冷启动×2 重复、N0/N1 对照、手型/潜行泛化矩阵及 3B 侧 OAR 条件求值验证（契约禁止本轮调用 `evaluate_condition`）。
+
+- [x] **部署与配置**：安装 v248 DLL/PDB（部署包 `dist/native-query-v248-20261227/`）。INI 在 v247 B 档基础上只新增 `[Experiment] NativeQueryWorldRefProbe=true`（`SourceTimeline=off`、`ClipActivateWatch=false`、`WorldEquipProbe=false` 保持关闭，`[Diagnostics] DetailedAnimationTrace=true`），归档 INI 哈希 `EA9CF16E…`。完全重启游戏。
+- [x] **上机步骤（只跑单档）**：
+  1. 第三人称站立非潜行，保持**右手单手剑 + 左手法术**（左手不拿盾/匕首/火把），全程不换武器。
+  2. **A 部分（2 次关包主动收鞘 W1）**：关包状态下把剑拔到持出状态站稳 2 秒 → 按收鞘键收剑收回鞘 → 原地不动等 **4 秒**；再把剑拔出站稳 **2 秒** → 再按收鞘键收鞘 → 原地不动等 **4 秒**。
+  3. **B 部分（2 次开包卸右手剑预测）**：确保剑已装备并持出，开包卸下右手剑 → 面板/背包保持打开约 **2 秒** → 关包等 2 秒；重新装备并拔出站稳 2 秒，再做第 2 次开包卸剑停 2 秒后关包。
+- [x] **离线判读（按契约 §5/§6）**：
+  ```powershell
+  python tools/native_query_v248_verdict.py <CharacterPanel.log> `
+    --install-dir E:\SkyrimAE\mods\CharacterPanel\SKSE\Plugins `
+    --expected-dll-sha 7D2801510B78F67BC2D99266BB6067DE0040874468C485C63FC0E37627F96943 `
+    --expected-pdb-sha 712C5367F5F0E780B89A54E0BAAEB1BADBC960E0A289B7BBFFBE2EC4153576A0 `
+    --expected-ini-sha EA9CF16EFB839E8E865414848696C759403C0DF2AF4C1FD7A1CCDFB0C01DC4E3 `
+    --json verdict.json
+  ```
+  - 判据优先级：L1（P-1/P-2/P-3/P-5）FAIL → `FAIL (L1)`；L1 PASS 但 E-1 FAIL → `FAIL (E-1 performance)`；L2 有明确失败信号 → `FAIL (L2)`；`|S_W1|<2` 或 `|S_PRED|<2` 且无失败信号 → `NOT-OBSERVED (L2)`；全部通过 → `PASS (C-3B-WREF v1)`。L3 OAR 替换与 W2 待机衔接只作报告项。
+- [ ] **回退方法**：退出游戏后把 `dist/deploy-backup-20261227-v247-v248pre/` 中 v247 三件套复制回 `E:\SkyrimAE\mods\CharacterPanel\SKSE\Plugins\`。
 
 <a id="v247"></a>
 

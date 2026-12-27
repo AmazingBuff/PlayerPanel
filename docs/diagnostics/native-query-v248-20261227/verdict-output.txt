@@ -1,0 +1,32 @@
+==============================================================================
+v248 (C-3B-WREF v1) offline verdict: PASS (C-3B-WREF v1)
+Log: E:\SkyrimTools\Proj\CharacterPanel\docs\diagnostics\native-query-v248-20261227\CharacterPanel-v248-B-20261227.log
+Identities: ['CharacterPanel-scenegraph-v248-world-ref-20261227-c3eb773526-cl94faaed0c6-20261226T172654Z']
+Counts: {'pred_lines': 15, 'pred_phase_counts': {'call': 3, 'gate': 3, 'record': 3, 'refused': 0, 'scan': 3, 'snapshot': 3}, 'wref_lines': 111, 'wref_phase_counts': {'segment-start': 7, 'pre-clip': 20, 'idle-stable': 21, 'clip-enter': 31, 'clip-exit': 32}, 'after_cleanup_count': 6, 'snapshot_count': 3, 'error_e_count': 0, 'exception_count': 0, 'w0_count': 0, 'circuit_open_count': 0}
+------------------------------------------------------------------------------
+P-1: PASS (failures=0)
+P-2: PASS (failures=0)
+P-3: PASS (failures=0)
+P-5: PASS (failures=0)
+E-1: PASS (calls=3, bad=0)
+------------------------------------------------------------------------------
+L2: L2-W1-PASS  |S_W1|=2 |S_PRED|=2 ref_base=animations\1hm_unequip.hkx ref_sign=1 regression=L2-REGRESSION-PASS
+  S_W1 segments: [2, 3]
+    W1 seg=2 L99 base=animations\1hm_unequip.hkx speed=1.0 t=0ms dur=2246ms oar=data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - 1hm\1hm Non-Combat Equip Base\1hm_unequip.hkx
+    W1 seg=3 L126 base=animations\1hm_unequip.hkx speed=1.0 t=0ms dur=2239ms oar=data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - 1hm\1hm Non-Combat Equip Base\1hm_unequip.hkx
+  S_PRED request=2 L472 returned=true count=1
+      rec L474 name='1HM_Unequip' base='Animations\1HM_Unequip.hkx' status=unique base-index=75 weight=3f800000 f1=3f800000
+  S_PRED request=6 L1907 returned=true count=1
+      rec L1909 name='1HM_Unequip' base='Animations\1HM_Unequip.hkx' status=unique base-index=75 weight=3f800000 f1=3f800000
+  Out-of-scope: seg=5 not_rise=0 pred=0
+------------------------------------------------------------------------------
+Three-way (P vs W1 vs Pred):
+  {'request': 2, 'line_no': 472, 'p_node': '1HM_Unequip', 'p_base': 'Animations\\1HM_Unequip.hkx', 'pred_bases': ['animations\\1hm_unequip.hkx'], 'P_eq_W1': True, 'Pred_eq_W1': True, 'Pred_eq_P': True}
+  {'request': 6, 'line_no': 1907, 'p_node': '1HM_Unequip', 'p_base': 'Animations\\1HM_Unequip.hkx', 'pred_bases': ['animations\\1hm_unequip.hkx'], 'P_eq_W1': True, 'Pred_eq_W1': True, 'Pred_eq_P': True}
+L3 / W2 summary:
+  seg=2 L3-OAR-MATCH base=animations\1hm_unequip.hkx W1-oar=data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - 1hm\1hm Non-Combat Equip Base\1hm_unequip.hkx P-bound=data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - 1hm\1hm Non-Combat Equip Base\1hm_unequip.hkx
+      W2 idle-stable: [('Animations\\male\\MT_Idle.HKX', 1.0)]
+  seg=3 L3-OAR-MATCH base=animations\1hm_unequip.hkx W1-oar=data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - 1hm\1hm Non-Combat Equip Base\1hm_unequip.hkx P-bound=data\meshes\actors\character\animations\OpenAnimationReplacer\Smooth Moveset - 1hm\1hm Non-Combat Equip Base\1hm_unequip.hkx
+      W2 idle-stable: [('Animations\\male\\MT_Idle.HKX', 1.0)]
+==============================================================================
+JSON written: E:\SkyrimTools\Proj\CharacterPanel\docs\diagnostics\native-query-v248-20261227\verdict.json
