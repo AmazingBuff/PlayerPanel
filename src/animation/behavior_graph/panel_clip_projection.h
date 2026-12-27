@@ -19,6 +19,11 @@ namespace RE
 }
 
 PLUGIN_NAMESPACE_BEGIN
+namespace animation::behavior_graph
+{
+    struct GenericContextSnapshot;
+}
+
 namespace animation::behavior_graph::panel_clip_projection
 {
     void install();
@@ -118,6 +123,16 @@ namespace animation::behavior_graph::panel_clip_projection
         std::uint64_t context_us{ 0 };
         std::uint64_t index_us{ 0 };
         std::uint64_t total_shell_us{ 0 };
+        std::string context_mode;
+        std::size_t ctx_words_written{};
+        std::size_t ctx_index_words_skipped{};
+        std::size_t ctx_sm_src{};
+        std::size_t ctx_sm_replayed{};
+        std::size_t ctx_sm_cs_bound{};
+        std::size_t ctx_sm_unmatched{};
+        std::size_t ctx_sm_ambiguous{};
+        std::size_t ctx_sm_badstate{};
+        std::size_t ctx_sm_transition_skip{};
     };
 
     // Runs AE 63595 on a query-dedicated private shell under the projection
@@ -125,6 +140,7 @@ namespace animation::behavior_graph::panel_clip_projection
     [[nodiscard]] PrivateShellPrediction predict_on_private_shell(RE::BShkbAnimationGraph const& source,
         std::string_view event_name, std::int32_t event_id, std::uint32_t actor_id, std::uint64_t request,
         std::int32_t virtual_pre_right_type, std::int32_t virtual_pre_left_type,
-        std::array<std::uint32_t, 2> virtual_pre_hands = { 0, 0 });
+        std::array<std::uint32_t, 2> virtual_pre_hands = { 0, 0 },
+        animation::behavior_graph::GenericContextSnapshot const* a_pre = nullptr);
 }
 PLUGIN_NAMESPACE_END

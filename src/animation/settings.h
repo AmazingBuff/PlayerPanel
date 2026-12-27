@@ -161,6 +161,9 @@ namespace animation
     // C-3B-WREF v1 (2026-12-27, default off): read-only non-paused world clip tracker
     // feeding independent W1/W2 reference sampling. Never dispatches or writes.
     [[nodiscard]] bool native_query_world_ref_probe();
+    // C-3B-GENCTX v1 (2026-12-27, default off): read-only pause-edge snapshot of the
+    // non-paused world graph feeding the generic context injector.
+    [[nodiscard]] bool native_query_generic_context_probe();
     // C-3B-SIGNOFF v1 (2026-12-27): 1 = single prediction trial per window (default),
     // 3 = three independent private-shell trials in the same frozen window.
     [[nodiscard]] int native_query_prediction_trials();

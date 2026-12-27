@@ -54,6 +54,7 @@ namespace
     bool g_native_query_prediction_gate_probe = false;
     bool g_native_query_prediction_probe = false;
     bool g_native_query_world_ref_probe = false;
+    bool g_native_query_generic_context_probe = false;
     int g_native_query_prediction_trials = 1;
     // 2026-12-08 A/B: which value the standing-equip projection pre-writes into
     // iRightHandEquipped. The retest contract asks for one run per value with everything else
@@ -138,6 +139,7 @@ void load_settings()
     g_native_query_prediction_gate_probe = ini.GetBoolValue("Experiment", "NativeQueryPredictionGateProbe", false);
     g_native_query_prediction_probe = ini.GetBoolValue("Experiment", "NativeQueryPredictionProbe", false);
     g_native_query_world_ref_probe = ini.GetBoolValue("Experiment", "NativeQueryWorldRefProbe", false);
+    g_native_query_generic_context_probe = ini.GetBoolValue("Experiment", "NativeQueryGenericContextProbe", false);
     g_native_query_prediction_trials = native_query::normalize_prediction_trials(
         static_cast<int>(ini.GetLongValue("Experiment", "NativeQueryPredictionTrials", 1)));
     char const* const projection_equipped = ini.GetValue("Experiment", "PanelClipProjectionEquipped", "weapon-type");
@@ -209,6 +211,7 @@ void load_settings()
     logger::info("EXPERIMENT setting NativeQueryPredictionProbe={}", g_native_query_prediction_probe);
     logger::info("EXPERIMENT setting NativeQueryPredictionTrials={}", g_native_query_prediction_trials);
     logger::info("EXPERIMENT setting NativeQueryWorldRefProbe={}", g_native_query_world_ref_probe);
+    logger::info("EXPERIMENT setting NativeQueryGenericContextProbe={}", g_native_query_generic_context_probe);
     logger::info("EXPERIMENT setting PanelClipProjection={} equipped-write={}", g_panel_clip_projection,
         behavior_graph::panel_clip_projection::equipped_write_mode_name(g_panel_clip_projection_equipped));
     logger::info("EXPERIMENT setting PanelClipProjectionShell={}",
@@ -280,6 +283,7 @@ bool native_query_matrix_probe() { return g_native_query_matrix_probe; }
 bool native_query_prediction_gate_probe() { return g_native_query_prediction_gate_probe; }
 bool native_query_prediction_probe() { return g_native_query_prediction_probe; }
 bool native_query_world_ref_probe() { return g_native_query_world_ref_probe; }
+bool native_query_generic_context_probe() { return g_native_query_generic_context_probe; }
 int native_query_prediction_trials() { return g_native_query_prediction_trials; }
 behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_equipped()
 {

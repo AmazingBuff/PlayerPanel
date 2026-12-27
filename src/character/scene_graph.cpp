@@ -7,6 +7,7 @@
 #include "character/snapshot_transform.h"
 #include "character/weapon_mount_policy.h"
 #include "animation/clip.h"
+#include "animation/behavior_graph/pre_action_snapshot.h"
 #include "animation/settings.h"
 #include "render/studio/figure_passes.h"
 #include "render/studio/light.h"
@@ -250,6 +251,7 @@ bool SceneGraph::update(PreviewFrame const& frame, std::uint64_t revision)
         (void)update_source_graph(*source);
         return true;
     }
+    animation::behavior_graph::sample_pre_action_snapshot(*source, frame.paused, frame.open);
     update_monitor(*source, revision, frame.paused, frame.open, frame.opening, frame.closing, frame.usable);
     if (!frame.usable) return true;
     if (command == Command::e_toggle_draw) toggle_draw();

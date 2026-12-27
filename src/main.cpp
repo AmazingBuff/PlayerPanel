@@ -13,6 +13,7 @@
 #include "animation/dac/session.h"
 #include "animation/behavior_graph/g6_ledger.h"
 #include "animation/behavior_graph/panel_clip_projection.h"
+#include "animation/behavior_graph/pre_action_snapshot.h"
 #include "animation/behavior_graph/probe_liveness.h"
 #include "animation/behavior_graph/child_sync_probe.h"
 #include "animation/behavior_graph/variable_write_probe.h"
@@ -87,6 +88,7 @@ namespace
         case SKSE::MessagingInterface::kNewGame:
             PLUGIN_NAMESPACE::animation::behavior_graph::invalidate_source_timeline();
             PLUGIN_NAMESPACE::animation::behavior_graph::invalidate_probe_liveness();
+            PLUGIN_NAMESPACE::animation::behavior_graph::invalidate_pre_action_snapshot();
             PLUGIN_NAMESPACE::dac::reset_world();
             PLUGIN_NAMESPACE::CharacterManager::instance().clear_previews();
             // C-G6 v1: the save-boundary ledger row lands after the invalidation

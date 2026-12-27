@@ -5,8 +5,10 @@
 
 #include "animation/behavior_graph/domain_sync_policy.h"
 #include "animation/behavior_graph/child_sync_probe.h"
+#include "animation/behavior_graph/pre_action_context_policy.h"
 #include "animation/behavior_graph/panel_clip_projection_policy.h"
 #include "animation/behavior_graph/transition_parent_chain_policy.h"
+#include "animation/readable_memory.h"
 #include "animation/oar/clip_activate.h"
 #include "animation/settings.h"
 
@@ -26,6 +28,7 @@
 #include "RE/H/hkbProjectData.h"
 #include "RE/H/hkbStateMachine.h"
 #include "RE/H/hkbSymbolIdMap.h"
+#include "RE/H/hkbVariableBindingSet.h"
 #include "RE/Offsets_VTABLE.h"
 #include "RE/T/TESNPC.h"
 #include "RE/T/TESObjectARMO.h"
@@ -72,6 +75,14 @@ namespace animation::behavior_graph::panel_clip_projection
         constexpr std::size_t Authored_Node_Limit = 262144;
         constexpr std::int32_t Authored_Child_Limit = 32768;
         constexpr std::size_t Queue_Header_Bytes = 0x21;
+        constexpr std::size_t State_Machine_Current_State_Id_Offset = 0x80;
+        constexpr std::size_t State_Machine_States_Offset = 0x90;
+        constexpr std::size_t State_Machine_State_Count_Offset = 0x98;
+        constexpr std::size_t State_Machine_Current_State_Index_Offset = 0x102;
+        constexpr std::size_t State_Info_State_Id_Offset = 0x68;
+        constexpr std::size_t State_Info_Read_Bytes = 0x70;
+        constexpr std::size_t Max_Private_Binding_Count = 4096;
+        constexpr std::size_t Max_Generic_Context_Details = 32;
         // v200: 63602's internal zero-time update plus the explicit step, sampled at every
         // boundary inside the first drive. Four snapshots cover the recipe: before the pipeline
         // call, after its internal zero-time pass returns, after the explicit 63587, and after
@@ -212,6 +223,10 @@ namespace animation::behavior_graph::panel_clip_projection
             std::unordered_set<RE::hkbNode const*> authored;
             std::span<RE::hkbVariableValue const> source_words;
             std::span<RE::hkbVariableValue> private_words;
+            std::span<std::int32_t const> generic_words;
+            std::span<std::uint8_t const> generic_writable;
+            std::span<std::uint8_t const> generic_bool;
+            bool generic_context{};
             std::array<InputWord, Input_Names.size()> inputs;
             std::array<CapturedClip, Capture_Limit> clips;
             std::size_t clip_count;
@@ -257,6 +272,18 @@ namespace animation::behavior_graph::panel_clip_projection
         std::uintptr_t s_reference_pose_vtable = 0;
         bool s_installed = false;
         thread_local Window* s_window = nullptr;
+
+        struct BoundedActiveNodes
+        {
+            RE::hkbNodeInfo const* data{};
+            std::size_t count{};
+            std::vector<RE::hkbNodeInfo> items;
+            bool container_ok{};
+            bool entries_safe{};
+        };
+
+        BoundedActiveNodes read_generic_active_nodes(RE::hkbBehaviorGraph const& graph);
+        bool generic_private_active_nodes(Window const& window, RE::hkbBehaviorGraph const& graph);
 
         class RebuildScope final
         {
@@ -679,6 +706,19 @@ namespace animation::behavior_graph::panel_clip_projection
                 if (input.index < 0) continue;
                 window.private_words[static_cast<std::size_t>(input.index)].i = input.value;
             }
+            if (!window.generic_context || window.generic_words.empty() ||
+                window.generic_words.size() != window.private_words.size() ||
+                window.generic_writable.size() != window.private_words.size() ||
+                window.generic_bool.size() != window.private_words.size())
+                return;
+            for (std::size_t index = 0; index < window.private_words.size(); ++index)
+            {
+                if (!window.generic_writable[index]) continue;
+                const std::int32_t value = window.generic_words[index];
+                window.private_words[index].i = window.generic_bool[index] ?
+                    (value != 0 ? 1 : 0) :
+                    value;
+            }
         }
 
         bool private_runtime(Window const& window, RE::hkbBehaviorGraph const& graph) noexcept
@@ -738,8 +778,14 @@ namespace animation::behavior_graph::panel_clip_projection
             write_inputs(*window);
             ++window->active_rebuilds;
             s_rebuild.chain(graph, context, native_arg);
-            if (window->capture.failure.empty() && !private_active_nodes(*window, *graph))
-                window->capture.failure = "active-runtime-not-private";
+            if (window->capture.failure.empty())
+            {
+                const bool active_nodes_ok = window->generic_context ?
+                    generic_private_active_nodes(*window, *graph) :
+                    private_active_nodes(*window, *graph);
+                if (!active_nodes_ok)
+                    window->capture.failure = "active-runtime-not-private";
+            }
         }
 
         // Bounded append: stops at the last usable byte so the field is always NUL-terminated.
@@ -1146,7 +1192,7 @@ namespace animation::behavior_graph::panel_clip_projection
             [[nodiscard]] bool complete() const noexcept { return active && words && queue; }
         };
 
-        SourceSnapshot source_snapshot(RE::hkbCharacter const& character) noexcept
+        SourceSnapshot source_snapshot(RE::hkbCharacter const& character, bool a_generic = false) noexcept
         {
             const RE::hkbBehaviorGraph* const graph = character.behaviorGraph.get();
             const void* const queue = character.eventQueue.get();
@@ -1156,6 +1202,38 @@ namespace animation::behavior_graph::panel_clip_projection
             if (!graph || !graph->variableValueSet || !queue) return snapshot;
 
             const auto words = words_of(static_cast<RE::hkbVariableValueSet const&>(*graph->variableValueSet));
+            if (a_generic)
+            {
+                const BoundedActiveNodes nodes = read_generic_active_nodes(*graph);
+                if (words.empty() || !nodes.container_ok || !nodes.entries_safe ||
+                    nodes.items.empty() || !nodes.data)
+                    return snapshot;
+                snapshot.words = words.data();
+                snapshot.word_count = words.size();
+                snapshot.word_hash = snapshot_hash(std::as_bytes(words));
+                snapshot.active = nodes.data;
+                snapshot.active_count = nodes.items.size();
+                snapshot.active_hash = Snapshot_Hash_Start;
+                snapshot.field_hash.fill(Snapshot_Hash_Start);
+                for (RE::hkbNodeInfo const& node : nodes.items)
+                {
+                    const std::array<std::uint64_t, 7> fields{
+                        reinterpret_cast<std::uintptr_t>(node.nodeTemplate),
+                        reinterpret_cast<std::uintptr_t>(node.nodeClone),
+                        reinterpret_cast<std::uintptr_t>(node.behavior), node.unk88,
+                        node.nodeClone ? node.nodeClone->userData : 0,
+                        node.nodeClone ? node.nodeClone->id : std::uint16_t{},
+                        node.nodeTemplate ? static_cast<std::uint8_t>(node.nodeTemplate->cloneState.get()) : std::uint8_t{}
+                    };
+                    snapshot.active_hash = snapshot_hash(std::as_bytes(std::span{ fields }), snapshot.active_hash);
+                    for (std::size_t field = 0; field < fields.size(); ++field)
+                        snapshot.field_hash[field] = snapshot_hash(
+                            std::as_bytes(std::span{ &fields[field], 1 }), snapshot.field_hash[field]);
+                }
+                snapshot.queue_hash = snapshot_hash({ static_cast<std::byte const*>(queue), Queue_Header_Bytes });
+                return snapshot;
+            }
+
             const auto nodes = active_nodes(*graph);
             if (words.empty() || nodes.empty()) return snapshot;
             snapshot.words = words.data();
@@ -1199,21 +1277,7 @@ namespace animation::behavior_graph::panel_clip_projection
 
         bool readable_private_bytes(void const* address, std::size_t bytes) noexcept
         {
-            if (!address || bytes == 0) return false;
-            const auto start = reinterpret_cast<std::uintptr_t>(address);
-            if (start > (std::numeric_limits<std::uintptr_t>::max)() - bytes) return false;
-            const auto end = start + bytes;
-            auto cursor = start;
-            while (cursor < end)
-            {
-                MEMORY_BASIC_INFORMATION info{};
-                if (VirtualQuery(reinterpret_cast<void const*>(cursor), &info, sizeof(info)) == 0) return false;
-                if (info.State != MEM_COMMIT || (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0) return false;
-                const auto region = reinterpret_cast<std::uintptr_t>(info.BaseAddress);
-                if (region > cursor || info.RegionSize == 0 || region + info.RegionSize <= cursor) return false;
-                cursor = region + info.RegionSize;
-            }
-            return true;
+            return memory::is_readable(address, bytes);
         }
 
         bool read_private_prng_word(RE::hkbBehaviorGraph const* graph, std::uint32_t& out) noexcept
@@ -1237,6 +1301,80 @@ namespace animation::behavior_graph::panel_clip_projection
             void const* field = reinterpret_cast<void const*>(addr + offset);
             if (!readable_private_bytes(field, sizeof(T))) return false;
             std::memcpy(&out, field, sizeof(T));
+            return true;
+        }
+
+        BoundedActiveNodes read_generic_active_nodes(RE::hkbBehaviorGraph const& graph)
+        {
+            BoundedActiveNodes result;
+            RE::NodeList const* const nodes = graph.activeNodes;
+            if (!readable_private_bytes(nodes, sizeof(RE::NodeList)))
+                return result;
+
+            std::uintptr_t data = 0;
+            std::int32_t count = 0;
+            if (!read_at_offset(nodes, 0, data) || !read_at_offset(nodes, 8, count) ||
+                !data || count <= 0 || count > kMaxActiveNodes)
+                return result;
+
+            const std::size_t byte_count = static_cast<std::size_t>(count) * sizeof(RE::hkbNodeInfo);
+            if (!readable_private_bytes(reinterpret_cast<void const*>(data), byte_count))
+                return result;
+
+            result.data = reinterpret_cast<RE::hkbNodeInfo const*>(data);
+            result.count = static_cast<std::size_t>(count);
+            result.container_ok = true;
+            result.entries_safe = true;
+            result.items.reserve(static_cast<std::size_t>(count));
+            for (std::int32_t index = 0; index < count; ++index)
+            {
+                RE::hkbNodeInfo item{};
+                if (!read_at_offset(reinterpret_cast<void const*>(data),
+                        static_cast<std::size_t>(index) * sizeof(RE::hkbNodeInfo), item))
+                {
+                    result.container_ok = false;
+                    result.entries_safe = false;
+                    result.items.clear();
+                    return result;
+                }
+                if ((item.nodeTemplate && !readable_private_bytes(item.nodeTemplate, sizeof(RE::hkbNode))) ||
+                    (item.nodeClone && !readable_private_bytes(item.nodeClone, sizeof(RE::hkbNode))) ||
+                    (item.behavior && !readable_private_bytes(item.behavior, sizeof(void*))))
+                    result.entries_safe = false;
+                result.items.push_back(item);
+            }
+            return result;
+        }
+
+        bool generic_private_active_nodes(Window const& window, RE::hkbBehaviorGraph const& graph)
+        {
+            if (!private_runtime(window, graph))
+                return false;
+            const BoundedActiveNodes active = read_generic_active_nodes(graph);
+            if (!active.container_ok || !active.entries_safe || active.items.empty())
+                return false;
+            const BoundedActiveNodes source = read_generic_active_nodes(*window.source_graph);
+            if (!source.container_ok || !source.entries_safe)
+                return false;
+
+            std::unordered_set<void const*> source_clones;
+            source_clones.reserve(source.items.size());
+            for (RE::hkbNodeInfo const& item : source.items)
+                if (item.nodeClone)
+                    source_clones.insert(item.nodeClone);
+
+            for (RE::hkbNodeInfo const& item : active.items)
+            {
+                if (!item.nodeClone || !item.nodeTemplate || !item.behavior ||
+                    !readable_private_bytes(item.nodeClone, sizeof(RE::hkbNode)) ||
+                    !readable_private_bytes(item.nodeTemplate, sizeof(RE::hkbNode)) ||
+                    !readable_private_bytes(item.behavior, sizeof(void*)))
+                    return false;
+                if (shared_wrapper(*item.nodeClone))
+                    continue;
+                if (window.authored.contains(item.nodeClone) || source_clones.contains(item.nodeClone))
+                    return false;
+            }
             return true;
         }
 
@@ -1509,6 +1647,248 @@ namespace animation::behavior_graph::panel_clip_projection
             return "ok";
         }
 
+        bool private_sm_has_current_state_id_get_binding(RE::hkbStateMachine const& machine) noexcept
+        {
+            auto const* const set = machine.variableBindingSet.get();
+            if (!set || !readable_private_bytes(set, sizeof(RE::hkbVariableBindingSet)))
+                return false;
+            const std::int32_t count = set->bindings.size();
+            auto const* const data = set->bindings.data();
+            if (count <= 0 || static_cast<std::size_t>(count) > Max_Private_Binding_Count || !data ||
+                !readable_private_bytes(data,
+                    static_cast<std::size_t>(count) * sizeof(RE::hkbVariableBindingSet::Binding)))
+                return false;
+            for (std::int32_t index = 0; index < count; ++index)
+            {
+                RE::hkbVariableBindingSet::Binding const& binding = data[index];
+                if (binding.memberOffset < 0)
+                    continue;
+                if (is_current_state_id_get_binding(
+                        static_cast<std::uint32_t>(binding.memberOffset),
+                        static_cast<std::int8_t>(binding.bindingMode)))
+                    return true;
+            }
+            return false;
+        }
+
+        std::optional<PrivateStateMachineCandidate> read_private_state_machine_candidate(
+            RE::hkbNodeInfo const& info)
+        {
+            if (!info.nodeClone || !info.nodeTemplate ||
+                !readable_private_bytes(info.nodeClone, sizeof(RE::hkbStateMachine)))
+                return std::nullopt;
+
+            std::uintptr_t vtable = 0;
+            if (!read_at_offset(info.nodeClone, 0, vtable) ||
+                vtable != RE::VTABLE_hkbStateMachine[0].address())
+                return std::nullopt;
+
+            auto const& machine = *reinterpret_cast<RE::hkbStateMachine const*>(info.nodeClone);
+            PrivateStateMachineCandidate candidate;
+            candidate.node_template = info.nodeTemplate;
+            candidate.node_clone = info.nodeClone;
+            candidate.cs_var_bound = private_sm_has_current_state_id_get_binding(machine);
+            std::uint16_t packed = 0;
+            if (read_at_offset(info.nodeClone, State_Machine_Current_State_Index_Offset, packed))
+                candidate.current_state_index_and_entered = packed;
+
+            void const* states = nullptr;
+            std::int32_t count = 0;
+            if (read_at_offset(info.nodeClone, State_Machine_States_Offset, states) &&
+                read_at_offset(info.nodeClone, State_Machine_State_Count_Offset, count) &&
+                states && count > 0 && count <= kMaxPrivateStates &&
+                readable_private_bytes(states, static_cast<std::size_t>(count) * sizeof(void*)))
+            {
+                candidate.states.reserve(static_cast<std::size_t>(count));
+                for (std::int32_t index = 0; index < count; ++index)
+                {
+                    void const* state_info = nullptr;
+                    if (!read_at_offset(states,
+                            static_cast<std::size_t>(index) * sizeof(void*), state_info) ||
+                        !state_info || !readable_private_bytes(state_info, State_Info_Read_Bytes))
+                        continue;
+                    std::uint64_t raw_state_id = 0;
+                    if (!read_at_offset(state_info, State_Info_State_Id_Offset, raw_state_id))
+                        continue;
+                    const std::uint32_t low = static_cast<std::uint32_t>(raw_state_id);
+                    std::int32_t state_id = 0;
+                    std::memcpy(&state_id, &low, sizeof(state_id));
+                    candidate.states.emplace_back(index, state_id);
+                }
+            }
+            return candidate;
+        }
+
+        struct GenericContextApplication
+        {
+            bool ok{};
+            std::string_view reason{ "not-run" };
+            std::size_t words_written{};
+            std::size_t index_words_skipped{};
+            std::vector<StateMachineReplayPlanItem> replay_plan;
+            StateMachineReplayCounts replay_counts{};
+        };
+
+        GenericContextApplication apply_generic_snapshot_context(RE::BShkbAnimationGraph& shell,
+            RE::hkbBehaviorGraph& graph, GenericContextSnapshot const& pre,
+            std::span<RE::hkbVariableValue> words, Window& window)
+        {
+            GenericContextApplication result;
+            const ScalarWordWritePlan word_plan = plan_snapshot_scalar_writes(pre, words.size());
+            bool words_applicable = word_plan.ok && words.size() == word_plan.target_word_count;
+            for (ScalarWordWrite const& write : word_plan.writes)
+            {
+                if (write.index >= words.size())
+                {
+                    words_applicable = false;
+                    break;
+                }
+            }
+            if (!words_applicable)
+            {
+                result.reason = "context-word-count-mismatch";
+                return result;
+            }
+            for (ScalarWordWrite const& write : word_plan.writes)
+                words[write.index].i = write.value;
+            result.words_written = word_plan.writes.size();
+            result.index_words_skipped = word_plan.skipped;
+
+            const BoundedActiveNodes active = read_generic_active_nodes(graph);
+            std::vector<RE::hkbNode*> seeds;
+            seeds.reserve(active.items.size());
+            for (RE::hkbNodeInfo const& item : active.items)
+            {
+                if (item.nodeClone &&
+                    readable_private_bytes(item.nodeClone, sizeof(RE::hkbNode)))
+                    seeds.push_back(item.nodeClone);
+            }
+
+            std::vector<RE::hkbNode*> clones;
+            collect_private_clones(8192, seeds, clones);
+            alignas(16) std::array<std::byte, sizeof(RE::hkbContext)> context_storage{};
+            RE::hkbContext& context = *reinterpret_cast<RE::hkbContext*>(context_storage.data());
+            static const REL::Relocation<BuildContext> build_context{ REL::ID(58315) };
+            build_context(std::addressof(context), &shell.characterInstance, nullptr, nullptr, nullptr);
+            context.behavior = &graph;
+            const std::uintptr_t state_machine_vtable = RE::VTABLE_hkbStateMachine[0].address();
+            const std::uintptr_t manual_selector_vtable = RE::VTABLE_hkbManualSelectorGenerator[0].address();
+            for (RE::hkbNode* node : clones)
+            {
+                std::uintptr_t vtable = 0;
+                if (!node || !read_at_offset(node, 0, vtable))
+                    continue;
+                if (vtable == state_machine_vtable || vtable == manual_selector_vtable)
+                {
+                    s_bindings.chain(reinterpret_cast<RE::hkbBindable*>(node), context, false);
+                    if (!window.capture.failure.empty())
+                    {
+                        result.reason = "sync-bindings-failed";
+                        return result;
+                    }
+                }
+            }
+            if (!window.capture.failure.empty())
+            {
+                result.reason = "sync-bindings-failed";
+                return result;
+            }
+
+            std::vector<PrivateStateMachineCandidate> candidates;
+            if (active.container_ok)
+            {
+                candidates.reserve(active.items.size());
+                for (RE::hkbNodeInfo const& item : active.items)
+                {
+                    std::optional<PrivateStateMachineCandidate> candidate =
+                        read_private_state_machine_candidate(item);
+                    if (candidate)
+                        candidates.push_back(std::move(*candidate));
+                }
+            }
+
+            result.replay_plan = plan_state_machine_replay(pre.active_sms, candidates);
+            result.replay_counts = summarize_state_machine_replay(result.replay_plan);
+            for (StateMachineReplayPlanItem const& item : result.replay_plan)
+            {
+                if (item.action != StateMachineReplayAction::e_replayed)
+                    continue;
+                if (!item.write_current_state_id || !item.write_current_state_index_and_entered ||
+                    !item.target_node_clone)
+                {
+                    result.reason = "context-state-write-failed";
+                    return result;
+                }
+                void* const target = const_cast<void*>(item.target_node_clone);
+                if (!write_at_offset(target, State_Machine_Current_State_Id_Offset,
+                        &item.new_current_state_id, sizeof(item.new_current_state_id)) ||
+                    !write_at_offset(target, State_Machine_Current_State_Index_Offset,
+                        &item.new_current_state_index_and_entered,
+                        sizeof(item.new_current_state_index_and_entered)))
+                {
+                    result.reason = "context-state-write-failed";
+                    return result;
+                }
+            }
+
+            result.ok = true;
+            result.reason = "ok";
+            return result;
+        }
+
+        std::string generic_context_log_name(std::string_view text)
+        {
+            if (text.size() > 160)
+                text = text.substr(0, 160);
+            std::string result;
+            result.reserve(text.size());
+            for (unsigned char value : text)
+            {
+                if (value >= 0x20 && value < 0x7F && value != '\'')
+                    result += static_cast<char>(value);
+                else
+                    result += '_';
+            }
+            return result;
+        }
+
+        void log_generic_context_application(GenericContextSnapshot const& pre,
+            GenericContextApplication const& applied, std::string_view event_name,
+            std::uint32_t actor_id, std::uint64_t request)
+        {
+            const StateMachineReplayCounts& counts = applied.replay_counts;
+            logger::info("GENERIC CONTEXT APPLY actor={:08x} request={} trial={} trials={} "
+                "phase=context-applied outcome=ok query-event='{}' words-count={} "
+                "ctx-words-written={} ctx-index-words-skipped={} ctx-sm-src={} "
+                "ctx-sm-replayed={} ctx-sm-cs-bound={} ctx-sm-unmatched={} "
+                "ctx-sm-ambiguous={} ctx-sm-badstate={} ctx-sm-transition-skip={} "
+                "pre-hands-form=({:08x},{:08x})",
+                actor_id, request, pre.log_trial, pre.log_trials, event_name, pre.words.size(),
+                applied.words_written, applied.index_words_skipped, counts.source,
+                counts.replayed, counts.cs_bound, counts.unmatched, counts.ambiguous,
+                counts.bad_state, counts.transition_skipped, pre.hands_form[0], pre.hands_form[1]);
+
+            const std::size_t detail_limit =
+                (std::min)(applied.replay_plan.size(), Max_Generic_Context_Details);
+            for (std::size_t index = 0; index < detail_limit; ++index)
+            {
+                StateMachineReplayPlanItem const& item = applied.replay_plan[index];
+                if (item.source_index >= pre.active_sms.size())
+                    continue;
+                ActiveStateMachineSnapshot const& source = pre.active_sms[item.source_index];
+                const std::string name = generic_context_log_name(source.name);
+                const std::int32_t dst_state = item.dst_found ? item.target_state_id : 0;
+                const bool effective_cs_bound = source.cs_var_bound ||
+                    item.action == StateMachineReplayAction::e_cs_bound;
+                logger::info("GENERIC CONTEXT APPLY actor={:08x} request={} trial={} phase=sm-map "
+                    "name='{}' src-state={} dst-found={} dst-state={} cs-bound={} start-mode={} action={}",
+                    actor_id, request, pre.log_trial, name, item.source_state_id,
+                    item.dst_found ? 1 : 0, dst_state, effective_cs_bound ? 1 : 0,
+                    static_cast<unsigned>(source.start_state_mode),
+                    state_machine_replay_action_name(item.action));
+            }
+        }
+
         // Read-only mapping of predicted hkbClipGenerator node names to their authored .hkx
         // paths, built from the source graph's shared template tree only (contract section 4).
         // v248 contract section 3.3: per-invocation VirtualQuery region cache (stack-local,
@@ -1521,7 +1901,9 @@ namespace animation::behavior_graph::panel_clip_projection
             {
                 if (!address || bytes == 0) return false;
                 const auto start = reinterpret_cast<std::uintptr_t>(address);
-                if (start > (std::numeric_limits<std::uintptr_t>::max)() - bytes) return false;
+                if (start < memory::Minimum_User_Address ||
+                    start > (std::numeric_limits<std::uintptr_t>::max)() - bytes)
+                    return false;
                 const auto end = start + bytes;
                 for (auto const& range : m_ranges)
                     if (start >= range.first && end <= range.second) return true;
@@ -1541,29 +1923,21 @@ namespace animation::behavior_graph::panel_clip_projection
                     }
                     if (covered) continue;
 
-                    MEMORY_BASIC_INFORMATION info{};
-                    if (VirtualQuery(reinterpret_cast<void const*>(cursor), &info, sizeof(info)) == 0)
+                    memory::ReadableRegion region{};
+                    if (!memory::query_readable_region(cursor, region))
                         return false;
-                    if (info.State != MEM_COMMIT || (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0)
-                        return false;
-                    const auto region_begin = reinterpret_cast<std::uintptr_t>(info.BaseAddress);
-                    if (region_begin > cursor || info.RegionSize == 0 ||
-                        region_begin > (std::numeric_limits<std::uintptr_t>::max)() - info.RegionSize)
-                        return false;
-                    const auto region_end = region_begin + info.RegionSize;
-                    if (region_end <= cursor) return false;
                     if (m_ranges.size() < MaxCachedRanges)
                     {
                         bool duplicate = false;
                         for (auto const& range : m_ranges)
-                            if (range.first == region_begin && range.second == region_end)
+                            if (range.first == region.begin && range.second == region.end)
                             {
                                 duplicate = true;
                                 break;
                             }
-                        if (!duplicate) m_ranges.emplace_back(region_begin, region_end);
+                        if (!duplicate) m_ranges.emplace_back(region.begin, region.end);
                     }
-                    cursor = region_end;
+                    cursor = region.end;
                 }
                 return true;
             }
@@ -1754,8 +2128,10 @@ namespace animation::behavior_graph::panel_clip_projection
         class SourceControl final
         {
         public:
-            SourceControl(RE::hkbCharacter const& character, std::uint32_t actor, std::uint64_t request) :
-                m_character(character), m_actor(actor), m_request(request), m_before(source_snapshot(character))
+            SourceControl(RE::hkbCharacter const& character, std::uint32_t actor, std::uint64_t request,
+                bool a_generic = false) :
+                m_character(character), m_actor(actor), m_request(request), m_generic(a_generic),
+                m_before(source_snapshot(character, a_generic))
             {
                 trace(m_before, "before", m_before.complete() ? "recorded" : "unavailable");
             }
@@ -1775,7 +2151,7 @@ namespace animation::behavior_graph::panel_clip_projection
             void checkpoint(std::string_view tag)
             {
                 if (!m_before.complete()) return;
-                const SourceSnapshot now = source_snapshot(m_character);
+                const SourceSnapshot now = source_snapshot(m_character, m_generic);
                 if (!now.complete()) return;
                 std::string moved;
                 for (std::size_t field = 0; field < Field_Names.size(); ++field)
@@ -1791,7 +2167,7 @@ namespace animation::behavior_graph::panel_clip_projection
 
             [[nodiscard]] bool finish()
             {
-                const SourceSnapshot after = source_snapshot(m_character);
+                const SourceSnapshot after = source_snapshot(m_character, m_generic);
                 const bool unchanged = after.complete() && after.stable_against(m_before);
                 m_reported = true;
                 trace(after, "after-cleanup", unchanged ? "stable" : after.complete() ? "changed" : "unavailable");
@@ -1832,6 +2208,7 @@ namespace animation::behavior_graph::panel_clip_projection
             RE::hkbCharacter const& m_character;
             std::uint32_t m_actor;
             std::uint64_t m_request;
+            bool m_generic;
             SourceSnapshot m_before;
             bool m_reported = false;
         };
@@ -2862,10 +3239,13 @@ namespace animation::behavior_graph::panel_clip_projection
     PrivateShellPrediction predict_on_private_shell(RE::BShkbAnimationGraph const& source,
         std::string_view event_name, std::int32_t event_id, std::uint32_t actor_id, std::uint64_t request,
         std::int32_t virtual_pre_right_type, std::int32_t virtual_pre_left_type,
-        std::array<std::uint32_t, 2> virtual_pre_hands)
+        std::array<std::uint32_t, 2> virtual_pre_hands,
+        GenericContextSnapshot const* a_pre)
     {
         const auto shell_start = std::chrono::steady_clock::now();
         PrivateShellPrediction result;
+        if (a_pre)
+            result.context_mode = "generic-snapshot";
         const auto refuse = [&result](std::string_view reason)
         {
             result.reason.assign(reason);
@@ -2897,11 +3277,21 @@ namespace animation::behavior_graph::panel_clip_projection
         RE::hkaSkeleton const* const skeleton = setup ? setup->animationSkeleton.get() : nullptr;
         RE::hkbAnimationBindingSet const* const bindings = binding_set(original);
         if (!source_graph || !source_graph->rootGenerator || !source_graph->data ||
-            !source_graph->data->stringData || active_nodes(*source_graph).empty() ||
+            !source_graph->data->stringData ||
             !source_graph->variableValueSet || !original.projectData || !source.projectDBData ||
             !skeleton || !setup->data || !bindings || !skeleton->referencePose.data() ||
             skeleton->bones.size() <= 0 || skeleton->referencePose.size() != skeleton->bones.size())
             return refuse("source-project-unavailable");
+        if (a_pre)
+        {
+            const BoundedActiveNodes source_nodes = read_generic_active_nodes(*source_graph);
+            if (!source_nodes.container_ok || !source_nodes.entries_safe || source_nodes.items.empty())
+                return refuse("source-project-unavailable");
+        }
+        else if (active_nodes(*source_graph).empty())
+        {
+            return refuse("source-project-unavailable");
+        }
 
         Window window{};
         window.source_graph = source_graph;
@@ -2910,10 +3300,32 @@ namespace animation::behavior_graph::panel_clip_projection
         window.capture.state = &window;
         window.capture.observe = &capture_clip;
         window.source_words = words_of(*static_cast<RE::hkbVariableValueSet const*>(source_graph->variableValueSet.get()));
+        if (a_pre)
+        {
+            window.generic_context = true;
+            window.generic_words = a_pre->words;
+            window.generic_writable = a_pre->variable_writable;
+            window.generic_bool = a_pre->variable_bool;
+        }
         RE::hkbBehaviorGraphData const& data = *source_graph->data;
         for (std::size_t i = 0; i < Input_Names.size(); ++i)
         {
             const std::int32_t index = name_index(data.stringData->variableNames, Input_Names[i]);
+            if (a_pre)
+            {
+                if (index < 0 || index >= data.variableInfos.size() ||
+                    static_cast<std::size_t>(index) >= a_pre->words.size() ||
+                    static_cast<std::size_t>(index) >= a_pre->variable_writable.size() ||
+                    static_cast<std::size_t>(index) >= a_pre->variable_bool.size() ||
+                    !a_pre->variable_writable[static_cast<std::size_t>(index)])
+                    return refuse("input-unavailable");
+                const std::size_t slot = static_cast<std::size_t>(index);
+                const std::int32_t value = a_pre->variable_bool[slot] ?
+                    (a_pre->words[slot] != 0 ? 1 : 0) :
+                    a_pre->words[slot];
+                window.inputs[i] = { index, value };
+                continue;
+            }
             if (index < 0 || index >= data.variableInfos.size() ||
                 static_cast<std::size_t>(index) >= window.source_words.size())
             {
@@ -2936,7 +3348,7 @@ namespace animation::behavior_graph::panel_clip_projection
 
         RebuildScope rebuild_scope(window);
         oar::clip_activate::ProjectionScope clip_scope(window.capture);
-        SourceControl source_control(original, actor_id, request);
+        SourceControl source_control(original, actor_id, request, a_pre != nullptr);
         if (!source_control.ready()) return refuse("source-control-unavailable");
 
         const RE::hkbProjectData* const project = original.projectData.get();
@@ -3042,10 +3454,11 @@ namespace animation::behavior_graph::panel_clip_projection
         static const REL::Relocation<ActivateCharacter> activate{ REL::ID(58453) };
         activate(&character);
         const std::string activation_failure(window.capture.failure);
-        const std::span initial_nodes = active_nodes(*graph);
-        if (!window.capture.failure.empty() || !graph->isActive || initial_nodes.empty() ||
+        const bool legacy_initial_nodes_empty = !a_pre && active_nodes(*graph).empty();
+        if (!window.capture.failure.empty() || !graph->isActive || legacy_initial_nodes_empty ||
             !character.poseLocal || character.poseLocal == original.poseLocal ||
-            window.active_rebuilds == 0 || !private_active_nodes(window, *graph) ||
+            window.active_rebuilds == 0 ||
+            !(a_pre ? generic_private_active_nodes(window, *graph) : private_active_nodes(window, *graph)) ||
             !graph->variableValueSet)
         {
             return refuse_loaded(activation_failure.empty() ?
@@ -3062,7 +3475,39 @@ namespace animation::behavior_graph::panel_clip_projection
         result.activate_us = static_cast<std::uint64_t>(
             std::chrono::duration_cast<std::chrono::microseconds>(activate_done - preflight_done).count());
 
-        const bool use_virtual_context = (event_name == "Unequip" && event_id >= 0);
+        std::optional<GenericContextApplication> generic_application;
+        if (a_pre)
+        {
+            const auto context_start = std::chrono::steady_clock::now();
+            GenericContextApplication applied = apply_generic_snapshot_context(
+                scratch->shell(), *graph, *a_pre, private_words, window);
+            const auto context_end = std::chrono::steady_clock::now();
+            result.context_us = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(context_end - context_start).count());
+            if (!applied.ok)
+                return refuse_loaded(applied.reason);
+
+            result.context_mode = "generic-snapshot";
+            result.ctx_words_written = applied.words_written;
+            result.ctx_index_words_skipped = applied.index_words_skipped;
+            result.ctx_sm_src = applied.replay_counts.source;
+            result.ctx_sm_replayed = applied.replay_counts.replayed;
+            result.ctx_sm_cs_bound = applied.replay_counts.cs_bound;
+            result.ctx_sm_unmatched = applied.replay_counts.unmatched;
+            result.ctx_sm_ambiguous = applied.replay_counts.ambiguous;
+            result.ctx_sm_badstate = applied.replay_counts.bad_state;
+            result.ctx_sm_transition_skip = applied.replay_counts.transition_skipped;
+            result.virtual_context_used = true;
+            result.consumed_pre_right_graph_type = -1;
+            result.consumed_pre_left_graph_type = -1;
+            result.consumed_pre_right_equip_type = -1;
+            result.consumed_pre_left_equip_type = -1;
+            result.consumed_pre_hands = a_pre->hands_form;
+            result.hand_source = "latched-snapshot";
+            generic_application = std::move(applied);
+        }
+
+        const bool use_virtual_context = !a_pre && (event_name == "Unequip" && event_id >= 0);
         if (use_virtual_context)
         {
             const auto context_start = std::chrono::steady_clock::now();
@@ -3091,6 +3536,8 @@ namespace animation::behavior_graph::panel_clip_projection
         {
             return refuse_loaded("private-prng-unreadable");
         }
+        if (a_pre && generic_application)
+            log_generic_context_application(*a_pre, *generic_application, event_name, actor_id, request);
 
         static const REL::Relocation<PredictOnGraph> predict{ REL::ID(63595) };
         bool returned = false;
