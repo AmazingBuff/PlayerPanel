@@ -1,8 +1,34 @@
 # 上机测试与崩溃隔离
 
-[v248 独立 W1 世界参照](#v248) · [v247 私有壳虚拟前置语境](#v247) · [v246 私有壳预测](#v246) · [v245 scan-only 诊断](#v245) · [v244 3B 扩大扫描](#v244) · [v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
+[v249 3B 声明方向正式签收](#v249) · [v248 独立 W1 世界参照](#v248) · [v247 私有壳虚拟前置语境](#v247) · [v246 私有壳预测](#v246) · [v245 scan-only 诊断](#v245) · [v244 3B 扩大扫描](#v244) · [v243 3B 预测调用](#v243) · [v242 3B 检查](#v242) · [WinDbg 指令采集](#windbg) · [v241 原生查询](#v241) · [v238 五组检查](#v238) · [六份测试配置](#profiles) · [新增探针与崩溃隔离](#probe-isolation)
 
 正常复测先跑 02。保持同一 DLL、存档、动作包和加载顺序。每次切换配置先备份 `CharacterPanel.log` 和实际 INI，完全退出游戏再重启。记录构建、请求号、前后双手、实际绑定、可见交接和关包后表现。保留录像时间点，不覆盖原存档。崩溃时暂停该组，先按[隔离条例](#probe-isolation)保存现场。
+
+<a id="v249"></a>
+
+## v249 · 声明方向级 3B 正式签收（N0 无查询对照 + 3×3 重复 trial，`C-3B-SIGNOFF v1`）
+
+**已上机并正式签收（2026-12-27，4 次独立冷启动）：`PASS (DIR-UNEQUIP-M2, C-3B-SIGNOFF v1)`**。冻结契约：[C-3B-SIGNOFF v1](diagnostics/native-query-v249-contract-20261227/README.md)（`889c2bf`，冻结后 §1–§7 未改）；代码提交 `7a3942a`，构建标识 `CharacterPanel-scenegraph-v249-signoff-20261227-7a3942a209-cl94faaed0c6-20261227T042036Z`（无 `+dirty`），DLL SHA-256 `74C8A04D…B2F`。归档总报告：[native-query-v249-20261227](diagnostics/native-query-v249-20261227/README.md)。
+
+实测摘要：会话 0（N0 档）`N0-PASS`（0 prediction、0 `SIGNOFF WINDOW`，3 段 W1 主动收鞘均为 `animations\1hm_unequip.hkx` `speed=1.0`）；会话 1/2/3（SIGNOFF 档）分别 `SESSION-PASS`，有效窗口 `2 / 2 / 3`（共 7 个窗口、21 次 63595 预测），每窗口 3 个独立私有壳 trial 结果严格 `TRIAL-IDENTICAL`（`1HM_Unequip` / `Animations\1HM_Unequip.hkx` / `base-index=75` / `weight`=`+1.0`），与 W1 一致且输入去面板化（`hand-source=previous`、`query-source=intent-fixed-unequip`、真实右手 `source-hands` 右组为 0）。L1 全过（33/33 `snapshot` 满足 `equal=true changed=none oar-active-paths-equal=true active-node-ids-equal=true`、44/44 `after-cleanup` 全 `stable`、0 `refused` / `circuit-open` / `[E]`）。**范围限定**：仅签收 `DIR-UNEQUIP-M2` 方向级过渡选片（站立非潜行右剑 1 + 左法术 9），不是 M2 整段无私有图替代，不是全范围替代，未在 3B 侧求值 OAR 条件。
+
+- [x] **两档 INI（由分析代理用脚本切换，用户不改文件）**：
+  - 档 N0（仅会话 0）：`[Experiment]` `NativeQueryPredictionProbe=false`、`NativeQueryPredictionTrials=1`、`NativeQueryWorldRefProbe=true`（INI SHA-256 `70C0D109…D37`）。
+  - 档 SIGNOFF（会话 1/2/3）：`NativeQueryPredictionProbe=true`、`NativeQueryPredictionTrials=3`、`NativeQueryWorldRefProbe=true`（INI SHA-256 `11FB8E83…40ED`）。
+  - 公共项：`IndependentGraph=off`、`PanelClipProjection=true`、`PanelClipProjectionShell=separate`、`PanelClipProjectionModeGate=looping`、`NativeQueryProbe=true`、`NativeQueryPredictionGateProbe=true`、`SourceTimeline=off`、`ClipActivateWatch=false`、`WorldEquipProbe=false`、`[Diagnostics] DetailedAnimationTrace=true`。
+- [x] **用户上机步骤**：
+  - **会话 0（N0）**：第三人称站立非潜行，右手单手剑已拔出持出站稳 2 秒 → 收鞘键收鞘原地等 4 秒 → 拔刀键拔出站稳 2 秒 → 再收鞘原地等 4 秒 → 正常退出回复「第 0 次测完」。
+  - **会话 1/2/3（SIGNOFF，每次相同）**：先 2 次关包主动收鞘 W1（持出站稳 2 秒 → 收鞘等 4 秒 → 拔出站稳 2 秒 → 收鞘等 4 秒）；再 2 次开包卸右手剑（从鞘内按拔刀键拔出站稳 1 秒 → 第 1 次开包卸下右手剑**保持开包约 3 秒** → 关包等 2 秒 → 重新装备并拔出站稳 2 秒 → 第 2 次开包卸下右手剑**保持开包约 3 秒** → 关包等 2 秒）→ 正常退出回复「第 X 次测完」。
+  - **防覆盖闭环**：每次退出后必须等分析代理归档日志/INI 并回复「可以启动下一次游戏」后才能再开游戏（SKSE 每次启动会覆盖 `CharacterPanel.log`）。辅助脚本位于 `dist/native-query-v249-20261227/`（`archive-and-switch.py`、`switch-ini.ps1`）。
+- [x] **离线判读**：
+  ```powershell
+  # 单会话（退出码：PASS=0，NOT-OBSERVED=2，FAIL=1，INVALID-CONFIG=3）
+  python tools/native_query_v249_verdict.py --session <归档.log> --ini <同名.ini> --expect-mode n0|signoff
+  # 跨会话正式签收（退出码：PASS=0，FAIL=1，NOT-OBSERVED=2）
+  python tools/native_query_v249_verdict.py --archive-dir docs/diagnostics/native-query-v249-20261227 --json verdict.json
+  ```
+  - 永久失败原则：任何有效配置归档会话判 `FAIL`（含 `TRIAL-DIVERGENT`、`CONTEXT-REFUSED`、`INPUT-SOURCE-VIOLATION`、`REAL-RIGHT-HAND-NOT-EMPTY`、`WINDOW-MISMATCH`、L1/W1 失败、P-3 新观测字段 `false` 等）即整体永久 `FAIL`，补跑不翻 PASS；缺对照类 `NOT-OBSERVED` 可补新冷启动（递增 `run4.log` 等命名）补足。
+- [x] **回退方法**：见归档报告 §5。日常游玩若不想每次开包跑 1.1 s 的 3-trial 实验预测，退出游戏后运行 `dist/native-query-v249-20261227/switch-ini.ps1 -Mode n0`（或把 `NativeQueryPredictionProbe` 改 `false`），或从 `dist/deploy-backup-20261227-v248-v249pre/` 恢复 v248 三件套。
 
 <a id="v248"></a>
 

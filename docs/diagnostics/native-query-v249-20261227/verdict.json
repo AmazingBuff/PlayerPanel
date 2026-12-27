@@ -1,0 +1,122 @@
+{
+  "verdict": "PASS (DIR-UNEQUIP-M2, C-3B-SIGNOFF v1)",
+  "n0_process_pass": true,
+  "valid_n0_count": 1,
+  "valid_signoff_count": 3,
+  "b_n0_values": [
+    "animations\\1hm_unequip.hkx"
+  ],
+  "b_sign_values": [
+    "animations\\1hm_unequip.hkx"
+  ],
+  "permanent_failures": [],
+  "invalid_configs": [],
+  "sessions": [
+    {
+      "log": "run0-n0.log",
+      "ini": "run0-n0.ini",
+      "expect_mode": "n0",
+      "verdict": "N0-PASS",
+      "mtime": 1798346849.557034,
+      "start_s": 45745.351,
+      "end_s": 46004.589,
+      "B_N0": "animations\\1hm_unequip.hkx",
+      "B_sign": "animations\\1hm_unequip.hkx",
+      "failure_codes": [],
+      "counts": {
+        "pred": 0,
+        "signoff": 0,
+        "wref": 79,
+        "W1": 3,
+        "w1_no_transition": 0,
+        "valid_windows": 0,
+        "aborted_pending": 0,
+        "env_gate": 0,
+        "out_of_scope_windows": 0,
+        "context_refused": 0
+      },
+      "config_mismatches": []
+    },
+    {
+      "log": "run1.log",
+      "ini": "run1.ini",
+      "expect_mode": "signoff",
+      "verdict": "SESSION-PASS",
+      "mtime": 1798347563.5520515,
+      "start_s": 46405.396,
+      "end_s": 46737.696,
+      "B_N0": null,
+      "B_sign": "animations\\1hm_unequip.hkx",
+      "failure_codes": [],
+      "counts": {
+        "pred": 33,
+        "signoff": 3,
+        "wref": 166,
+        "W1": 2,
+        "w1_no_transition": 0,
+        "valid_windows": 2,
+        "aborted_pending": 0,
+        "env_gate": 0,
+        "out_of_scope_windows": 0,
+        "context_refused": 0
+      },
+      "config_mismatches": []
+    },
+    {
+      "log": "run2.log",
+      "ini": "run2.ini",
+      "expect_mode": "signoff",
+      "verdict": "SESSION-PASS",
+      "mtime": 1798350084.0595963,
+      "start_s": 48469.758,
+      "end_s": 49263.742,
+      "B_N0": null,
+      "B_sign": "animations\\1hm_unequip.hkx",
+      "failure_codes": [],
+      "counts": {
+        "pred": 33,
+        "signoff": 3,
+        "wref": 143,
+        "W1": 3,
+        "w1_no_transition": 0,
+        "valid_windows": 2,
+        "aborted_pending": 0,
+        "env_gate": 0,
+        "out_of_scope_windows": 0,
+        "context_refused": 0
+      },
+      "config_mismatches": []
+    },
+    {
+      "log": "run3.log",
+      "ini": "run3.ini",
+      "expect_mode": "signoff",
+      "verdict": "SESSION-PASS",
+      "mtime": 1798351008.0804186,
+      "start_s": 49763.952,
+      "end_s": 50176.538,
+      "B_N0": null,
+      "B_sign": "animations\\1hm_unequip.hkx",
+      "failure_codes": [],
+      "counts": {
+        "pred": 55,
+        "signoff": 5,
+        "wref": 188,
+        "W1": 3,
+        "w1_no_transition": 0,
+        "valid_windows": 3,
+        "aborted_pending": 0,
+        "env_gate": 0,
+        "out_of_scope_windows": 0,
+        "context_refused": 0
+      },
+      "config_mismatches": []
+    }
+  ],
+  "missing": {
+    "valid N0-PASS sessions": "1/1",
+    "SESSION-PASS sessions": "3/3",
+    "non_pass_sessions": []
+  },
+  "exit_code": 0
+}

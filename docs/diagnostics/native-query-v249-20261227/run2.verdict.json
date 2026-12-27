@@ -1,0 +1,182 @@
+{
+  "log": "E:\\SkyrimTools\\Proj\\CharacterPanel\\docs\\diagnostics\\native-query-v249-20261227\\run2.log",
+  "ini": "E:\\SkyrimTools\\Proj\\CharacterPanel\\docs\\diagnostics\\native-query-v249-20261227\\run2.ini",
+  "expect_mode": "signoff",
+  "identity": [
+    "CharacterPanel-scenegraph-v249-signoff-20261227-7a3942a209-cl94faaed0c6-20261227T042036Z"
+  ],
+  "start_s": 48469.758,
+  "end_s": 49263.742,
+  "config_mismatches": [],
+  "L1": {
+    "pass": true,
+    "p2": [],
+    "p3": [],
+    "p5": [],
+    "w1_fails": [],
+    "after_cleanup_count": 12,
+    "crash_files_reference": [],
+    "crash_hits": []
+  },
+  "l1_ok": true,
+  "p2": [],
+  "p3": [],
+  "p5": [],
+  "w1_fails": [],
+  "w_list": [
+    {
+      "segment": 2,
+      "line_no": 107,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 1.4667,
+      "main_dur_ms": 2284,
+      "main_t_ms": 0,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx"
+    },
+    {
+      "segment": 3,
+      "line_no": 134,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 1.4667,
+      "main_dur_ms": 2331,
+      "main_t_ms": 0,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx"
+    },
+    {
+      "segment": 5,
+      "line_no": 153,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 1.4667,
+      "main_dur_ms": 2290,
+      "main_t_ms": 0,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx"
+    }
+  ],
+  "w1_out_of_scope_segments": [
+    {
+      "segment": 1,
+      "line_no": 74,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0
+    },
+    {
+      "segment": 4,
+      "line_no": 141,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0
+    },
+    {
+      "segment": 6,
+      "line_no": 908,
+      "trigger-source": "pause-resume",
+      "r-type": 0,
+      "l-type": 9,
+      "r-eq": 1
+    },
+    {
+      "segment": 7,
+      "line_no": 1712,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0
+    },
+    {
+      "segment": 8,
+      "line_no": 2356,
+      "trigger-source": "pause-resume",
+      "r-type": 0,
+      "l-type": 9,
+      "r-eq": 1
+    }
+  ],
+  "counts": {
+    "pred": 33,
+    "signoff": 3,
+    "wref": 143,
+    "W1": 3,
+    "w1_no_transition": 0,
+    "valid_windows": 2,
+    "aborted_pending": 0,
+    "env_gate": 0,
+    "out_of_scope_windows": 0,
+    "context_refused": 0
+  },
+  "global_safety_ok": true,
+  "non_declared_observations": [
+    {
+      "request": 4,
+      "line_no": 1222,
+      "query-event": "WeapEquip",
+      "trial": 1,
+      "virtual-context": "off",
+      "records": [
+        [
+          "DG_1hmEquip",
+          "Animations\\1HM_Equip.hkx"
+        ]
+      ]
+    },
+    {
+      "request": 4,
+      "line_no": 1232,
+      "query-event": "WeapEquip",
+      "trial": 2,
+      "virtual-context": "off",
+      "records": [
+        [
+          "DG_1hmEquip",
+          "Animations\\1HM_Equip.hkx"
+        ]
+      ]
+    },
+    {
+      "request": 4,
+      "line_no": 1242,
+      "query-event": "WeapEquip",
+      "trial": 3,
+      "virtual-context": "off",
+      "records": [
+        [
+          "DG_1hmEquip",
+          "Animations\\1HM_Equip.hkx"
+        ]
+      ]
+    }
+  ],
+  "B_sign": "animations\\1hm_unequip.hkx",
+  "exit_code": 0,
+  "windows": {
+    "valid_windows": 2,
+    "context_refused": [],
+    "window_aborted_pending": [],
+    "env_gate_refused": [],
+    "out_of_scope_windows": [],
+    "details": [
+      {
+        "request": 2,
+        "status": "VALID",
+        "line_no": 503
+      },
+      {
+        "request": 6,
+        "status": "VALID",
+        "line_no": 2047
+      }
+    ]
+  },
+  "perm_details": [],
+  "verdict": "SESSION-PASS",
+  "failure_codes": [],
+  "overall_or_session": "SESSION-PASS"
+}

@@ -1,0 +1,91 @@
+{
+  "log": "E:\\SkyrimTools\\Proj\\CharacterPanel\\docs\\diagnostics\\native-query-v249-20261227\\run0-n0.log",
+  "ini": "E:\\SkyrimTools\\Proj\\CharacterPanel\\docs\\diagnostics\\native-query-v249-20261227\\run0-n0.ini",
+  "expect_mode": "n0",
+  "identity": [
+    "CharacterPanel-scenegraph-v249-signoff-20261227-7a3942a209-cl94faaed0c6-20261227T042036Z"
+  ],
+  "start_s": 45745.351,
+  "end_s": 46004.589,
+  "config_mismatches": [],
+  "L1": {
+    "pass": true,
+    "p2": [],
+    "p3": [],
+    "p5": [],
+    "w1_fails": [],
+    "after_cleanup_count": 0,
+    "crash_files_reference": [],
+    "crash_hits": []
+  },
+  "l1_ok": true,
+  "p2": [],
+  "p3": [],
+  "p5": [],
+  "w1_fails": [],
+  "w_list": [
+    {
+      "segment": 2,
+      "line_no": 100,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 1.4667,
+      "main_dur_ms": 2367,
+      "main_t_ms": 0,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx"
+    },
+    {
+      "segment": 3,
+      "line_no": 127,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 1.4667,
+      "main_dur_ms": 2370,
+      "main_t_ms": 0,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx"
+    },
+    {
+      "segment": 4,
+      "line_no": 154,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 1.4667,
+      "main_dur_ms": 2371,
+      "main_t_ms": 0,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx"
+    }
+  ],
+  "w1_out_of_scope_segments": [
+    {
+      "segment": 1,
+      "line_no": 74,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0
+    }
+  ],
+  "counts": {
+    "pred": 0,
+    "signoff": 0,
+    "wref": 79,
+    "W1": 3,
+    "w1_no_transition": 0,
+    "valid_windows": 0,
+    "aborted_pending": 0,
+    "env_gate": 0,
+    "out_of_scope_windows": 0,
+    "context_refused": 0
+  },
+  "global_safety_ok": true,
+  "non_declared_observations": [],
+  "B_sign": "animations\\1hm_unequip.hkx",
+  "exit_code": 0,
+  "verdict": "N0-PASS",
+  "B_N0": "animations\\1hm_unequip.hkx",
+  "failure_codes": [],
+  "overall_or_session": "N0-PASS"
+}

@@ -1,0 +1,9 @@
+==============================================================================
+N0-PROCESS-PASS: True  |  valid N0-PASS sessions: 1/1  |  SESSION-PASS sessions: 3/3
+B_N0 values: ['animations\\1hm_unequip.hkx']  |  B_sign values: ['animations\\1hm_unequip.hkx']
+  run0-n0.log          [n0     ] N0-PASS windows=0 W1=3
+  run1.log             [signoff] SESSION-PASS windows=2 W1=2
+  run2.log             [signoff] SESSION-PASS windows=2 W1=3
+  run3.log             [signoff] SESSION-PASS windows=3 W1=3
+VERDICT: PASS (DIR-UNEQUIP-M2, C-3B-SIGNOFF v1)
+==============================================================================
