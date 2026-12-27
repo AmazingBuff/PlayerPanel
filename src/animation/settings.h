@@ -161,6 +161,9 @@ namespace animation
     // C-3B-WREF v1 (2026-12-27, default off): read-only non-paused world clip tracker
     // feeding independent W1/W2 reference sampling. Never dispatches or writes.
     [[nodiscard]] bool native_query_world_ref_probe();
+    // C-3B-SIGNOFF v1 (2026-12-27): 1 = single prediction trial per window (default),
+    // 3 = three independent private-shell trials in the same frozen window.
+    [[nodiscard]] int native_query_prediction_trials();
     // 2026-12-08 A/B: `weapon-type` (default, the shipped 4/4 pre-write) or `observed` (the 4/0
     // group, which keeps the source graph's own iRightHandEquipped). Restart after changing.
     [[nodiscard]] behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_equipped();

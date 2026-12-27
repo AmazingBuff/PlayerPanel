@@ -2,6 +2,7 @@
 // Created by AmazingBuff on 2026/10/20.
 //
 #include "animation/settings.h"
+#include "animation/native_query_policy.h"
 #include <SimpleIni.h>
 PLUGIN_NAMESPACE_BEGIN
 namespace animation
@@ -53,6 +54,7 @@ namespace
     bool g_native_query_prediction_gate_probe = false;
     bool g_native_query_prediction_probe = false;
     bool g_native_query_world_ref_probe = false;
+    int g_native_query_prediction_trials = 1;
     // 2026-12-08 A/B: which value the standing-equip projection pre-writes into
     // iRightHandEquipped. The retest contract asks for one run per value with everything else
     // held constant, so the two logs differ only in this word.
@@ -136,6 +138,8 @@ void load_settings()
     g_native_query_prediction_gate_probe = ini.GetBoolValue("Experiment", "NativeQueryPredictionGateProbe", false);
     g_native_query_prediction_probe = ini.GetBoolValue("Experiment", "NativeQueryPredictionProbe", false);
     g_native_query_world_ref_probe = ini.GetBoolValue("Experiment", "NativeQueryWorldRefProbe", false);
+    g_native_query_prediction_trials = native_query::normalize_prediction_trials(
+        static_cast<int>(ini.GetLongValue("Experiment", "NativeQueryPredictionTrials", 1)));
     char const* const projection_equipped = ini.GetValue("Experiment", "PanelClipProjectionEquipped", "weapon-type");
     std::optional<behavior_graph::panel_clip_projection::EquippedWriteMode> const parsed_projection_equipped =
         behavior_graph::panel_clip_projection::parse_equipped_write_mode(
@@ -203,6 +207,7 @@ void load_settings()
     logger::info("EXPERIMENT setting NativeQueryMatrixProbe={}", g_native_query_matrix_probe);
     logger::info("EXPERIMENT setting NativeQueryPredictionGateProbe={}", g_native_query_prediction_gate_probe);
     logger::info("EXPERIMENT setting NativeQueryPredictionProbe={}", g_native_query_prediction_probe);
+    logger::info("EXPERIMENT setting NativeQueryPredictionTrials={}", g_native_query_prediction_trials);
     logger::info("EXPERIMENT setting NativeQueryWorldRefProbe={}", g_native_query_world_ref_probe);
     logger::info("EXPERIMENT setting PanelClipProjection={} equipped-write={}", g_panel_clip_projection,
         behavior_graph::panel_clip_projection::equipped_write_mode_name(g_panel_clip_projection_equipped));
@@ -275,6 +280,7 @@ bool native_query_matrix_probe() { return g_native_query_matrix_probe; }
 bool native_query_prediction_gate_probe() { return g_native_query_prediction_gate_probe; }
 bool native_query_prediction_probe() { return g_native_query_prediction_probe; }
 bool native_query_world_ref_probe() { return g_native_query_world_ref_probe; }
+int native_query_prediction_trials() { return g_native_query_prediction_trials; }
 behavior_graph::panel_clip_projection::EquippedWriteMode panel_clip_projection_equipped()
 {
     return g_panel_clip_projection_equipped;

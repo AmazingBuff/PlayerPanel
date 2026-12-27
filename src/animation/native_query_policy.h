@@ -630,5 +630,12 @@ namespace animation::native_query
         bool being_ridden = false;
         std::optional<bool> has_bound_weapon;
     };
+
+    // C-3B-SIGNOFF v1 (2026-12-27, contract section 3.1): only exact raw value 3 enables
+    // three-trial frozen-window repeat probing; every other raw integer normalizes to 1.
+    [[nodiscard]] inline constexpr int normalize_prediction_trials(int raw) noexcept
+    {
+        return raw == 3 ? 3 : 1;
+    }
 }
 PLUGIN_NAMESPACE_END

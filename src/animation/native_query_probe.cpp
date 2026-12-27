@@ -20,6 +20,7 @@
 #include "animation/native_query_probe.h"
 
 #include "animation/native_query_policy.h"
+#include "animation/oar/hooks.h"
 #include "animation/behavior_graph/panel_clip_projection.h"
 #include "animation/settings.h"
 
@@ -1640,6 +1641,14 @@ namespace animation
             std::vector<std::uint16_t> bindings;
             bool variable_words_readable = false;
             std::vector<std::int32_t> variable_words;
+            // C-3B-SIGNOFF v1 (section 3.3): observation-only fields; deliberately NOT part
+            // of same_prediction_state / prediction_state_diff circuit-breaker semantics.
+            bool queue_head32_readable = false;
+            std::uint64_t queue_head32_hash = 0;
+            bool active_node_ids_readable = true;
+            std::uint64_t active_node_ids_hash = 0;
+            bool active_oar_readable = true;
+            std::uint64_t active_oar_hash = 0;
         };
 
         bool same_prediction_state(PredictionCallState const& a_lhs, PredictionCallState const& a_rhs)
@@ -1825,14 +1834,98 @@ namespace animation
                         result.variable_words.push_back(words.data()[w].i);
                 }
             }
+
+            // Observation-only read-only hashes (contract section 3.2 item 1 and section 3.3).
+            auto hash_bytes = [](void const* a_data, std::size_t a_size, std::uint64_t a_hash) noexcept {
+                auto const* bytes = static_cast<unsigned char const*>(a_data);
+                for (std::size_t b = 0; b < a_size; ++b)
+                    a_hash = (a_hash ^ bytes[b]) * 1099511628211ull;
+                return a_hash;
+            };
+            auto hash_value = [&hash_bytes](auto const& a_value, std::uint64_t a_hash) noexcept {
+                return hash_bytes(&a_value, sizeof(a_value), a_hash);
+            };
+            auto hash_string = [&hash_bytes, &hash_value](std::string_view a_text, std::uint64_t a_hash) noexcept {
+                const std::uint64_t length = static_cast<std::uint64_t>(a_text.size());
+                a_hash = hash_value(length, a_hash);
+                return hash_bytes(a_text.data(), a_text.size(), a_hash);
+            };
+
+            // Same source as SourceControl::source_snapshot: graph->characterInstance.eventQueue.get().
+            void const* const queue = graph->characterInstance.eventQueue.get();
+            if (queue && readable(queue, 32))
+            {
+                std::array<unsigned char, 32> head{};
+                std::memcpy(head.data(), queue, head.size());
+                result.queue_head32_hash = hash_bytes(head.data(), head.size(), 14695981039346656037ull);
+                result.queue_head32_readable = true;
+            }
+
+            constexpr std::uint64_t unreadable_node_marker = 0xdeadbeefcafebabeull;
+            std::uint64_t ids_hash = 14695981039346656037ull;
+            for (std::int32_t i = 0; i < size; ++i)
+            {
+                auto const* node = nodes->data()[i].nodeClone;
+                const std::uintptr_t slot = static_cast<std::uintptr_t>(i);
+                const std::uintptr_t node_address = reinterpret_cast<std::uintptr_t>(node);
+                ids_hash = hash_value(slot, ids_hash);
+                ids_hash = hash_value(node_address, ids_hash);
+                if (!node || !readable(node, 0x44))
+                {
+                    result.active_node_ids_readable = false;
+                    ids_hash = hash_value(unreadable_node_marker, ids_hash);
+                }
+                else
+                {
+                    std::uint16_t node_id = 0;
+                    std::memcpy(&node_id, reinterpret_cast<std::byte const*>(node) + 0x40, sizeof(node_id));
+                    ids_hash = hash_value(node_id, ids_hash);
+                }
+            }
+            result.active_node_ids_hash = ids_hash;
+
+            const auto clip_type = RE::VTABLE_hkbClipGenerator[0].address();
+            std::size_t clip_count = 0;
+            std::uint64_t oar_hash = 14695981039346656037ull;
+            for (std::int32_t i = 0; i < size && clip_count < 32; ++i)
+            {
+                auto const* node = nodes->data()[i].nodeClone;
+                if (!node || !readable(node, sizeof(void*))) continue;
+                if (first_qword(node) != clip_type) continue;
+                if (!readable(node, sizeof(RE::hkbClipGenerator)))
+                {
+                    result.active_oar_readable = false;
+                    continue;
+                }
+                auto const* clip = static_cast<RE::hkbClipGenerator const*>(node);
+                const auto info = oar::current_clip_replacement(clip);
+                const std::uint16_t binding_index = clip->animationBindingIndex;
+                oar_hash = hash_value(binding_index, oar_hash);
+                oar_hash = hash_string(info.path, oar_hash);
+                oar_hash = hash_string("|", oar_hash);
+                oar_hash = hash_string(info.variant, oar_hash);
+                ++clip_count;
+            }
+            oar_hash = hash_value(static_cast<std::uint64_t>(clip_count), oar_hash);
+            result.active_oar_hash = oar_hash;
             return result;
         }
 
         void log_prediction_refused(NativeQueryProbeContext const& context,
             RE::BSFixedString const* event, std::int32_t a_event_id, std::string_view a_reason,
             std::string_view a_query_event = {}, std::int32_t a_query_event_id = -1,
-            std::string_view a_query_source = "none")
+            std::string_view a_query_source = "none", int a_trial = 0, int a_trials = 0)
         {
+            if (a_trials > 0)
+            {
+                logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} phase=refused "
+                    "scope=real-actor mode=private-shell event='{}' panel-event='{}' event-id={} reason={} "
+                    "prediction-called=false query-event='{}' query-event-id={} query-source={} trial={} trials={}",
+                    context.actor_id, context.request, context.source_generation, event ? event->c_str() : "",
+                    context.panel_event, a_event_id, a_reason, a_query_event, a_query_event_id, a_query_source,
+                    a_trial, a_trials);
+                return;
+            }
             logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} phase=refused "
                 "scope=real-actor mode=private-shell event='{}' panel-event='{}' event-id={} reason={} "
                 "prediction-called=false query-event='{}' query-event-id={} query-source={}",
@@ -2112,134 +2205,155 @@ namespace animation
             }
 
             // Run 63595 on a fresh private shell outside manager->updateLock; world snapshots bracket it.
-            // v248 contract section 3.1: Unequip virtual hand types come from pre-action
-            // context.previous_hands classified as GraphHandType (never 597 codes or P override_hands).
-            namespace pcp = behavior_graph::panel_clip_projection;
-            std::int32_t virtual_pre_right_type = 0;
-            std::int32_t virtual_pre_left_type = 0;
-            std::array<std::uint32_t, 2> virtual_pre_hands{ 0, 0 };
-            pcp::PrivateShellPrediction pred;
-            bool pre_refusal = false;
-            if (query_event == "Unequip" && query_event_id >= 0 && want_unequip)
+            // C-3B-SIGNOFF v1: N0 baseline marker once per admitted request (no prediction),
+            // then trials independent private-shell runs (trials normalized to 1 or 3).
+            const int trials = nq::normalize_prediction_trials(animation::native_query_prediction_trials());
+            logger::info("SIGNOFF WINDOW N0 actor={:08x} request={} source-generation={} trials={} "
+                "query-event='{}' query-source={} phase=n0-baseline words-count={} "
+                "queue-head32-readable={} queue-head32=0x{:016x} active-nodes-count={} active-bindings-count={}",
+                context.actor_id, context.request, context.source_generation, trials,
+                query_event, query_source, before.variable_words.size(),
+                before.queue_head32_readable ? "true" : "false", before.queue_head32_hash,
+                before.active_nodes_size, before.bindings.size());
+            for (int trial = 1; trial <= trials; ++trial)
             {
-                virtual_pre_hands = context.previous_hands;
-                if (!context.has_previous || context.previous_hands[0] == 0)
+                // v248 contract section 3.1: Unequip virtual hand types come from pre-action
+                // context.previous_hands classified as GraphHandType (never 597 codes or P override_hands).
+                namespace pcp = behavior_graph::panel_clip_projection;
+                std::int32_t virtual_pre_right_type = 0;
+                std::int32_t virtual_pre_left_type = 0;
+                std::array<std::uint32_t, 2> virtual_pre_hands{ 0, 0 };
+                pcp::PrivateShellPrediction pred;
+                bool pre_refusal = false;
+                if (query_event == "Unequip" && query_event_id >= 0 && want_unequip)
                 {
-                    pred.reason = "private-pre-hand-source-missing";
-                    pre_refusal = true;
-                }
-                else
-                {
-                    pcp::EquipmentHands hands{ {
-                        { context.previous_hands[0], graph_hand_type_of_form(context.previous_hands[0]) },
-                        { context.previous_hands[1], graph_hand_type_of_form(context.previous_hands[1]) },
-                    } };
-                    hands = pcp::graph_hands(hands);
-                    virtual_pre_right_type = static_cast<std::int32_t>(hands[pcp::Right_Hand].type);
-                    virtual_pre_left_type = static_cast<std::int32_t>(hands[pcp::Left_Hand].type);
-                    if (virtual_pre_right_type < 0 || virtual_pre_left_type < 0)
+                    virtual_pre_hands = context.previous_hands;
+                    if (!context.has_previous || context.previous_hands[0] == 0)
                     {
-                        pred.reason = "private-pre-hand-unknown";
+                        pred.reason = "private-pre-hand-source-missing";
                         pre_refusal = true;
                     }
+                    else
+                    {
+                        pcp::EquipmentHands hands{ {
+                            { context.previous_hands[0], graph_hand_type_of_form(context.previous_hands[0]) },
+                            { context.previous_hands[1], graph_hand_type_of_form(context.previous_hands[1]) },
+                        } };
+                        hands = pcp::graph_hands(hands);
+                        virtual_pre_right_type = static_cast<std::int32_t>(hands[pcp::Right_Hand].type);
+                        virtual_pre_left_type = static_cast<std::int32_t>(hands[pcp::Left_Hand].type);
+                        if (virtual_pre_right_type < 0 || virtual_pre_left_type < 0)
+                        {
+                            pred.reason = "private-pre-hand-unknown";
+                            pre_refusal = true;
+                        }
+                    }
                 }
-            }
-            if (!pre_refusal)
-            {
-                pred = pcp::predict_on_private_shell(
-                    *graph_ptr, query_event, query_event_id, context.actor_id, context.request,
-                    virtual_pre_right_type, virtual_pre_left_type, virtual_pre_hands);
-            }
+                if (!pre_refusal)
+                {
+                    pred = pcp::predict_on_private_shell(
+                        *graph_ptr, query_event, query_event_id, context.actor_id, context.request,
+                        virtual_pre_right_type, virtual_pre_left_type, virtual_pre_hands);
+                }
 
-            PredictionCallState after;
-            {
-                const RE::BSSpinLockGuard guard(runtime.updateLock);
-                after = capture_prediction_call_state(
-                    manager.get(), snapshot, event_id, template_scan.behavior_graphs);
-            }
+                PredictionCallState after;
+                {
+                    const RE::BSSpinLockGuard guard(runtime.updateLock);
+                    after = capture_prediction_call_state(
+                        manager.get(), snapshot, event_id, template_scan.behavior_graphs);
+                }
 
-            if (!pred.called)
-            {
-                if (template_scan_ran && !same_prediction_state(before, after))
+                if (!pred.called)
+                {
+                    if (template_scan_ran && !same_prediction_state(before, after))
+                    {
+                        s_private_circuit_open.store(true, std::memory_order_relaxed);
+                        logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} "
+                            "phase=circuit-open scope=real-actor reason=world-snapshot-changed-during-prepare changed={}",
+                            context.actor_id, context.request, context.source_generation,
+                            prediction_state_diff(before, after));
+                    }
+                    const bool contract_prefixed =
+                        pred.reason.rfind("private-pre-", 0) == 0 ||
+                        pred.reason.rfind("private-default-", 0) == 0 ||
+                        pred.reason.rfind("private-intent-", 0) == 0 ||
+                        pred.reason == "sync-bindings-failed";
+                    const std::string reason = contract_prefixed ? safe_token(pred.reason) : "private-shell-" + safe_token(pred.reason);
+                    log_prediction_refused(context, event, event_id, reason, query_event, query_event_id, query_source, trial, trials);
+                    return;
+                }
+
+                const bool world_equal = same_prediction_state(before, after);
+                const bool source_control_ok = pred.source_control_ok;
+                const bool equal = world_equal && source_control_ok;
+                std::string changed = prediction_state_diff(before, after);
+                if (!source_control_ok)
+                {
+                    if (changed != "none" && !changed.empty()) changed += ',';
+                    else changed.clear();
+                    changed += "source-control";
+                }
+
+                logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} phase=call "
+                    "scope=real-actor mode=private-shell event='{}' panel-event='{}' event-id={} "
+                    "query-event='{}' query-event-id={} query-source={} "
+                    "gate-reason=ok prediction-called=true returned={} count={} truncated={} "
+                    "snapshot-equal={} world-snapshot-equal={} source-control-ok={} "
+                    "private-prng-readable={} private-prng-changed={} elapsed-us={} virtual-context={} "
+                    "pre-graph-types=({},{}) pre-equip-types=({},{}) pre-hands=({:08x},{:08x}) hand-source={} "
+                    "load-us={} activate-us={} context-us={} predict-us={} index-us={} total-shell-us={} trial={} trials={}",
+                    context.actor_id, context.request, context.source_generation, event ? event->c_str() : "",
+                    context.panel_event, event_id, query_event, query_event_id, query_source,
+                    pred.returned, pred.count, pred.truncated, equal, world_equal, source_control_ok,
+                    pred.private_prng_readable, pred.private_prng_changed, pred.elapsed_us,
+                    pred.virtual_context_used ? "on" : "off",
+                    pred.consumed_pre_right_graph_type, pred.consumed_pre_left_graph_type,
+                    pred.consumed_pre_right_equip_type, pred.consumed_pre_left_equip_type,
+                    pred.consumed_pre_hands[0], pred.consumed_pre_hands[1],
+                    pred.hand_source, pred.load_us, pred.activate_us, pred.context_us,
+                    pred.elapsed_us, pred.index_us, pred.total_shell_us, trial, trials);
+                const bool oar_equal = before.active_oar_readable && after.active_oar_readable &&
+                    before.active_oar_hash == after.active_oar_hash;
+                const bool ids_equal = before.active_node_ids_readable && after.active_node_ids_readable &&
+                    before.active_node_ids_hash == after.active_node_ids_hash;
+                logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} phase=snapshot "
+                    "scope=real-actor mode=private-shell equal={} changed={} "
+                    "oar-active-paths-equal={} active-node-ids-equal={}",
+                    context.actor_id, context.request, context.source_generation, equal,
+                    changed.empty() ? "none" : changed,
+                    oar_equal ? "true" : "false", ids_equal ? "true" : "false");
+                const std::size_t logged = (std::min)(pred.items.size(), static_cast<std::size_t>(nq::PredictionCallRecordLimit));
+                for (std::size_t i = 0; i < logged; ++i)
+                {
+                    auto const& record = pred.items[i];
+                    std::string base_log;
+                    base_log.reserve(record.base_path.size());
+                    for (char ch : record.base_path)
+                    {
+                        const unsigned char byte = static_cast<unsigned char>(ch);
+                        if (ch != '\'' && byte >= 0x20 && byte < 0x7F) base_log += ch;
+                    }
+                    logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} "
+                        "phase=record scope=real-actor mode=private-shell seq={} name='{}' "
+                        "base='{}' base-index={} base-status={} "
+                        "weight=0x{:08x} f1=0x{:08x} f2=0x{:08x} f3=0x{:08x} b0=0x{:02x}",
+                        context.actor_id, context.request, context.source_generation, i,
+                        safe_token(record.name), base_log, record.base_index, record.base_status,
+                        record.weight_bits, record.f1_bits, record.f2_bits,
+                        record.f3_bits, record.flag & 0xFFu);
+                }
+                if (!equal)
                 {
                     s_private_circuit_open.store(true, std::memory_order_relaxed);
                     logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} "
-                        "phase=circuit-open scope=real-actor reason=world-snapshot-changed-during-prepare changed={}",
+                        "phase=circuit-open scope=real-actor reason=world-snapshot-changed changed={}",
                         context.actor_id, context.request, context.source_generation,
-                        prediction_state_diff(before, after));
+                        changed.empty() ? "none" : changed);
+                    return;
                 }
-                const bool contract_prefixed =
-                    pred.reason.rfind("private-pre-", 0) == 0 ||
-                    pred.reason.rfind("private-default-", 0) == 0 ||
-                    pred.reason.rfind("private-intent-", 0) == 0 ||
-                    pred.reason == "sync-bindings-failed";
-                const std::string reason = contract_prefixed ? safe_token(pred.reason) : "private-shell-" + safe_token(pred.reason);
-                log_prediction_refused(context, event, event_id, reason, query_event, query_event_id, query_source);
-                return;
-            }
-
-            const bool world_equal = same_prediction_state(before, after);
-            const bool source_control_ok = pred.source_control_ok;
-            const bool equal = world_equal && source_control_ok;
-            std::string changed = prediction_state_diff(before, after);
-            if (!source_control_ok)
-            {
-                if (changed != "none" && !changed.empty()) changed += ',';
-                else changed.clear();
-                changed += "source-control";
-            }
-
-            logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} phase=call "
-                "scope=real-actor mode=private-shell event='{}' panel-event='{}' event-id={} "
-                "query-event='{}' query-event-id={} query-source={} "
-                "gate-reason=ok prediction-called=true returned={} count={} truncated={} "
-                "snapshot-equal={} world-snapshot-equal={} source-control-ok={} "
-                "private-prng-readable={} private-prng-changed={} elapsed-us={} virtual-context={} "
-                "pre-graph-types=({},{}) pre-equip-types=({},{}) pre-hands=({:08x},{:08x}) hand-source={} "
-                "load-us={} activate-us={} context-us={} predict-us={} index-us={} total-shell-us={}",
-                context.actor_id, context.request, context.source_generation, event ? event->c_str() : "",
-                context.panel_event, event_id, query_event, query_event_id, query_source,
-                pred.returned, pred.count, pred.truncated, equal, world_equal, source_control_ok,
-                pred.private_prng_readable, pred.private_prng_changed, pred.elapsed_us,
-                pred.virtual_context_used ? "on" : "off",
-                pred.consumed_pre_right_graph_type, pred.consumed_pre_left_graph_type,
-                pred.consumed_pre_right_equip_type, pred.consumed_pre_left_equip_type,
-                pred.consumed_pre_hands[0], pred.consumed_pre_hands[1],
-                pred.hand_source, pred.load_us, pred.activate_us, pred.context_us,
-                pred.elapsed_us, pred.index_us, pred.total_shell_us);
-            logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} phase=snapshot "
-                "scope=real-actor mode=private-shell equal={} changed={}",
-                context.actor_id, context.request, context.source_generation, equal,
-                changed.empty() ? "none" : changed);
-            const std::size_t logged = (std::min)(pred.items.size(), static_cast<std::size_t>(nq::PredictionCallRecordLimit));
-            for (std::size_t i = 0; i < logged; ++i)
-            {
-                auto const& record = pred.items[i];
-                std::string base_log;
-                base_log.reserve(record.base_path.size());
-                for (char ch : record.base_path)
-                {
-                    const unsigned char byte = static_cast<unsigned char>(ch);
-                    if (ch != '\'' && byte >= 0x20 && byte < 0x7F) base_log += ch;
-                }
-                logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} "
-                    "phase=record scope=real-actor mode=private-shell seq={} name='{}' "
-                    "base='{}' base-index={} base-status={} "
-                    "weight=0x{:08x} f1=0x{:08x} f2=0x{:08x} f3=0x{:08x} b0=0x{:02x}",
-                    context.actor_id, context.request, context.source_generation, i,
-                    safe_token(record.name), base_log, record.base_index, record.base_status,
-                    record.weight_bits, record.f1_bits, record.f2_bits,
-                    record.f3_bits, record.flag & 0xFFu);
-            }
-            if (!equal)
-            {
-                s_private_circuit_open.store(true, std::memory_order_relaxed);
-                logger::info("ANIMATION NATIVE PREDICTION actor={:08x} request={} source-generation={} "
-                    "phase=circuit-open scope=real-actor reason=world-snapshot-changed changed={}",
-                    context.actor_id, context.request, context.source_generation,
-                    changed.empty() ? "none" : changed);
             }
         }
+
         void probe_resource_query(NativeQueryProbeContext const& context, RE::Actor& source,
             std::uint32_t requested, RE::BSFixedString const* resolved_event)
         {

@@ -239,5 +239,13 @@ int main()
     stale_requests_are_dropped_by_generation();
     condition_table_and_or_groups_follow_the_engine();
     virtual_context_never_fills_unknown_with_zero();
-    std::cout << "native query policy: 10 negative/context cases passed\n";
+    assert(nq::normalize_prediction_trials(0) == 1);
+    assert(nq::normalize_prediction_trials(1) == 1);
+    assert(nq::normalize_prediction_trials(2) == 1);
+    assert(nq::normalize_prediction_trials(3) == 3);
+    assert(nq::normalize_prediction_trials(4) == 1);
+    assert(nq::normalize_prediction_trials(-5) == 1);
+    static_assert(nq::normalize_prediction_trials(3) == 3);
+    static_assert(nq::normalize_prediction_trials(2) == 1);
+    std::cout << "native query policy: 10 negative/context cases + trials normalization passed\n";
 }
