@@ -1,0 +1,1060 @@
+{
+  "tool": "native_query_v250_verdict.py",
+  "schema": "v250-session-verdict-1",
+  "contract": "C-3B-GENCTX v1",
+  "log": "docs\\diagnostics\\native-query-v250-20261227\\run1.log",
+  "ini": "docs\\diagnostics\\native-query-v250-20261227\\run1.ini",
+  "skse_dir": "C:\\Users\\AmazingBuff\\Documents\\My Games\\Skyrim Special Edition\\SKSE",
+  "expect_mode": "signoff",
+  "derived_mode": "signoff",
+  "effective_mode": "signoff",
+  "start_s": 35.534,
+  "end_s": 617.07,
+  "absolute_start": "2026-12-29T00:00:35.534000",
+  "absolute_end": "2026-12-29T00:10:17.070000",
+  "identity": [
+    "CharacterPanel-scenegraph-v250-genctx-20261227-9f9b672aad-cl94faaed0c6-20261228T153605Z"
+  ],
+  "config_mismatches": [],
+  "global_safety_ok": true,
+  "global_safety_issues": [],
+  "crash_hits": [],
+  "failure_codes": [
+    "W1-NO-TRANSITION"
+  ],
+  "failure_subcodes": [],
+  "B_N0_refs": {},
+  "B_N0_conflicts": [],
+  "N0_segments": [],
+  "Keys": [
+    [
+      8,
+      9,
+      8
+    ]
+  ],
+  "KeyBaseMap": {
+    "8,9,8": "animations\\mrh_and_mlh_unequip.hkx"
+  },
+  "KeySignMap": {
+    "8,9,8": 1
+  },
+  "key_valid_window_counts": {
+    "8,9,8": 2
+  },
+  "node_name_match": true,
+  "node_name_match_windows": 2,
+  "node_name_match_records": 6,
+  "seg_key_labels": {
+    "8,9,8": "EQ-A"
+  },
+  "label_seg_key_map": {
+    "EQ-A": [
+      8,
+      9,
+      8
+    ]
+  },
+  "seg_key_label_basis": "observed-W1-order",
+  "windows": [
+    {
+      "P_index": 1,
+      "request": 3,
+      "line_P": 792,
+      "query_source": "intent-default-object",
+      "is_prediction_window": true,
+      "wb_batch_id": null,
+      "wb_seg_key": null,
+      "wb_main_base": null,
+      "wb_sign": null,
+      "wb_segment_count": 0,
+      "w1_missing_ref": true,
+      "w1_context_mixup": false,
+      "input_source_violation": false,
+      "context_refused": false,
+      "duplicate_epoch": false,
+      "complete_trials": 3,
+      "trial_identical": true,
+      "pred_w1_ok": null,
+      "subcodes": [],
+      "node_name_match": false,
+      "node_name_match_counts": [],
+      "valid_window": false,
+      "trial_results": []
+    },
+    {
+      "P_index": 2,
+      "request": 5,
+      "line_P": 1689,
+      "query_source": "intent-default-object",
+      "is_prediction_window": true,
+      "wb_batch_id": null,
+      "wb_seg_key": null,
+      "wb_main_base": null,
+      "wb_sign": null,
+      "wb_segment_count": 0,
+      "w1_missing_ref": true,
+      "w1_context_mixup": false,
+      "input_source_violation": false,
+      "context_refused": false,
+      "duplicate_epoch": false,
+      "complete_trials": 3,
+      "trial_identical": true,
+      "pred_w1_ok": null,
+      "subcodes": [],
+      "node_name_match": false,
+      "node_name_match_counts": [],
+      "valid_window": false,
+      "trial_results": []
+    },
+    {
+      "P_index": 3,
+      "request": 7,
+      "line_P": 2581,
+      "query_source": "intent-default-object",
+      "is_prediction_window": true,
+      "wb_batch_id": 1,
+      "wb_seg_key": [
+        8,
+        9,
+        8
+      ],
+      "wb_main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "wb_sign": 1,
+      "wb_segment_count": 3,
+      "w1_missing_ref": false,
+      "w1_context_mixup": false,
+      "input_source_violation": false,
+      "context_refused": false,
+      "duplicate_epoch": false,
+      "complete_trials": 3,
+      "trial_identical": true,
+      "pred_w1_ok": true,
+      "subcodes": [],
+      "node_name_match": true,
+      "node_name_match_counts": [
+        1,
+        1,
+        1
+      ],
+      "valid_window": true,
+      "trial_results": [
+        {
+          "trial": 1,
+          "pass": true,
+          "count": 1,
+          "returned": "true",
+          "matched_target": true,
+          "target_base_present": true,
+          "other_context_present": false,
+          "cross_domain_contamination": false,
+          "subcodes": [],
+          "node_name_match": true,
+          "node_name_match_count": 1
+        },
+        {
+          "trial": 2,
+          "pass": true,
+          "count": 1,
+          "returned": "true",
+          "matched_target": true,
+          "target_base_present": true,
+          "other_context_present": false,
+          "cross_domain_contamination": false,
+          "subcodes": [],
+          "node_name_match": true,
+          "node_name_match_count": 1
+        },
+        {
+          "trial": 3,
+          "pass": true,
+          "count": 1,
+          "returned": "true",
+          "matched_target": true,
+          "target_base_present": true,
+          "other_context_present": false,
+          "cross_domain_contamination": false,
+          "subcodes": [],
+          "node_name_match": true,
+          "node_name_match_count": 1
+        }
+      ]
+    },
+    {
+      "P_index": 4,
+      "request": 9,
+      "line_P": 3335,
+      "query_source": "intent-default-object",
+      "is_prediction_window": true,
+      "wb_batch_id": 1,
+      "wb_seg_key": [
+        8,
+        9,
+        8
+      ],
+      "wb_main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "wb_sign": 1,
+      "wb_segment_count": 3,
+      "w1_missing_ref": false,
+      "w1_context_mixup": false,
+      "input_source_violation": false,
+      "context_refused": false,
+      "duplicate_epoch": false,
+      "complete_trials": 3,
+      "trial_identical": true,
+      "pred_w1_ok": true,
+      "subcodes": [],
+      "node_name_match": true,
+      "node_name_match_counts": [
+        1,
+        1,
+        1
+      ],
+      "valid_window": true,
+      "trial_results": [
+        {
+          "trial": 1,
+          "pass": true,
+          "count": 1,
+          "returned": "true",
+          "matched_target": true,
+          "target_base_present": true,
+          "other_context_present": false,
+          "cross_domain_contamination": false,
+          "subcodes": [],
+          "node_name_match": true,
+          "node_name_match_count": 1
+        },
+        {
+          "trial": 2,
+          "pass": true,
+          "count": 1,
+          "returned": "true",
+          "matched_target": true,
+          "target_base_present": true,
+          "other_context_present": false,
+          "cross_domain_contamination": false,
+          "subcodes": [],
+          "node_name_match": true,
+          "node_name_match_count": 1
+        },
+        {
+          "trial": 3,
+          "pass": true,
+          "count": 1,
+          "returned": "true",
+          "matched_target": true,
+          "target_base_present": true,
+          "other_context_present": false,
+          "cross_domain_contamination": false,
+          "subcodes": [],
+          "node_name_match": true,
+          "node_name_match_count": 1
+        }
+      ]
+    }
+  ],
+  "W1_segments": [
+    {
+      "segment": 16,
+      "seg_key": [
+        8,
+        9,
+        8
+      ],
+      "start_line": 2179,
+      "end_line": 2201,
+      "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "main_name": "MRh_and_MLh_Unequip",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 0.3243,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031899\\mrh_and_mlh_unequip.hkx",
+      "main_line": 2183,
+      "main_dur_ms": 340,
+      "segments": [
+        16
+      ],
+      "sign": 1,
+      "w2_idle_bases": [
+        "animations\\male\\mt_idle.hkx",
+        "animations\\mlh_idle.hkx",
+        "animations\\staffright_idle.hkx"
+      ]
+    },
+    {
+      "segment": 17,
+      "seg_key": [
+        8,
+        9,
+        8
+      ],
+      "start_line": 2202,
+      "end_line": 2224,
+      "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "main_name": "MRh_and_MLh_Unequip",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 0.004,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031899\\mrh_and_mlh_unequip.hkx",
+      "main_line": 2206,
+      "main_dur_ms": 355,
+      "segments": [
+        17
+      ],
+      "sign": 1,
+      "w2_idle_bases": [
+        "animations\\male\\mt_idle.hkx",
+        "animations\\mlh_idle.hkx",
+        "animations\\staffright_idle.hkx"
+      ]
+    },
+    {
+      "segment": 18,
+      "seg_key": [
+        8,
+        9,
+        8
+      ],
+      "start_line": 2225,
+      "end_line": 2247,
+      "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "main_name": "MRh_and_MLh_Unequip",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 0.3298,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031899\\mrh_and_mlh_unequip.hkx",
+      "main_line": 2229,
+      "main_dur_ms": 346,
+      "segments": [
+        18
+      ],
+      "sign": 1,
+      "w2_idle_bases": [
+        "animations\\male\\mt_idle.hkx",
+        "animations\\mlh_idle.hkx",
+        "animations\\staffright_idle.hkx"
+      ]
+    }
+  ],
+  "W1_batches": [
+    {
+      "batch_id": 1,
+      "seg_key": [
+        8,
+        9,
+        8
+      ],
+      "start_line": 2179,
+      "end_line": 2247,
+      "segments": [
+        {
+          "segment": 16,
+          "seg_key": [
+            8,
+            9,
+            8
+          ],
+          "start_line": 2179,
+          "end_line": 2201,
+          "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+          "main_name": "MRh_and_MLh_Unequip",
+          "main_speed": 1.0,
+          "main_local_enter": 0.0,
+          "main_local_exit": 0.3243,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031899\\mrh_and_mlh_unequip.hkx",
+          "main_line": 2183,
+          "main_dur_ms": 340,
+          "segments": [
+            16
+          ],
+          "sign": 1,
+          "w2_idle_bases": [
+            "animations\\male\\mt_idle.hkx",
+            "animations\\mlh_idle.hkx",
+            "animations\\staffright_idle.hkx"
+          ]
+        },
+        {
+          "segment": 17,
+          "seg_key": [
+            8,
+            9,
+            8
+          ],
+          "start_line": 2202,
+          "end_line": 2224,
+          "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+          "main_name": "MRh_and_MLh_Unequip",
+          "main_speed": 1.0,
+          "main_local_enter": 0.0,
+          "main_local_exit": 0.004,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031899\\mrh_and_mlh_unequip.hkx",
+          "main_line": 2206,
+          "main_dur_ms": 355,
+          "segments": [
+            17
+          ],
+          "sign": 1,
+          "w2_idle_bases": [
+            "animations\\male\\mt_idle.hkx",
+            "animations\\mlh_idle.hkx",
+            "animations\\staffright_idle.hkx"
+          ]
+        },
+        {
+          "segment": 18,
+          "seg_key": [
+            8,
+            9,
+            8
+          ],
+          "start_line": 2225,
+          "end_line": 2247,
+          "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+          "main_name": "MRh_and_MLh_Unequip",
+          "main_speed": 1.0,
+          "main_local_enter": 0.0,
+          "main_local_exit": 0.3298,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031899\\mrh_and_mlh_unequip.hkx",
+          "main_line": 2229,
+          "main_dur_ms": 346,
+          "segments": [
+            18
+          ],
+          "sign": 1,
+          "w2_idle_bases": [
+            "animations\\male\\mt_idle.hkx",
+            "animations\\mlh_idle.hkx",
+            "animations\\staffright_idle.hkx"
+          ]
+        }
+      ],
+      "segment_numbers": [
+        16,
+        17,
+        18
+      ],
+      "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "main_speed": 1.0,
+      "main_name": "MRh_and_MLh_Unequip",
+      "sign": 1,
+      "w2_idle_union": [
+        "animations\\male\\mt_idle.hkx",
+        "animations\\mlh_idle.hkx",
+        "animations\\staffright_idle.hkx"
+      ],
+      "homogeneous": true
+    }
+  ],
+  "W1_out_of_scope": [
+    {
+      "segment": 1,
+      "line_no": 75,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 2,
+      "line_no": 344,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 3,
+      "line_no": 347,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 4,
+      "line_no": 350,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 5,
+      "line_no": 363,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 1,
+      "paused": 0
+    },
+    {
+      "segment": 9,
+      "line_no": 440,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 10,
+      "line_no": 1301,
+      "trigger-source": "pause-resume",
+      "r-type": 0,
+      "l-type": 9,
+      "r-eq": 1,
+      "paused": 0
+    },
+    {
+      "segment": 11,
+      "line_no": 1317,
+      "trigger-source": "pause-resume",
+      "r-type": 0,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 12,
+      "line_no": 1326,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 13,
+      "line_no": 2133,
+      "trigger-source": "pause-resume",
+      "r-type": 0,
+      "l-type": 9,
+      "r-eq": 1,
+      "paused": 0
+    },
+    {
+      "segment": 14,
+      "line_no": 2149,
+      "trigger-source": "pause-resume",
+      "r-type": 0,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 15,
+      "line_no": 2160,
+      "trigger-source": "pause-resume",
+      "r-type": 8,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 19,
+      "line_no": 2965,
+      "trigger-source": "pause-resume",
+      "r-type": 0,
+      "l-type": 9,
+      "r-eq": 8,
+      "paused": 0
+    },
+    {
+      "segment": 20,
+      "line_no": 2983,
+      "trigger-source": "pause-resume",
+      "r-type": 8,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 21,
+      "line_no": 3751,
+      "trigger-source": "pause-resume",
+      "r-type": 0,
+      "l-type": 9,
+      "r-eq": 8,
+      "paused": 0
+    },
+    {
+      "segment": 22,
+      "line_no": 3777,
+      "trigger-source": "is-unequipping-rise",
+      "r-type": 0,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 23,
+      "line_no": 3791,
+      "trigger-source": "pause-resume",
+      "r-type": 12,
+      "l-type": 12,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 27,
+      "line_no": 4821,
+      "trigger-source": "pause-resume",
+      "r-type": 0,
+      "l-type": 9,
+      "r-eq": 12,
+      "paused": 0
+    },
+    {
+      "segment": 28,
+      "line_no": 4842,
+      "trigger-source": "pause-resume",
+      "r-type": 12,
+      "l-type": 12,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 29,
+      "line_no": 5786,
+      "trigger-source": "pause-resume",
+      "r-type": 0,
+      "l-type": 9,
+      "r-eq": 12,
+      "paused": 0
+    },
+    {
+      "segment": 30,
+      "line_no": 5805,
+      "trigger-source": "is-unequipping-rise",
+      "r-type": 0,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    }
+  ],
+  "perm_details": [
+    {
+      "code": "W1-NO-TRANSITION",
+      "segment": 6,
+      "line_no": 375,
+      "instances": []
+    },
+    {
+      "code": "W1-NO-TRANSITION",
+      "segment": 7,
+      "line_no": 402,
+      "instances": []
+    },
+    {
+      "code": "W1-NO-TRANSITION",
+      "segment": 8,
+      "line_no": 429,
+      "instances": []
+    },
+    {
+      "code": "W1-NO-TRANSITION",
+      "segment": 24,
+      "line_no": 3806,
+      "instances": []
+    },
+    {
+      "code": "W1-NO-TRANSITION",
+      "segment": 25,
+      "line_no": 3828,
+      "instances": []
+    },
+    {
+      "code": "W1-NO-TRANSITION",
+      "segment": 26,
+      "line_no": 3850,
+      "instances": []
+    }
+  ],
+  "L1": {
+    "pass": true,
+    "p2": [],
+    "p3": [],
+    "p5": [],
+    "w1_fails": [
+      {
+        "code": "W1-NO-TRANSITION",
+        "segment": 6,
+        "line_no": 375,
+        "instances": []
+      },
+      {
+        "code": "W1-NO-TRANSITION",
+        "segment": 7,
+        "line_no": 402,
+        "instances": []
+      },
+      {
+        "code": "W1-NO-TRANSITION",
+        "segment": 8,
+        "line_no": 429,
+        "instances": []
+      },
+      {
+        "code": "W1-NO-TRANSITION",
+        "segment": 24,
+        "line_no": 3806,
+        "instances": []
+      },
+      {
+        "code": "W1-NO-TRANSITION",
+        "segment": 25,
+        "line_no": 3828,
+        "instances": []
+      },
+      {
+        "code": "W1-NO-TRANSITION",
+        "segment": 26,
+        "line_no": 3850,
+        "instances": []
+      }
+    ],
+    "duplicate_epoch": [],
+    "after_cleanup_count": 18
+  },
+  "l1_ok": true,
+  "w1_ok": false,
+  "p2": [],
+  "p3": [],
+  "p5": [],
+  "w1_fails": [
+    {
+      "code": "W1-NO-TRANSITION",
+      "segment": 6,
+      "line_no": 375,
+      "instances": []
+    },
+    {
+      "code": "W1-NO-TRANSITION",
+      "segment": 7,
+      "line_no": 402,
+      "instances": []
+    },
+    {
+      "code": "W1-NO-TRANSITION",
+      "segment": 8,
+      "line_no": 429,
+      "instances": []
+    },
+    {
+      "code": "W1-NO-TRANSITION",
+      "segment": 24,
+      "line_no": 3806,
+      "instances": []
+    },
+    {
+      "code": "W1-NO-TRANSITION",
+      "segment": 25,
+      "line_no": 3828,
+      "instances": []
+    },
+    {
+      "code": "W1-NO-TRANSITION",
+      "segment": 26,
+      "line_no": 3850,
+      "instances": []
+    }
+  ],
+  "counts": {
+    "pred": 50,
+    "signoff": 4,
+    "wref": 493,
+    "W1_segments": 3,
+    "W1_batches": 1,
+    "effective_W1_batches": 1,
+    "prediction_windows": 4,
+    "valid_windows": 2,
+    "gate_only": 0,
+    "env_gate_refused": 2,
+    "context_refused": 0,
+    "w1_missing_ref": 2,
+    "w1_context_mixup": 0,
+    "node_name_matches": 2,
+    "w1_no_transition": 6,
+    "out_of_scope_segments": 21,
+    "window_mismatches": 0,
+    "trial_divergent": 0,
+    "keys": 1
+  },
+  "all_idle_bases": [
+    "animations\\1hm_equip.hkx",
+    "animations\\1hm_idle.hkx",
+    "animations\\1hm_unequip.hkx",
+    "animations\\dlc01\\crossbow_equip.hkx",
+    "animations\\dlc01\\crossbow_idleheld.hkx",
+    "animations\\h2h_unequip.hkx",
+    "animations\\male\\mt_idle.hkx",
+    "animations\\mlh_idle.hkx",
+    "animations\\scar_1hmreadydummy.hkx",
+    "animations\\staffright_idle.hkx"
+  ],
+  "w1_no_transition": [
+    {
+      "segment": 6,
+      "line_no": 375,
+      "instances": []
+    },
+    {
+      "segment": 7,
+      "line_no": 402,
+      "instances": []
+    },
+    {
+      "segment": 8,
+      "line_no": 429,
+      "instances": []
+    },
+    {
+      "segment": 24,
+      "line_no": 3806,
+      "instances": []
+    },
+    {
+      "segment": 25,
+      "line_no": 3828,
+      "instances": []
+    },
+    {
+      "segment": 26,
+      "line_no": 3850,
+      "instances": []
+    }
+  ],
+  "duplicate_epoch": [],
+  "prediction_windows": [
+    {
+      "P_index": 1,
+      "request": 3,
+      "line_P": 792,
+      "query_source": "intent-default-object",
+      "is_prediction_window": true,
+      "wb_batch_id": null,
+      "wb_seg_key": null,
+      "wb_main_base": null,
+      "wb_sign": null,
+      "wb_segment_count": 0,
+      "w1_missing_ref": true,
+      "w1_context_mixup": false,
+      "input_source_violation": false,
+      "context_refused": false,
+      "duplicate_epoch": false,
+      "complete_trials": 3,
+      "trial_identical": true,
+      "pred_w1_ok": null,
+      "subcodes": [],
+      "node_name_match": false,
+      "node_name_match_counts": [],
+      "valid_window": false,
+      "trial_results": []
+    },
+    {
+      "P_index": 2,
+      "request": 5,
+      "line_P": 1689,
+      "query_source": "intent-default-object",
+      "is_prediction_window": true,
+      "wb_batch_id": null,
+      "wb_seg_key": null,
+      "wb_main_base": null,
+      "wb_sign": null,
+      "wb_segment_count": 0,
+      "w1_missing_ref": true,
+      "w1_context_mixup": false,
+      "input_source_violation": false,
+      "context_refused": false,
+      "duplicate_epoch": false,
+      "complete_trials": 3,
+      "trial_identical": true,
+      "pred_w1_ok": null,
+      "subcodes": [],
+      "node_name_match": false,
+      "node_name_match_counts": [],
+      "valid_window": false,
+      "trial_results": []
+    },
+    {
+      "P_index": 3,
+      "request": 7,
+      "line_P": 2581,
+      "query_source": "intent-default-object",
+      "is_prediction_window": true,
+      "wb_batch_id": 1,
+      "wb_seg_key": [
+        8,
+        9,
+        8
+      ],
+      "wb_main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "wb_sign": 1,
+      "wb_segment_count": 3,
+      "w1_missing_ref": false,
+      "w1_context_mixup": false,
+      "input_source_violation": false,
+      "context_refused": false,
+      "duplicate_epoch": false,
+      "complete_trials": 3,
+      "trial_identical": true,
+      "pred_w1_ok": true,
+      "subcodes": [],
+      "node_name_match": true,
+      "node_name_match_counts": [
+        1,
+        1,
+        1
+      ],
+      "valid_window": true,
+      "trial_results": [
+        {
+          "trial": 1,
+          "pass": true,
+          "count": 1,
+          "returned": "true",
+          "matched_target": true,
+          "target_base_present": true,
+          "other_context_present": false,
+          "cross_domain_contamination": false,
+          "subcodes": [],
+          "node_name_match": true,
+          "node_name_match_count": 1
+        },
+        {
+          "trial": 2,
+          "pass": true,
+          "count": 1,
+          "returned": "true",
+          "matched_target": true,
+          "target_base_present": true,
+          "other_context_present": false,
+          "cross_domain_contamination": false,
+          "subcodes": [],
+          "node_name_match": true,
+          "node_name_match_count": 1
+        },
+        {
+          "trial": 3,
+          "pass": true,
+          "count": 1,
+          "returned": "true",
+          "matched_target": true,
+          "target_base_present": true,
+          "other_context_present": false,
+          "cross_domain_contamination": false,
+          "subcodes": [],
+          "node_name_match": true,
+          "node_name_match_count": 1
+        }
+      ]
+    },
+    {
+      "P_index": 4,
+      "request": 9,
+      "line_P": 3335,
+      "query_source": "intent-default-object",
+      "is_prediction_window": true,
+      "wb_batch_id": 1,
+      "wb_seg_key": [
+        8,
+        9,
+        8
+      ],
+      "wb_main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "wb_sign": 1,
+      "wb_segment_count": 3,
+      "w1_missing_ref": false,
+      "w1_context_mixup": false,
+      "input_source_violation": false,
+      "context_refused": false,
+      "duplicate_epoch": false,
+      "complete_trials": 3,
+      "trial_identical": true,
+      "pred_w1_ok": true,
+      "subcodes": [],
+      "node_name_match": true,
+      "node_name_match_counts": [
+        1,
+        1,
+        1
+      ],
+      "valid_window": true,
+      "trial_results": [
+        {
+          "trial": 1,
+          "pass": true,
+          "count": 1,
+          "returned": "true",
+          "matched_target": true,
+          "target_base_present": true,
+          "other_context_present": false,
+          "cross_domain_contamination": false,
+          "subcodes": [],
+          "node_name_match": true,
+          "node_name_match_count": 1
+        },
+        {
+          "trial": 2,
+          "pass": true,
+          "count": 1,
+          "returned": "true",
+          "matched_target": true,
+          "target_base_present": true,
+          "other_context_present": false,
+          "cross_domain_contamination": false,
+          "subcodes": [],
+          "node_name_match": true,
+          "node_name_match_count": 1
+        },
+        {
+          "trial": 3,
+          "pass": true,
+          "count": 1,
+          "returned": "true",
+          "matched_target": true,
+          "target_base_present": true,
+          "other_context_present": false,
+          "cross_domain_contamination": false,
+          "subcodes": [],
+          "node_name_match": true,
+          "node_name_match_count": 1
+        }
+      ]
+    }
+  ],
+  "key_conflicts": [],
+  "keys_basis": "per-WB_valid_windows>=2",
+  "batch_valid_window_counts": {
+    "1": 2
+  },
+  "windows_summary": {
+    "valid": 2,
+    "prediction": 4,
+    "context_refused": [],
+    "env_gate_refused": [
+      {
+        "request": 11,
+        "line_no": 4451,
+        "reason": "generic-intent-ambiguous"
+      },
+      {
+        "request": 13,
+        "line_no": 5415,
+        "reason": "generic-intent-ambiguous"
+      }
+    ],
+    "gate_only": 0,
+    "w1_missing_ref": 2,
+    "w1_context_mixup": 0
+  },
+  "verdict": "FAIL",
+  "overall_or_session": "FAIL",
+  "exit_code": 1
+}

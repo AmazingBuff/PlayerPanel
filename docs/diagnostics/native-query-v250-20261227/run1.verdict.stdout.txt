@@ -1,0 +1,21 @@
+==============================================================================
+Log: docs\diagnostics\native-query-v250-20261227\run1.log
+INI: docs\diagnostics\native-query-v250-20261227\run1.ini
+Mode: derived=signoff effective=signoff requested=signoff
+Counts: pred=50 signoff=4 W1_segments=3 W1_batches=1 effective_W1_batches=1
+Windows: prediction=4 valid=2 gate_only=0 ENV-GATE-REFUSED=2 CONTEXT-REFUSED=0 w1_missing_ref=2 W1-CONTEXT-MIXUP=0
+L1: PASS (P-2=0, P-3=0, P-5=0, duplicate_epoch=0)
+W1: FAIL (failures=6)
+Keys(1): ['(8,9,8)']
+  (8,9,8): base=animations\mrh_and_mlh_unequip.hkx sign=1 valid_windows=2
+seg_key_labels (observed-W1-order):
+  EQ-A -> (8,9,8)
+node_name_match=True windows=2 records=6
+Failure codes: ['W1-NO-TRANSITION']
+  failure detail: {'code': 'W1-NO-TRANSITION', 'line_no': 375, 'segment': 6, 'instances': [], 'line_numbers': [375]}
+  failure detail: {'code': 'W1-NO-TRANSITION', 'line_no': 402, 'segment': 7, 'instances': [], 'line_numbers': [402]}
+  failure detail: {'code': 'W1-NO-TRANSITION', 'line_no': 429, 'segment': 8, 'instances': [], 'line_numbers': [429]}
+  failure detail: {'code': 'W1-NO-TRANSITION', 'line_no': 3806, 'segment': 24, 'instances': [], 'line_numbers': [3806]}
+  failure detail: {'code': 'W1-NO-TRANSITION', 'line_no': 3828, 'segment': 25, 'instances': [], 'line_numbers': [3828]}
+  failure detail: {'code': 'W1-NO-TRANSITION', 'line_no': 3850, 'segment': 26, 'instances': [], 'line_numbers': [3850]}
+SESSION VERDICT: FAIL
