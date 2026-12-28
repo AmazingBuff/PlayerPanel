@@ -212,13 +212,13 @@ void mt_idle_mode_keeps_the_same_standing_loop_for_equipment_changes()
             WeaponForm::kStaff, WeaponForm::kShield, WeaponForm::kTorch })
     {
         const IdleTarget target = idle_target(form, false, UnarmedIdle::e_non_combat_loop, mode);
-        assert(target.form == form && target.uses_standing_base() && !target.direct && !target.drawn());
+        assert(target.form == form && target.uses_standing_base() && target.direct && !target.drawn());
         assert(!needs_idle_preparation(target));
         const auto bases = target.bases();
         assert(bases.size() == 1 && bases.front() == "Animations\\MT_Idle.hkx");
     }
     const auto unarmed = idle_target(WeaponForm::kNone, false, UnarmedIdle::e_mt_idle, mode);
-    assert(unarmed.uses_standing_base() && !unarmed.direct && !unarmed.drawn());
+    assert(unarmed.uses_standing_base() && unarmed.direct && !unarmed.drawn());
     assert(!idle_target(WeaponForm::kOneHanded, false, UnarmedIdle::e_mt_idle).direct);
     assert(equipment_refresh_keeps_idle(mode, 2, 2));
     assert(!equipment_refresh_keeps_idle(mode, 2, 3));

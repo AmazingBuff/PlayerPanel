@@ -57,8 +57,9 @@ namespace animation
     [[nodiscard]] inline IdleTarget idle_target(WeaponForm form, bool left_primary, UnarmedIdle setting,
         PanelAnimationMode mode = PanelAnimationMode::e_equipment)
     {
-        const bool direct = mode == PanelAnimationMode::e_equipment &&
-            form == WeaponForm::kNone && setting == UnarmedIdle::e_mt_idle;
+        // Pin the base binding even when OAR offers an equipment-dependent replacement.
+        const bool direct = mode == PanelAnimationMode::e_mt_idle ||
+            (form == WeaponForm::kNone && setting == UnarmedIdle::e_mt_idle);
         return { form, left_primary, direct, mode };
     }
 

@@ -8,7 +8,7 @@ namespace animation
 {
 namespace
 {
-    PanelAnimationMode g_panel_animation_mode = PanelAnimationMode::e_equipment;
+    constexpr PanelAnimationMode Panel_Mode = PanelAnimationMode::e_mt_idle;
     UnarmedIdle g_unarmed_idle = Default_Unarmed_Idle;
     bool g_show_ied_displays = false;
     bool g_detailed_animation_trace = false;
@@ -76,9 +76,8 @@ void load_settings()
     CSimpleIniA ini;
     ini.SetUnicode();
     (void)ini.LoadFile("Data/SKSE/Plugins/CharacterPanel.ini");
-    char const* const panel_mode = ini.GetValue("Animation", "PanelAnimationMode", "equipment");
-    const std::optional<PanelAnimationMode> parsed_mode = parse_panel_animation_mode(panel_mode);
-    g_panel_animation_mode = parsed_mode.value_or(PanelAnimationMode::e_equipment);
+    // Legacy equipment profiles must not re-enable transitions in this build.
+    const auto requested_mode = parse_panel_animation_mode(ini.GetValue("Animation", "PanelAnimationMode", "mt_idle"));
 
     char const* value = ini.GetValue("Animation", "UnarmedIdle", "non_combat_loop");
     std::optional<UnarmedIdle> parsed = parse_unarmed_idle(value);
@@ -161,14 +160,14 @@ void load_settings()
     bool const shadow_requested = ini.GetBoolValue("Experiment", "DisplayShadow", false);
     g_display_shadow = shadow_requested && behavior_graph::shadow_eligible(
         g_independent_graph == behavior_graph::IndependentGraphMode::inject, g_display_step, g_display_pose,
-        g_panel_animation_mode == PanelAnimationMode::e_equipment, g_clip_activate_watch, g_source_world_equip_probe);
+        Panel_Mode == PanelAnimationMode::e_equipment, g_clip_activate_watch, g_source_world_equip_probe);
     if (shadow_requested && !g_display_shadow)
         logger::warn("ANIMATION SHADOW disabled: requires equipment, inject, DisplayStep on and DisplayPose, ClipActivateWatch, WorldEquipProbe off");
     char const* const sampling_liveness = ini.GetValue("Experiment", "SamplingLiveness", "off");
     std::optional<behavior_graph::ProbeLivenessMode> const parsed_sampling_liveness =
         behavior_graph::parse_probe_liveness(sampling_liveness ? std::string_view{ sampling_liveness } : std::string_view{});
     g_sampling_liveness_mode = parsed_sampling_liveness.value_or(behavior_graph::ProbeLivenessMode::e_off);
-    if (!parsed_mode) logger::warn("ANIMATION invalid Animation.PanelAnimationMode='{}'; using equipment", panel_mode);
+    if (requested_mode != Panel_Mode) logger::info("ANIMATION ignoring PanelAnimationMode override in MT_Idle-only build");
     if (!parsed) logger::warn("ANIMATION invalid Animation.UnarmedIdle='{}'; using non_combat_loop", value);
     if (!parsed_experiment) logger::warn("EXPERIMENT invalid Experiment.IndependentGraph='{}'; using off", experiment);
     if (!parsed_timeline)
@@ -181,7 +180,7 @@ void load_settings()
         logger::warn("EXPERIMENT invalid Experiment.PanelClipProjectionEquipped='{}'; using weapon-type "
             "(expected weapon-type|observed)", projection_equipped ? projection_equipped : "");
     logger::info("ANIMATION setting PanelAnimationMode={}",
-        g_panel_animation_mode == PanelAnimationMode::e_mt_idle ? "mt_idle" : "equipment");
+        Panel_Mode == PanelAnimationMode::e_mt_idle ? "mt_idle" : "equipment");
     logger::info("ANIMATION setting UnarmedIdle={}", g_unarmed_idle == UnarmedIdle::e_mt_idle ? "mt_idle" : "non_combat_loop");
     logger::info("COMPATIBILITY setting ShowIEDDisplays={}", g_show_ied_displays);
     logger::info("DIAGNOSTICS setting DetailedAnimationTrace={}", g_detailed_animation_trace);
@@ -241,7 +240,7 @@ void load_settings()
     if (g_source_world_equip_probe)
         logger::info("EXPERIMENT setting WorldEquipProbe=true");
 }
-PanelAnimationMode panel_animation_mode() { return g_panel_animation_mode; }
+PanelAnimationMode panel_animation_mode() { return Panel_Mode; }
 UnarmedIdle unarmed_idle_setting() { return g_unarmed_idle; }
 bool show_ied_displays() { return g_show_ied_displays; }
 bool g6_ledger_enabled() { return g_g6_ledger; }

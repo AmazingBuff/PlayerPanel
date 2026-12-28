@@ -1,5 +1,7 @@
 # 面板动画
 
+**feature/mt-idle-only 分支** 固定循环基础 `Animations\MT_Idle.hkx`，跳过 OAR 选片和武器过渡。换装只更新副本的收鞘或背部挂载，源图未变时保留播放进度。旧 INI 的 `equipment` 设置不会恢复过渡。下文保留主线行为供对照。
+
 [卸右手保留左手](#retained-left) · [弩](#crossbow) · [法杖、盾牌和火把](#offhand) · [世界侧参照](#world) · [待机起手](#idle-start-replay) · [日志编号](log-index.tsv)
 
 **面板负责顺序，各段复用原生能力。** 以左手法术、右手剑为例，卸剑时保留旧双手与副本模型，执行右手收回，交接后隐藏剑，直接衔接新双手的法术待机。世界直接换装可能插入法术 Equip。完整判据见[动作编排](native-animation-query-feasibility.md#m2)。
