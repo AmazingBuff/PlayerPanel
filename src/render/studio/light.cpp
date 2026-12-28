@@ -151,6 +151,8 @@ bool StudioLight::init(RE::ShadowSceneNode* scene_node)
 
     if (!scene_node || !m_light_node)
     {
+        // No refresh runs for an unavailable scene. Do not reuse shells from the last one.
+        std::fill_n(m_lights, Studio_Light_Count, nullptr);
         logger::warn("Studio lights not registered (scene={} rig={})", static_cast<void*>(scene_node), static_cast<void*>(m_light_node.get()));
         return false;
     }

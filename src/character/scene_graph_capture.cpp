@@ -10,6 +10,7 @@
 #include "character/figure_audit.h"
 #include "character/held_equipment.h"
 #include "character/snapshot_transform.h"
+#include "render/studio/figure_material.h"
 
 #include <cmath>
 #include <limits>
@@ -399,6 +400,8 @@ RE::NiPointer<RE::NiAVObject> SceneGraph::capture_graph(RE::Actor& actor)
             return {};
         }
     }
+    // Only pair geometries once both isolation and structural correspondence have passed.
+    align_figure_materials(source_inventory.objects, copy_inventory.objects, m_capture_id);
     size_t removed_controllers = 0;
     size_t removed_collisions = 0;
     for (size_t i = 0; i < copy_inventory.objects.size(); ++i)

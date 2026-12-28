@@ -19,6 +19,7 @@
 #include "RE/R/RendererShadowState.h"
 
 #include <algorithm>
+#include <array>
 #include <vector>
 
 PLUGIN_NAMESPACE_BEGIN
@@ -146,8 +147,11 @@ FigurePassStats draw_figure_passes(FigurePassRequest const& a_request)
 
     // Pass lists belong to their shader property/accumulator. Generate and consume one geometry at
     // a time after ordering; do not retain pass pointers across another GetRenderPasses call.
+    std::array<const FigureGeometry*, 8> missing{};
+    std::size_t unsubmitted = 0;
     for (FigureGeometry const& item : geometries)
     {
+        const auto before = stats.drawn;
         const RE::BSGeometry::GEOMETRY_RUNTIME_DATA& geom_rt = item.geometry->GetGeometryRuntimeData();
         if (const RE::BSShaderProperty::RenderPassArray* pass_array = geom_rt.shaderProperty->GetRenderPasses(item.geometry, std::to_underlying(RE::BSShaderAccumulator::RENDER_MODE::kNormal), a_request.accumulator))
         {
@@ -161,16 +165,32 @@ FigurePassStats draw_figure_passes(FigurePassRequest const& a_request)
                 if (!geom_rt.rendererData)
                     ++stats.renderer_data_null;
                 pipeline_state.prepare(viewport, item.alpha_blend, item.alpha_test,
-                    geom_rt.shaderProperty->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kTwoSided));
+                    geom_rt.shaderProperty->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kTwoSided),
+                    geom_rt.alphaProperty ? geom_rt.alphaProperty->alphaThreshold : 0);
                 submit_pass(pass, item.alpha_test, stats.inject_lights, a_request.light_slots, a_request.light_count);
                 ++stats.drawn;
             }
         }
+        if (a_request.check_render_target && stats.drawn == before)
+        {
+            if (unsubmitted < missing.size()) missing[unsubmitted] = &item;
+            ++unsubmitted;
+        }
     }
 
-    if (a_request.check_render_target)
-        logger::info("FIGURE transparency geometries={} blended={} tested={} render-flags=0x204 depth=opaque-write/alpha-read",
-            geometries.size(), blended_count, tested_count);
+    if (a_request.check_render_target && stats.drawn > 0)
+    {
+        for (const auto* item : missing)
+        {
+            if (!item) break;
+            const auto* name = item->geometry->name.c_str();
+            logger::info("FIGURE PASS capture={} mesh='{}' submitted=0 blend={} test={}",
+                a_request.capture, name ? name : "<unnamed>", item->alpha_blend, item->alpha_test);
+        }
+        logger::info("FIGURE transparency geometries={} blended={} tested={} render-flags=0x204 depth=opaque-write/alpha-read "
+            "capture={} studio-lights={} passes={} unsubmitted={}", geometries.size(), blended_count, tested_count,
+            a_request.capture, stats.inject_lights, stats.drawn, unsubmitted);
+    }
 
     // What the context holds after the batch. When the shadow state says DIRTY_RENDERTARGET,
     // SetupAndDrawPass re-applies the engine's ledger target mid-batch (v6.45), which empties the

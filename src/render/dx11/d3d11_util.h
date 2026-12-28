@@ -78,8 +78,10 @@ private:
     uint32_t m_vertex_cb_count[Constant_Buffer_Count];
     uint32_t m_pixel_cb_first[Constant_Buffer_Count];
     uint32_t m_pixel_cb_count[Constant_Buffer_Count];
-    REX::W32::ID3D11ShaderResourceView* m_pixel_srvs[3];
-    REX::W32::ID3D11SamplerState* m_pixel_sampler;
+    static constexpr uint32_t Pixel_Resource_Count = REX::W32::D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT;
+    static constexpr uint32_t Pixel_Sampler_Count = REX::W32::D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT;
+    REX::W32::ID3D11ShaderResourceView* m_pixel_srvs[Pixel_Resource_Count];
+    REX::W32::ID3D11SamplerState* m_pixel_samplers[Pixel_Sampler_Count];
 };
 
 class RenderTarget

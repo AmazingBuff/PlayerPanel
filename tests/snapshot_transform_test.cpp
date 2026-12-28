@@ -10,6 +10,7 @@
 #include "animation/preview_clip.h"
 #include "render/dx11/d3d11_util.h"
 #include "render/studio/figure_draw_order.h"
+#include "render/studio/figure_material.h"
 #include "render/studio/figure_pipeline_state.h"
 
 #include <algorithm>
@@ -77,6 +78,20 @@ namespace
         const REX::W32::HRESULT buffer_hr = device->CreateBuffer(&buffer_desc, nullptr, buffer.GetAddressOf());
         if (!REX::W32::SUCCESS(buffer_hr))
             return false;
+        // High material slots used to survive the panel draw instead of restoring the world.
+        PLUGIN_NAMESPACE::RenderTarget texture(REX::W32::DXGI_FORMAT_R8G8B8A8_UNORM, REX::W32::DXGI_FORMAT_D32_FLOAT);
+        if (!texture.init(device.Get(), 64, 64)) return false;
+        auto* srv = texture.srv();
+        context->PSSetShaderResources(7, 1, &srv);
+        context->PSSetShaderResources(127, 1, &srv);
+        REX::W32::D3D11_SAMPLER_DESC sampler_desc{};
+        sampler_desc.filter = REX::W32::D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sampler_desc.addressU = sampler_desc.addressV = sampler_desc.addressW = REX::W32::D3D11_TEXTURE_ADDRESS_CLAMP;
+        sampler_desc.comparisonFunc = REX::W32::D3D11_COMPARISON_NEVER;
+        sampler_desc.maxLOD = REX::W32::D3D11_FLOAT32_MAX;
+        REX::W32::ComPtr<REX::W32::ID3D11SamplerState> sampler;
+        if (!REX::W32::SUCCESS(device->CreateSamplerState(&sampler_desc, sampler.GetAddressOf()))) return false;
+        context->PSSetSamplers(15, 1, sampler.GetAddressOf());
         const uint32_t first = 16;
         const uint32_t count = 32;
         context1->VSSetConstantBuffers1(10, 1, buffer.GetAddressOf(), &first, &count);
@@ -89,7 +104,16 @@ namespace
         {
             PLUGIN_NAMESPACE::D3D11StateCapture capture(context.Get());
             context->ClearState();
+            context->PSSetShaderResources(4, 1, &srv);
         }
+        REX::W32::ComPtr<REX::W32::ID3D11ShaderResourceView> restored7, restored127, cleared4;
+        REX::W32::ComPtr<REX::W32::ID3D11SamplerState> restored_sampler;
+        context->PSGetShaderResources(4, 1, cleared4.GetAddressOf());
+        context->PSGetShaderResources(7, 1, restored7.GetAddressOf());
+        context->PSGetShaderResources(127, 1, restored127.GetAddressOf());
+        context->PSGetSamplers(15, 1, restored_sampler.GetAddressOf());
+        if (cleared4.Get() || restored7.Get() != srv || restored127.Get() != srv ||
+            restored_sampler.Get() != sampler.Get()) return false;
         REX::W32::ComPtr<REX::W32::ID3D11Buffer> restored_vs;
         REX::W32::ComPtr<REX::W32::ID3D11Buffer> restored_ps;
         REX::W32::ComPtr<REX::W32::ID3D11Buffer> restored_full;
@@ -138,6 +162,19 @@ namespace
             geometry[2].geometry == tied_layer && geometry[3].geometry == far_layer;
     }
 
+    bool figure_flags_preserve_scene_ownership()
+    {
+        using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
+        using Flags = REX::EnumSet<Flag, std::uint64_t>;
+        constexpr Flags source{ Flag::kAnisotropicLighting, Flag::kSoftLighting, Flag::kVertexAlpha,
+            Flag::kTwoSided, Flag::kCastShadows, Flag::kPremultAlpha };
+        constexpr Flags copy{ Flag::kMenuScreen, Flag::kSkinned, Flag::kRimLighting };
+        constexpr Flags result{ PLUGIN_NAMESPACE::figure_material_flags(source.underlying(), copy.underlying()) };
+        return result.all(Flag::kAnisotropicLighting, Flag::kSoftLighting, Flag::kVertexAlpha,
+            Flag::kTwoSided, Flag::kPremultAlpha, Flag::kMenuScreen, Flag::kSkinned) &&
+            !result.any(Flag::kCastShadows, Flag::kRimLighting);
+    }
+
     bool figure_material_state_is_restored()
     {
         RE::BSGraphics::RendererShadowState::FLAT_RUNTIME_DATA state{};
@@ -153,17 +190,32 @@ namespace
         state.alphaBlendModeExtra = 1;
         state.alphaTestEnabled = true;
         state.alphaTestRef = 0.4f;
+        state.PSTexture[7] = reinterpret_cast<REX::W32::ID3D11ShaderResourceView*>(0x1000);
+        state.PSTextureFilterMode[15] = RE::BSGraphics::TextureFilterMode::kAnisotropic;
+        state.PSTextureAddressMode[15] = RE::BSGraphics::TextureAddressMode::kWrapSWrapT;
+        state.PSResourceModifiedBits = 1u << 7;
+        state.PSSamplerModifiedBits = 1u << 15;
+        state.vertexDesc = 111;
         state.stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET,
             RE::BSGraphics::ShaderFlags::DIRTY_VERTEX_DESC);
         const RE::BSGraphics::RendererShadowState::FLAT_RUNTIME_DATA before = state;
         const REX::W32::D3D11_VIEWPORT studio{ 0.0f, 0.0f, 512.0f, 1024.0f, 0.0f, 1.0f };
         {
             PLUGIN_NAMESPACE::FigurePipelineState scope(state);
-            scope.prepare(studio, false, true, false);
+            state.PSTexture[7] = nullptr;
+            state.PSTextureFilterMode[15] = RE::BSGraphics::TextureFilterMode::kNearest;
+            state.PSTextureAddressMode[15] = RE::BSGraphics::TextureAddressMode::kClampSClampT;
+            state.PSResourceModifiedBits = state.PSSamplerModifiedBits = 0;
+            state.vertexDesc = 222;
+            scope.prepare(studio, false, true, false, 128);
+            if (state.alphaTestRef != 128.0f / 255.0f) return false;
             if (state.depthStencilDepthMode != RE::BSGraphics::DepthStencilDepthMode::kTestWrite || !state.alphaTestEnabled ||
                 state.rasterStateCullMode != RE::BSGraphics::RASTER_STATE_CULL_MODE_BACK)
                 return false;
-            scope.prepare(studio, true, false, true);
+            scope.prepare(studio, true, true, true, 255);
+            if (state.alphaTestRef != 1.0f) return false;
+            scope.prepare(studio, true, false, true, 255);
+            if (state.alphaTestRef != 0.0f) return false;
             if (state.depthStencilDepthMode != RE::BSGraphics::DepthStencilDepthMode::kTest || state.alphaTestEnabled ||
                 state.rasterStateCullMode != RE::BSGraphics::RASTER_STATE_CULL_MODE_NONE ||
                 !state.stateUpdateFlags.all(RE::BSGraphics::ShaderFlags::DIRTY_ALPHA_BLEND,
@@ -174,7 +226,12 @@ namespace
             state.alphaTestRef = 0.8f;
             state.stateUpdateFlags = {};
         }
-        return state.viewPort.width == before.viewPort.width && state.viewPort.topLeftX == before.viewPort.topLeftX &&
+        return state.PSTexture[7] == before.PSTexture[7] && state.vertexDesc == before.vertexDesc &&
+            state.PSTextureFilterMode[15] == before.PSTextureFilterMode[15] &&
+            state.PSTextureAddressMode[15] == before.PSTextureAddressMode[15] &&
+            state.PSResourceModifiedBits == before.PSResourceModifiedBits &&
+            state.PSSamplerModifiedBits == before.PSSamplerModifiedBits &&
+            state.viewPort.width == before.viewPort.width && state.viewPort.topLeftX == before.viewPort.topLeftX &&
             state.depthStencilDepthMode == before.depthStencilDepthMode &&
             state.depthStencilDepthModePrevious == before.depthStencilDepthModePrevious &&
             state.depthStencilStencilMode == before.depthStencilStencilMode && state.stencilRef == before.stencilRef &&
@@ -243,6 +300,7 @@ int main()
     passed = equipment_refresh_waits_for_the_latest_assembly() && passed;
     passed = d3d_constant_buffer_ranges_are_restored() && passed;
     passed = figure_transparency_draw_order() && passed;
+    passed = figure_flags_preserve_scene_ownership() && passed;
     passed = figure_material_state_is_restored() && passed;
     passed = animation_mapping_preserves_track_identity() && passed;
     passed = snapshot_placement_preserves_subtree() && passed;

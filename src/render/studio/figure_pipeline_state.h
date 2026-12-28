@@ -5,6 +5,8 @@
 #pragma once
 
 #include "RE/R/RendererShadowState.h"
+#include <algorithm>
+#include <iterator>
 
 PLUGIN_NAMESPACE_BEGIN
 
@@ -16,6 +18,17 @@ public:
 
     ~FigurePipelineState()
     {
+        // Restore the engine's material cache in sync with D3D11StateCapture.
+        // Otherwise SetPSTexture can skip a rebind because it still sees the panel texture.
+        std::ranges::copy(m_saved_state.PSTexture, m_ref_state.PSTexture);
+        std::ranges::copy(m_saved_state.PSTextureAddressMode, m_ref_state.PSTextureAddressMode);
+        std::ranges::copy(m_saved_state.PSTextureFilterMode, m_ref_state.PSTextureFilterMode);
+        m_ref_state.PSResourceModifiedBits = m_saved_state.PSResourceModifiedBits;
+        m_ref_state.PSSamplerModifiedBits = m_saved_state.PSSamplerModifiedBits;
+        m_ref_state.currentVertexShader = m_saved_state.currentVertexShader;
+        m_ref_state.currentPixelShader = m_saved_state.currentPixelShader;
+        m_ref_state.vertexDesc = m_saved_state.vertexDesc;
+        m_ref_state.topology = m_saved_state.topology;
         m_ref_state.viewPort = m_saved_state.viewPort;
         m_ref_state.depthStencilDepthMode = m_saved_state.depthStencilDepthMode;
         m_ref_state.depthStencilDepthModePrevious = m_saved_state.depthStencilDepthModePrevious;
@@ -36,7 +49,8 @@ public:
     FigurePipelineState(FigurePipelineState const&) = delete;
     FigurePipelineState& operator=(FigurePipelineState const&) = delete;
 
-    void prepare(REX::W32::D3D11_VIEWPORT const& viewport, bool alpha_blend, bool alpha_test, bool two_sided)
+    void prepare(REX::W32::D3D11_VIEWPORT const& viewport, bool alpha_blend, bool alpha_test, bool two_sided,
+        std::uint8_t alpha_threshold)
     {
         m_ref_state.viewPort = viewport;
         m_ref_state.depthStencilDepthMode = alpha_blend ? RE::BSGraphics::DepthStencilDepthMode::kTest :
@@ -50,7 +64,8 @@ public:
         m_ref_state.alphaBlendWriteMode = 1;
         m_ref_state.alphaBlendModeExtra = 0;
         m_ref_state.alphaTestEnabled = alpha_test;
-        m_ref_state.alphaTestRef = 0.0f;
+        // Use the mesh cutout threshold even when a shader reuses its previous setup.
+        m_ref_state.alphaTestRef = alpha_test ? static_cast<float>(alpha_threshold) / 255.0f : 0.0f;
         invalidate_material_state();
         m_ref_state.stateUpdateFlags.reset(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
     }

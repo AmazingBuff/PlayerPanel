@@ -44,6 +44,7 @@ struct FigurePassRequest
     // Read the bound render target back after the batch, once. The caller owns the "once" decision
     // (its own flag), the seam owns the readback, because only the seam knows the batch has ended.
     bool check_render_target = false;
+    std::uint32_t capture = 0;
 };
 
 struct FigurePassStats

@@ -155,7 +155,7 @@ D3D11StateCapture::D3D11StateCapture(REX::W32::ID3D11DeviceContext* context) :
     m_pixel_cb_first{},
     m_pixel_cb_count{},
     m_pixel_srvs{},
-    m_pixel_sampler(nullptr)
+    m_pixel_samplers{}
 {
     capture();
 }
@@ -241,8 +241,8 @@ D3D11StateCapture::~D3D11StateCapture()
         if (srv)
             srv->Release();
     }
-    if (m_pixel_sampler)
-        m_pixel_sampler->Release();
+    for (auto* sampler : m_pixel_samplers)
+        if (sampler) sampler->Release();
 }
 
 void D3D11StateCapture::capture()
@@ -288,8 +288,8 @@ void D3D11StateCapture::capture()
         m_ref_context->VSGetConstantBuffers(0, Constant_Buffer_Count, m_vertex_cbs);
         m_ref_context->PSGetConstantBuffers(0, Constant_Buffer_Count, m_pixel_cbs);
     }
-    m_ref_context->PSGetShaderResources(0, 3, m_pixel_srvs);
-    m_ref_context->PSGetSamplers(0, 1, &m_pixel_sampler);
+    m_ref_context->PSGetShaderResources(0, Pixel_Resource_Count, m_pixel_srvs);
+    m_ref_context->PSGetSamplers(0, Pixel_Sampler_Count, m_pixel_samplers);
 }
 
 void D3D11StateCapture::restore() const noexcept
@@ -350,8 +350,8 @@ void D3D11StateCapture::restore() const noexcept
         m_ref_context->VSSetConstantBuffers(0, Constant_Buffer_Count, m_vertex_cbs);
         m_ref_context->PSSetConstantBuffers(0, Constant_Buffer_Count, m_pixel_cbs);
     }
-    m_ref_context->PSSetShaderResources(0, 3, m_pixel_srvs);
-    m_ref_context->PSSetSamplers(0, 1, &m_pixel_sampler);
+    m_ref_context->PSSetShaderResources(0, Pixel_Resource_Count, m_pixel_srvs);
+    m_ref_context->PSSetSamplers(0, Pixel_Sampler_Count, m_pixel_samplers);
 }
 
 RenderTarget::RenderTarget(REX::W32::DXGI_FORMAT color_format, REX::W32::DXGI_FORMAT depth_format) :

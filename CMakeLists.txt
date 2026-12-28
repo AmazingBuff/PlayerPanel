@@ -38,6 +38,7 @@ set(PLUGIN_SOURCES
 	src/render/render_hook.cpp
 	src/render/renderer.cpp
 	src/render/shader_manager.cpp
+	src/render/studio/figure_material.cpp
 	src/render/studio/figure_passes.cpp
 	src/render/studio/light.cpp
 )

@@ -274,6 +274,7 @@ void SceneGraph::replace_graph(RE::NiPointer<RE::NiAVObject> graph)
 {
     RE::NiPointer<RE::NiAVObject> previous = std::move(m_graph_object);
     m_graph_object = std::move(graph);
+    m_om_check_logged = false;
     m_trace_raw_placement = false;
     if (animation::detailed_animation_trace())
         logger::info("SCOPY GRAPH actor={:08x} request={} accepted-request={} capture={} reason={} old-graph={} new-graph={} calibration=requested root-local=[{}] root-world=[{}]",
@@ -606,6 +607,7 @@ bool SceneGraph::draw(const RE::UI3DSceneManager* ui3d, const CommonStates& stat
         .light_slots = StudioLight::instance().lights(),
         .light_count = Studio_Light_Count,
         .check_render_target = !m_om_check_logged,
+        .capture = m_capture_id,
     };
 
     const FigurePassStats stats = draw_figure_passes(request);

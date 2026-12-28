@@ -1,5 +1,7 @@
 # CharacterPanel
 
+`feature/panel-rendering` 从 `02bd883` 分出。保留独立棚灯和取景，优先对齐世界角色的皮肤、头发、透明材质与着色效果。详见[渲染验证](docs/scene-graph.md#render-parity)。
+
 本分支使用第三人称场景树副本，只循环播放基础 `MT_Idle.hkx`。换装刷新武器和鞘的挂载，不切换动作。物理和表情尚未接入。
 
 [待机与挂载](docs/animation.md) · [上机检查](docs/testing.md) · [构建与验证](docs/build.md)

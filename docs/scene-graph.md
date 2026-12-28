@@ -5,12 +5,24 @@
 | 环节 | 保留条件 | 失败处理 |
 | --- | --- | --- |
 | [观察与捕获](../src/character/scene_graph_capture.cpp) | 按来源、根、图、请求确认装配完成。只读资产允许共享，节点、skin、材质、动态缓冲和 pass 的可写关系须隔离 | 未完成时不提交半装配画面。来源失效立即停止借用，不能用旧根继续重捕 |
-| [装备](../src/character/held_equipment.cpp) | 在副本上定位唯一模型。普通弓用 SHIELD，弩取出后与持握待机都用 WEAPON。背部弩优先 WeaponCrossBow，再尝试 WeaponBow | 缺节点或歧义须检查 SCOPY HELD。不能声称缺 WEAPON 自动回退到 SHIELD |
-| [取景与运动](../src/character/scene_graph.cpp) | 校准使用固定站立基准，首帧再写实际姿态。交接后检查挂点及层级世界变换 | 避免复写已动画化的骨骼。比较注释、实际挂点切换与可见帧是否同相 |
+| [装备](../src/character/held_equipment.cpp) | 根据装备和手位挂在鞘或背部，弩优先 WeaponCrossBow，再尝试 WeaponBow | 缺挂点隐藏，记录 SCOPY SHEATH |
+| [取景与运动](../src/character/scene_graph.cpp) | 用 MT_Idle 零帧校准，逐帧恢复当前待机。模型刷新后保留同一源图的进度 | 检查挂载、缩放与取景是否稳定 |
 | [摄影棚](../src/render/studio/) | 独立颜色和深度，先不透明和 alpha test，再按顺序混合。灯光按有效宿主及窗口更新 | 不长期保存引擎池化 pass、原装备灯光或未知 palette 指针 |
 | [合成](../src/render/pass/composite.cpp) | 先切换输出再采样，恢复引擎缓存、D3D 状态与常量缓冲范围。只覆盖面板区域 | 分开查黑屏、透明边缘、取景、亮度和 UI 遮挡。地点相关头发亮度变化仍开放 |
 
-`ShowIEDDisplays` 控制额外装备显示，默认关闭。它和 [IED 历史挂点读取](oar-hooks.md) 是两项功能。只卸右手时，副本上保留旧模型到有效交接点，不能删除未变手的模型。
+`ShowIEDDisplays` 控制额外装备显示，默认关闭。切换武器时先隐藏旧模型及其鞘，装配稳定后重捕获。
+
+<a id="render-parity"></a>
+
+## 渲染分支验收
+
+本分支基于 `02bd883`。以同角色第三人称外观为参照，固定棚灯、预览相机和 MT_Idle，比较材质、贴图、透明层次和着色响应。光照方向、环境色和姿态可以不同。尚未通过实机画面对照。
+
+- [复制阶段](../src/render/studio/figure_material.cpp)在结构对应与隔离检查通过后比较光照材质。只同步匹配布局与材质特性的独占副本属性，包括顶点色、透明、双面、高光、各向异性、软光、边缘光、背光和模型空间法线。保留场景自己的阴影、淡出和菜单标志。材质对象与贴图可能共享，仅比较，不修改。
+- [绘制阶段](../src/render/studio/figure_passes.cpp)为启用裁剪的网格设置模型阈值，继续由引擎提交原生 pass。恢复 D3D11 像素着色器资源与采样器，以及引擎对应的纹理、采样和着色器缓存。重捕获后重新核对渲染目标。
+- `FIGURE MATERIAL` 的 `paired` 是可比的光照材质网格数。`flags-updated` 与 `alpha-updated` 是实际更改数。`unresolved` 统计仍有差异的网格，最多列出 12 项。`incompatible` 单列无法配对的材质或顶点布局。纹理引用不同不代表纹理内容不同。两侧无光照材质的对象不进入该统计。
+- `FIGURE transparency` 在每次捕获首次有提交时记录棚灯是否齐备及未提交网格数，`FIGURE PASS` 最多列出 8 个未提交网格。只有 `studio-lights=true`、OM 与合成检查都匹配时才比较棚灯下的效果。逻辑提交不保证实际像素可见。
+- 当前路径仍使用 UI3D 累加器与独立颜色目标。皮肤散射、第三方透明处理和世界后处理需要分别验证。不能由属性相等推断着色效果已经一致。按[实机对照](testing.md#render-parity)记录。
 
 <a id="retired-copy-accounting-v46"></a>
 <a id="v46-manual-regression"></a>

@@ -66,8 +66,6 @@ namespace
                 const bool paused = !ui || ui->GameIsPaused();
                 CharacterManager::instance().update(paused);
 
-
-
                 // Host audit: menuObjects[0] is engine-managed and rebuilt
                 // across menu/load transitions (runs 100-102). Nothing hangs
                 // under it anymore — the preview graph and the light rig are
@@ -121,7 +119,12 @@ namespace
         bool init(REX::W32::ID3D11Device* device, uint32_t width, uint32_t height)
         {
             if (m_ready)
-                return true;
+            {
+                if (m_render_target.matches(device, width, height)) return true;
+                // A resized framebuffer must not sample the old, differently sized figure.
+                m_render_target.release();
+                return m_render_target.init(device, width, height);
+            }
 
             // All HLSL passes are compiled once, before any overlay picks them up.
             if (!ShaderManager::instance().compile())
