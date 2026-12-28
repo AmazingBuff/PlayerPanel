@@ -1,12 +1,35 @@
 # 上机测试与崩溃隔离
 
+<a id="mt-idle-tests"></a>
+
 ## MT_Idle 分支复测
 
-使用[当前 INI](../config/CharacterPanel.ini)，按需开启 `DetailedAnimationTrace`。先记录 DLL 构建标识、存档、视角与动作包。测试后保存日志再重启。
+使用[当前 INI](../config/CharacterPanel.ini)，按需开启 `DetailedAnimationTrace`。先记录 DLL 构建标识、存档、视角、OAR 版本与动作包。所有自动化测试均离线完成，下面区分已覆盖逻辑与必须实机确认的视觉/时序项。
 
-- 第三人称分别在世界侧持出和收起武器时开包。人物应播放同一站姿，武器位于鞘或背部，关包后世界动作正常。
-- 依次测试空手、单剑、双持、双手武器、弓、弩和法杖。保留左手法术切换右手武器，检查无拔出、收回或左臂施法动作。快速切换时旧模型和鞘应一起消失，稳定后无重复挂载。
-- 同一源图下核对 `outcome=model-refresh` 和 `MT_Idle request`。请求号应不变，时间允许正常循环回绕。F7 重捕获与 F8 切换显示后检查姿势、居中和装备。反复开关面板并换存档，检查无卡死、崩溃或残留。
+### 离线测试
+
+按[构建指南](build.md)编译并运行七项独立测试；本轮最终验证使用 VS 2026 x64、`/std:c++latest /EHsc /W4 /WX /utf-8`：
+
+| 测试 | 覆盖 |
+| --- | --- |
+| `animation_controller_test` | 上下文映射、纯火把优先级、边界与 pending debt、身份/时钟保留、回退与 `panel-session IdleTime` 策略 |
+| `oar_query_logic_test` | OAR 3.1.6/3.2.1 profile 与 14 个查询前缀的接受/逐项拒绝、策略白名单、`IdleTime` 六种比较与重置、共享变体 scope 的 leading/loop/PlayOnce 语义、base exact/gender fallback |
+| `pose_layer_test` | `e_full_body`/`e_left_arm` mask、主体与左臂覆盖、卸层恢复、核心左臂骨覆盖、短弧四元数混合与异常输入归一化 |
+| `animation_mapping_test` | 轨道与绑定映射 |
+| `expression_test` | 离线眨眼与独立表情时间轴 |
+| `ied_display_policy_test` | IED 显示策略 |
+| `snapshot_transform_test` | 场景副本变换、待机加载器、透明绘制与渲染状态恢复 |
+
+### 实机检查
+
+- **OAR profile。** 启动日志应有 `OAR 3.1.6 query hooks installed: condition bridge=available replacement query=available` 或 3.2.1 对应行。缺失、未知版本、PE/PDB/入口/查询前缀不符或不支持的条件应出现 `OAR query refused`/`unavailable` 或候选 `diagnostic`，并安全回退基础动作；不得继续执行未验证入口。
+- **无火把与每轮重查。** 在 `MT_Idle` 下开包，`MT_Idle select` 应显示 `context=no-torch`、OAR 的 `origin=oar-replacement`/`base-table`、base/实际 index、路径和 replacement key。停留多个循环，应看到 `MT_Idle boundary query ... role=body` 重复出现并携带 `evaluated`、`overrides`、`accepted=same|changed` 与 `blend`；相同身份续播时间，不同身份先 `outcome=accepted-changed pending=1`，加载完成后 `MT_Idle handover ... blend=0.300`，不能硬跳。
+- **纯左手火把。** 检查 `MT_Idle torch candidate` 的顺序为 `TOR_Idle` 后按需 `MT_Idle`，`MT_Idle torch outcome` 应为 `tor-replacement`、`mt-replacement` 或 `base-tor`；只接受确实 `replaced=true` 的 MT 替换。分别用 Malignis/Ashe 的 `MT_Idle` 与雪天 `TOR_Idle` 动作包确认条件实际命中；基础动作缺失时只允许回退 `base-mt`。握住火把后左右臂、手指与挂点应自然，不能手工偏移火把模型。
+- **单手武器/法杖 + 火把。** 剑/匕首/斧/锤配火把应见主体 `1hm_idle` 与左臂 `Tor_1HMPose`；法杖配火把应依次尝试 `StaffRight_Idle`、`Staff_Idle`、`StaffLeft_Idle`，左臂为 `TOR_Idle`。日志中的 `role=body` 与 `role=left-arm` 应各有独立 `boundary query` 和 `handover`；观察左臂抬起、手指、躯干与右臂不被误覆盖。卸火把应出现 `MT_Idle torch outcome=cleared incoming-arm=0 outgoing-arm=1`，0.3 秒后左手恢复主体姿态且无残留。
+- **不支持的右手组合。** 双手武器、弓、弩、法术、盾牌或第二支火把配左火把时应记录 `context=torch-with-unsupported-right`、`torch-layer=unsupported`、`outcome=mt-idle-safe-fallback`，保持 `MT_Idle` 且不叠加左臂层；不得全身切到 `TOR_Idle`。
+- **加载与回退。** 制造替换加载失败或等待两秒，旧 active 应继续显示，日志出现 `MT_Idle load ... outcome=fallback|timeout|exhausted` 后继续有限回退；左臂失败可丢臂保留主体，主体失败不得覆盖旧 active。pending 期间的边界记为 `suppressed=pending` / `deferred-body` / `deferred-arm`，提升或取消后应补查。
+- **`IdleTime`。** 日志 `MT_Idle idle-clock ... clock=panel-session seconds=...` 应从首次打开或新引用的 0 开始，在暂停界面内继续增长；同一引用换装/刷新不归零，移动、攻击、格挡、持出施法/法杖 `iState == 10` 或 `IsShouting` 后归零。该值只用于面板预览条件，不表示来源角色世界侧 OAR timer；若需与真实世界 `Idle_Base_Delay`/`Rain_Shelter` 完全同步，列为实机校准项。
+- **刷新、重捕获与生命周期。** 第三持出/收起状态均能循环待机，武器挂鞘或背部。空手、单剑、双持、双手、弓、弩、法杖与火把快速切换时模型和鞘不残留；同一资源身份保留播放秒数，换源图重绑并继承时间。F7 重捕获与行为图恢复后检查姿势、居中与日志不空白；F8 切换显示后姿势正常。反复开关包、读档/新游戏，检查无卡死、崩溃或残留。
 - 异常时保存日志、当前 INI 和崩溃记录，按[隔离条例](#probe-isolation)处理。
 
 ## 主线历史测试

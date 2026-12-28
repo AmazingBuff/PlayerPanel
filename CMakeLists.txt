@@ -20,6 +20,7 @@ list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 set(PLUGIN_SOURCES
 	src/animation/clip.cpp
 	src/animation/controller.cpp
+	src/animation/oar/hooks.cpp
 	src/animation/settings.cpp
 	src/base/util.cpp
 	src/character/character_manager.cpp
