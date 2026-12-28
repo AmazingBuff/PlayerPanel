@@ -1,0 +1,22 @@
+==============================================================================
+Log: E:\SkyrimTools\Proj\CharacterPanel\docs\diagnostics\native-query-v250-20261227\run0-n0.log
+INI: E:\SkyrimTools\Proj\CharacterPanel\docs\diagnostics\native-query-v250-20261227\run0-n0.ini
+Mode: derived=n0 effective=n0 requested=n0
+Counts: pred=2 signoff=0 W1_segments=3 W1_batches=1 effective_W1_batches=1
+Windows: prediction=0 valid=0 gate_only=0 ENV-GATE-REFUSED=0 CONTEXT-REFUSED=0 w1_missing_ref=0 W1-CONTEXT-MIXUP=0
+L1: FAIL (P-2=1, P-3=0, P-5=0, duplicate_epoch=0)
+W1: PASS (failures=0)
+B_N0_refs:
+  (1,9,1) -> ('animations\\1hm_unequip.hkx', 1, '1HM_Unequip')
+N0_requirements: effective_W1_batches=1/3 distinct_main_bases=1/3
+N0_segments:
+  segment=3 seg_key=(1,9,1) main_base=animations\1hm_unequip.hkx sign=1 effective_batch=True
+  segment=4 seg_key=(1,9,1) main_base=animations\1hm_unequip.hkx sign=1 effective_batch=True
+  segment=6 seg_key=(1,9,1) main_base=animations\1hm_unequip.hkx sign=1 effective_batch=True
+seg_key_labels (observed-W1-order):
+  EQ-A -> (1,9,1)
+node_name_match=False windows=0 records=0
+Failure codes: ['L1-FAIL']
+  failure detail: {'code': 'L1-FAIL'}
+  P-2 detail: {'check': 'P-2 n0 mode forbids prediction/signoff/context lines', 'counts': {'ANIMATION NATIVE PREDICTION': 2, 'SIGNOFF WINDOW': 0, 'GENERIC CONTEXT APPLY': 0, 'GENERIC CONTEXT NOTE': 0}}
+SESSION VERDICT: FAIL

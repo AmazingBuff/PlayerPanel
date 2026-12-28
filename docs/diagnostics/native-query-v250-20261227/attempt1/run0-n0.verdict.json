@@ -1,0 +1,464 @@
+{
+  "tool": "native_query_v250_verdict.py",
+  "schema": "v250-session-verdict-1",
+  "contract": "C-3B-GENCTX v1",
+  "log": "E:\\SkyrimTools\\Proj\\CharacterPanel\\docs\\diagnostics\\native-query-v250-20261227\\run0-n0.log",
+  "ini": "E:\\SkyrimTools\\Proj\\CharacterPanel\\docs\\diagnostics\\native-query-v250-20261227\\run0-n0.ini",
+  "skse_dir": "C:\\Users\\AmazingBuff\\Documents\\My Games\\Skyrim Special Edition\\SKSE",
+  "expect_mode": "n0",
+  "derived_mode": "n0",
+  "effective_mode": "n0",
+  "start_s": 83206.929,
+  "end_s": 83634.245,
+  "absolute_start": "2026-12-27T23:06:46.929000",
+  "absolute_end": "2026-12-27T23:13:54.245000",
+  "identity": [
+    "CharacterPanel-scenegraph-v250-genctx-20261227-da33c59230-cl94faaed0c6-20261227T145307Z"
+  ],
+  "config_mismatches": [],
+  "global_safety_ok": true,
+  "global_safety_issues": [],
+  "crash_hits": [],
+  "failure_codes": [
+    "L1-FAIL"
+  ],
+  "failure_subcodes": [],
+  "B_N0_refs": {
+    "1,9,1": [
+      "animations\\1hm_unequip.hkx",
+      1,
+      "1HM_Unequip"
+    ]
+  },
+  "B_N0_conflicts": [],
+  "N0_segments": [
+    {
+      "segment": 3,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "main_base": "animations\\1hm_unequip.hkx",
+      "sign": 1,
+      "batch_id": 1,
+      "effective_batch": true
+    },
+    {
+      "segment": 4,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "main_base": "animations\\1hm_unequip.hkx",
+      "sign": 1,
+      "batch_id": 1,
+      "effective_batch": true
+    },
+    {
+      "segment": 6,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "main_base": "animations\\1hm_unequip.hkx",
+      "sign": 1,
+      "batch_id": 1,
+      "effective_batch": true
+    }
+  ],
+  "Keys": [],
+  "KeyBaseMap": {},
+  "KeySignMap": {},
+  "key_valid_window_counts": {},
+  "node_name_match": false,
+  "node_name_match_windows": 0,
+  "node_name_match_records": 0,
+  "seg_key_labels": {
+    "1,9,1": "EQ-A"
+  },
+  "label_seg_key_map": {
+    "EQ-A": [
+      1,
+      9,
+      1
+    ]
+  },
+  "seg_key_label_basis": "observed-W1-order",
+  "windows": [],
+  "W1_segments": [
+    {
+      "segment": 3,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "start_line": 358,
+      "end_line": 382,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_name": "1HM_Unequip",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 1.4667,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+      "main_line": 362,
+      "main_dur_ms": 2225,
+      "segments": [
+        3
+      ],
+      "sign": 1,
+      "w2_idle_bases": [
+        "animations\\1hm_idle.hkx",
+        "animations\\male\\mt_idle.hkx",
+        "animations\\mlh_idle.hkx",
+        "animations\\scar_1hmreadydummy.hkx"
+      ]
+    },
+    {
+      "segment": 4,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "start_line": 383,
+      "end_line": 401,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_name": "1HM_Unequip",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 1.4667,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+      "main_line": 387,
+      "main_dur_ms": 2263,
+      "segments": [
+        4
+      ],
+      "sign": 1,
+      "w2_idle_bases": [
+        "animations\\male\\mt_idle.hkx"
+      ]
+    },
+    {
+      "segment": 6,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "start_line": 406,
+      "end_line": 416,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_name": "1HM_Unequip",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 1.4667,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+      "main_line": 410,
+      "main_dur_ms": 2246,
+      "segments": [
+        6
+      ],
+      "sign": 1,
+      "w2_idle_bases": [
+        "animations\\male\\mt_idle.hkx"
+      ]
+    }
+  ],
+  "W1_batches": [
+    {
+      "batch_id": 1,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "start_line": 358,
+      "end_line": 416,
+      "segments": [
+        {
+          "segment": 3,
+          "seg_key": [
+            1,
+            9,
+            1
+          ],
+          "start_line": 358,
+          "end_line": 382,
+          "main_base": "animations\\1hm_unequip.hkx",
+          "main_name": "1HM_Unequip",
+          "main_speed": 1.0,
+          "main_local_enter": 0.0,
+          "main_local_exit": 1.4667,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+          "main_line": 362,
+          "main_dur_ms": 2225,
+          "segments": [
+            3
+          ],
+          "sign": 1,
+          "w2_idle_bases": [
+            "animations\\1hm_idle.hkx",
+            "animations\\male\\mt_idle.hkx",
+            "animations\\mlh_idle.hkx",
+            "animations\\scar_1hmreadydummy.hkx"
+          ]
+        },
+        {
+          "segment": 4,
+          "seg_key": [
+            1,
+            9,
+            1
+          ],
+          "start_line": 383,
+          "end_line": 401,
+          "main_base": "animations\\1hm_unequip.hkx",
+          "main_name": "1HM_Unequip",
+          "main_speed": 1.0,
+          "main_local_enter": 0.0,
+          "main_local_exit": 1.4667,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+          "main_line": 387,
+          "main_dur_ms": 2263,
+          "segments": [
+            4
+          ],
+          "sign": 1,
+          "w2_idle_bases": [
+            "animations\\male\\mt_idle.hkx"
+          ]
+        },
+        {
+          "segment": 6,
+          "seg_key": [
+            1,
+            9,
+            1
+          ],
+          "start_line": 406,
+          "end_line": 416,
+          "main_base": "animations\\1hm_unequip.hkx",
+          "main_name": "1HM_Unequip",
+          "main_speed": 1.0,
+          "main_local_enter": 0.0,
+          "main_local_exit": 1.4667,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+          "main_line": 410,
+          "main_dur_ms": 2246,
+          "segments": [
+            6
+          ],
+          "sign": 1,
+          "w2_idle_bases": [
+            "animations\\male\\mt_idle.hkx"
+          ]
+        }
+      ],
+      "segment_numbers": [
+        3,
+        4,
+        6
+      ],
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_speed": 1.0,
+      "main_name": "1HM_Unequip",
+      "sign": 1,
+      "w2_idle_union": [
+        "animations\\1hm_idle.hkx",
+        "animations\\male\\mt_idle.hkx",
+        "animations\\mlh_idle.hkx",
+        "animations\\scar_1hmreadydummy.hkx"
+      ],
+      "homogeneous": true
+    }
+  ],
+  "W1_out_of_scope": [
+    {
+      "segment": 1,
+      "line_no": 75,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 2,
+      "line_no": 344,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 5,
+      "line_no": 402,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 1,
+      "paused": 0
+    },
+    {
+      "segment": 7,
+      "line_no": 981,
+      "trigger-source": "pause-resume",
+      "r-type": 8,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 8,
+      "line_no": 997,
+      "trigger-source": "is-unequipping-rise",
+      "r-type": 8,
+      "l-type": 9,
+      "r-eq": 8,
+      "paused": 0
+    },
+    {
+      "segment": 9,
+      "line_no": 1020,
+      "trigger-source": "is-unequipping-rise",
+      "r-type": 8,
+      "l-type": 9,
+      "r-eq": 8,
+      "paused": 0
+    },
+    {
+      "segment": 10,
+      "line_no": 1040,
+      "trigger-source": "is-unequipping-rise",
+      "r-type": 8,
+      "l-type": 9,
+      "r-eq": 8,
+      "paused": 0
+    },
+    {
+      "segment": 11,
+      "line_no": 2519,
+      "trigger-source": "pause-resume",
+      "r-type": 12,
+      "l-type": 12,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 12,
+      "line_no": 2533,
+      "trigger-source": "is-unequipping-rise",
+      "r-type": 12,
+      "l-type": 12,
+      "r-eq": 12,
+      "paused": 0
+    },
+    {
+      "segment": 13,
+      "line_no": 2551,
+      "trigger-source": "is-unequipping-rise",
+      "r-type": 12,
+      "l-type": 12,
+      "r-eq": 12,
+      "paused": 0
+    },
+    {
+      "segment": 14,
+      "line_no": 2565,
+      "trigger-source": "is-unequipping-rise",
+      "r-type": 12,
+      "l-type": 12,
+      "r-eq": 12,
+      "paused": 0
+    }
+  ],
+  "perm_details": [
+    {
+      "code": "L1-FAIL",
+      "p2_count": 1,
+      "p3_count": 0,
+      "p5_count": 0
+    }
+  ],
+  "L1": {
+    "pass": false,
+    "p2": [
+      {
+        "check": "P-2 n0 mode forbids prediction/signoff/context lines",
+        "counts": {
+          "ANIMATION NATIVE PREDICTION": 2,
+          "SIGNOFF WINDOW": 0,
+          "GENERIC CONTEXT APPLY": 0,
+          "GENERIC CONTEXT NOTE": 0
+        }
+      }
+    ],
+    "p3": [],
+    "p5": [],
+    "w1_fails": [],
+    "duplicate_epoch": [],
+    "after_cleanup_count": 2
+  },
+  "l1_ok": false,
+  "w1_ok": true,
+  "p2": [
+    {
+      "check": "P-2 n0 mode forbids prediction/signoff/context lines",
+      "counts": {
+        "ANIMATION NATIVE PREDICTION": 2,
+        "SIGNOFF WINDOW": 0,
+        "GENERIC CONTEXT APPLY": 0,
+        "GENERIC CONTEXT NOTE": 0
+      }
+    }
+  ],
+  "p3": [],
+  "p5": [],
+  "w1_fails": [],
+  "counts": {
+    "pred": 2,
+    "signoff": 0,
+    "wref": 195,
+    "W1_segments": 3,
+    "W1_batches": 1,
+    "effective_W1_batches": 1,
+    "prediction_windows": 0,
+    "valid_windows": 0,
+    "gate_only": 0,
+    "env_gate_refused": 0,
+    "context_refused": 0,
+    "w1_missing_ref": 0,
+    "w1_context_mixup": 0,
+    "node_name_matches": 0,
+    "w1_no_transition": 0,
+    "out_of_scope_segments": 11
+  },
+  "all_idle_bases": [
+    "animations\\1hm_idle.hkx",
+    "animations\\dlc01\\crossbow_idleheld.hkx",
+    "animations\\male\\mt_idle.hkx",
+    "animations\\mlh_idle.hkx",
+    "animations\\scar_1hmreadydummy.hkx",
+    "animations\\staffright_idle.hkx"
+  ],
+  "w1_no_transition": [],
+  "duplicate_epoch": [],
+  "N0_requirements": {
+    "effective_W1_batches": 1,
+    "distinct_main_bases": 1,
+    "required_batches": 3,
+    "required_distinct_bases": 3,
+    "unmet_reasons": [
+      "effective_W1_batches=1 < 3",
+      "distinct_main_bases=1 < 3"
+    ]
+  },
+  "verdict": "FAIL",
+  "overall_or_session": "FAIL",
+  "exit_code": 1
+}
