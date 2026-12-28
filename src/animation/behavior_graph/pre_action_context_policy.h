@@ -210,9 +210,23 @@ namespace animation::behavior_graph
             a_binding_mode == kBindingModeGet;
     }
 
+    // Infers ActionDraw/ActionSheath from the zero/equality structure of the two hand-form
+    // slots. Besides a single-hand transition that leaves the other slot fixed, a symmetric
+    // occupied pair clearing to empty sheathes and an empty pair filling symmetrically draws.
+    // Other multi-slot changes stay ambiguous.
     [[nodiscard]] inline std::optional<std::uint32_t> infer_intent_dobj(
         std::array<std::uint32_t, 2> const& a_pre, std::array<std::uint32_t, 2> const& a_cur) noexcept
     {
+        const bool pre_symmetric = a_pre[0] == a_pre[1] && a_pre[0] != 0;
+        const bool cur_empty = a_cur[0] == 0 && a_cur[1] == 0;
+        if (pre_symmetric && cur_empty)
+            return std::optional<std::uint32_t>{ kIntentActionSheath };
+
+        const bool pre_empty = a_pre[0] == 0 && a_pre[1] == 0;
+        const bool cur_symmetric = a_cur[0] == a_cur[1] && a_cur[0] != 0;
+        if (pre_empty && cur_symmetric)
+            return std::optional<std::uint32_t>{ kIntentActionDraw };
+
         bool one_draw = false;
         bool one_sheath = false;
         for (std::size_t hand = 0; hand < 2; ++hand)

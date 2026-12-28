@@ -381,6 +381,33 @@ namespace
     void intent_dobj_covers_all_branches_and_ignores_formid_values()
     {
         using Forms = std::array<std::uint32_t, 2>;
+        const std::array<std::uint32_t, 5> ids{
+            1u, 0x00000014u, 0x12345678u, 0x80000001u, 0xFEABCDEFu
+        };
+        for (const std::uint32_t held : ids)
+        {
+            assert(policy::infer_intent_dobj(Forms{ held, held }, Forms{ 0u, 0u }) == 68u);
+            assert(policy::infer_intent_dobj(Forms{ 0u, 0u }, Forms{ held, held }) == 67u);
+            assert(policy::infer_intent_dobj(Forms{ held, held }, Forms{ 0u, held }) == 68u);
+            assert(policy::infer_intent_dobj(Forms{ held, held }, Forms{ held, 0u }) == 68u);
+        }
+        for (const std::uint32_t held : ids)
+        {
+            for (const std::uint32_t other : ids)
+            {
+                if (held == other)
+                    continue;
+                assert(!policy::infer_intent_dobj(Forms{ held, held }, Forms{ 0u, other }).has_value());
+                assert(!policy::infer_intent_dobj(Forms{ held, held }, Forms{ other, 0u }).has_value());
+                assert(!policy::infer_intent_dobj(Forms{ held, other }, Forms{ 0u, 0u }).has_value());
+                assert(!policy::infer_intent_dobj(Forms{ 0u, 0u }, Forms{ held, other }).has_value());
+                assert(!policy::infer_intent_dobj(Forms{ held, held }, Forms{ other, other }).has_value());
+                assert(!policy::infer_intent_dobj(Forms{ held, other }, Forms{ other, held }).has_value());
+                assert(policy::infer_intent_dobj(Forms{ held, held }, Forms{ other, held }) == 67u);
+                assert(policy::infer_intent_dobj(Forms{ held, held }, Forms{ held, other }) == 67u);
+            }
+        }
+
         const auto sheath_right = policy::infer_intent_dobj(Forms{ 0x111u, 0x222u }, Forms{ 0u, 0x222u });
         const auto sheath_left = policy::infer_intent_dobj(Forms{ 0x111u, 0x222u }, Forms{ 0x111u, 0u });
         assert(sheath_right == 68u && sheath_left == 68u);
@@ -399,10 +426,12 @@ namespace
         assert(!policy::infer_intent_dobj(Forms{ 0x111u, 0x222u }, Forms{ 0x111u, 0x222u }).has_value());
         assert(!policy::infer_intent_dobj(Forms{ 0u, 0u }, Forms{ 0u, 0u }).has_value());
         assert(!policy::infer_intent_dobj(Forms{ 0u, 0x222u }, Forms{ 0u, 0x222u }).has_value());
+        assert(!policy::infer_intent_dobj(Forms{ 0x111u, 0x222u }, Forms{ 0u, 0x333u }).has_value());
+        assert(!policy::infer_intent_dobj(Forms{ 0x111u, 0x222u }, Forms{ 0x333u, 0u }).has_value());
+        assert(!policy::infer_intent_dobj(Forms{ 0x111u, 0x222u }, Forms{ 0x222u, 0x111u }).has_value());
+        assert(!policy::infer_intent_dobj(Forms{ 0x111u, 0x222u }, Forms{ 0x222u, 0x333u }).has_value());
+        assert(!policy::infer_intent_dobj(Forms{ 0x111u, 0x222u }, Forms{ 0x333u, 0x111u }).has_value());
 
-        const std::array<std::uint32_t, 5> ids{
-            1u, 0x00000014u, 0x12345678u, 0x80000001u, 0xFEABCDEFu
-        };
         for (const std::uint32_t held : ids)
         {
             for (const std::uint32_t other : ids)

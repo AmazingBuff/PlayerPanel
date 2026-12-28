@@ -2898,7 +2898,7 @@ namespace animation
             if (!resolved)
                 logger::warn("ANIMATION NATIVE QUERY actor={:08x} request={} phase=result dobj={} outcome=unresolved "
                     "event-out-discarded=true", a_context.actor_id, a_context.request, requested);
-            if (native_query_prediction_gate_probe())
+            if (native_query_prediction_probe() && native_query_prediction_gate_probe())
                 log_prediction_gate(a_context, a_source, resolved ? &event_out : nullptr);
             if (native_query_prediction_probe())
                 probe_prediction_call(a_context, a_source, resolved ? &event_out : nullptr);

@@ -16,6 +16,7 @@ import hashlib
 import io
 import itertools
 import json
+import math
 import os
 import re
 import struct
@@ -123,14 +124,66 @@ def leaf_name(path: str) -> str:
     return b.rsplit("\\", 1)[-1] if b else ""
 
 
-def is_transition_candidate(base: str) -> bool:
+def is_transition_candidate(
+    base: str,
+    all_idle_bases: Iterable[str] | None = None,
+) -> bool:
     nb = norm_base(base)
     if not nb:
+        return False
+    if all_idle_bases is not None and nb in all_idle_bases:
         return False
     leaf = leaf_name(nb)
     if leaf in IDLE_LEAF_EXACT or leaf.startswith("mt_idle") or leaf.startswith("scar_"):
         return False
     return True
+
+
+def is_w1_segment_start_eligible(row: dict[str, Any]) -> bool:
+    r_type = row.get("r-type")
+    r_eq = row.get("r-eq")
+    return (
+        row.get("trigger-source") == "is-unequipping-rise"
+        and row.get("paused") == 0
+        and isinstance(r_type, int)
+        and not isinstance(r_type, bool)
+        and isinstance(r_eq, int)
+        and not isinstance(r_eq, bool)
+        and r_type != 0
+        and r_eq == r_type
+    )
+
+
+def w1_speed_sign(speed: float) -> int:
+    return 1 if speed > 0.0 else -1
+
+
+def w1_clock_delta(
+    local_enter: float,
+    local_exit: float,
+    speed: float,
+) -> float:
+    if not (
+        math.isfinite(local_enter)
+        and math.isfinite(local_exit)
+        and math.isfinite(speed)
+    ):
+        return float("nan")
+    if speed > 0.0:
+        direction = 1
+    elif speed < 0.0:
+        direction = -1
+    else:
+        return 0.0
+    return (local_exit - local_enter) * direction
+
+
+def w1_clock_advances(
+    local_enter: float,
+    local_exit: float,
+    speed: float,
+) -> bool:
+    return w1_clock_delta(local_enter, local_exit, speed) > 0.0
 
 
 def bits_to_float(hexstr: str) -> float:
@@ -177,6 +230,17 @@ def _field(pattern: str, line: str, cast=str, default: Any = None) -> Any:
         return cast(m.group(1))
     except (ValueError, TypeError):
         return default
+
+
+def _float_field(key: str, line: str) -> float:
+    m = re.search(r"(?<![\w-])" + re.escape(key) + r"=([^\s]+)", line)
+    if not m:
+        return float("nan")
+    try:
+        value = float(m.group(1))
+    except (TypeError, ValueError):
+        return float("nan")
+    return value if math.isfinite(value) else float("nan")
 
 
 def _quoted_field(key: str, line: str, default: str = "") -> str:
@@ -468,10 +532,8 @@ def parse_log(lines: list[str]) -> dict[str, Any]:
             if ph in ("pre-clip", "clip-enter", "clip-exit", "idle-stable"):
                 row["name"] = _quoted_field("name", line)
                 row["base"] = _quoted_field("base", line)
-                row["speed"] = _field(r"(?<![\w-])speed=([-+0-9.eE]+)", line, float, 0.0)
-                row["local-time"] = _field(
-                    r"(?<![\w-])local-time=([-+0-9.eE]+)", line, float, 0.0
-                )
+                row["speed"] = _float_field("speed", line)
+                row["local-time"] = _float_field("local-time", line)
                 row["oar-path"] = _quoted_field("oar-path", line)
                 row["lived-ms"] = _field(r"(?<![\w-])lived-ms=(-?\d+)", line, int)
             wref.append(row)
@@ -760,11 +822,7 @@ def extract_w1(
         if not rows or rows[0].get("phase") != "segment-start":
             continue
         start = rows[0]
-        qualifying = (
-            start.get("trigger-source") == "is-unequipping-rise"
-            and start.get("r-eq") == 1
-            and start.get("paused") == 0
-        )
+        qualifying = is_w1_segment_start_eligible(start)
         seg_key = (
             start.get("r-type"),
             start.get("l-type"),
@@ -790,7 +848,10 @@ def extract_w1(
         enters = [
             r for r in rows
             if r.get("phase") == "clip-enter"
-            and is_transition_candidate(r.get("base") or "")
+            and is_transition_candidate(
+                r.get("base") or "",
+                all_idle_bases,
+            )
         ]
         exits_by_base: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for row in sorted(
@@ -827,13 +888,13 @@ def extract_w1(
                     matched_exit = exit_row
                     used_exit_indices[nb].add(idx)
                     break
-            local_enter = enter.get("local-time") or 0.0
+            local_enter = enter.get("local-time", float("nan"))
             if matched_exit is not None:
                 dur = max(
                     matched_exit.get("lived-ms") or 0,
                     (matched_exit.get("t-ms") or 0) - enter_t,
                 )
-                local_exit = matched_exit.get("local-time") or 0.0
+                local_exit = matched_exit.get("local-time", float("nan"))
             else:
                 dur = max(0, max_t_ms - enter_t)
                 same_base_later = [
@@ -847,15 +908,22 @@ def extract_w1(
                         same_base_later,
                         key=lambda r: ((r.get("seq") or 0), r["line_no"]),
                     )
-                    local_exit = last_row.get("local-time") or 0.0
+                    local_exit = last_row.get("local-time", float("nan"))
                 else:
                     idle_times = [
-                        r.get("local-time") or 0.0
+                        r.get("local-time", float("nan"))
                         for r in rows
                         if r.get("phase") == "idle-stable"
                         and norm_base(r.get("base") or "") == nb
                     ]
-                    local_exit = max(idle_times) if idle_times else local_enter
+                    if idle_times:
+                        local_exit = (
+                            float("nan")
+                            if any(not math.isfinite(value) for value in idle_times)
+                            else max(idle_times)
+                        )
+                    else:
+                        local_exit = local_enter
             instances.append({
                 "enter_line": enter["line_no"],
                 "seq": enter_seq,
@@ -863,15 +931,29 @@ def extract_w1(
                 "dur_ms": dur,
                 "base": nb,
                 "name": enter.get("name") or "",
-                "speed": enter.get("speed") or 0.0,
+                "speed": enter.get("speed", float("nan")),
                 "local_enter": local_enter,
                 "local_exit": local_exit,
                 "oar_path": enter.get("oar-path") or "",
+                "enter_r_eq": enter.get("r-eq"),
+                "matched_exit": matched_exit is not None,
+                "exit_r_eq": (
+                    matched_exit.get("r-eq")
+                    if matched_exit is not None
+                    else None
+                ),
             })
 
-        candidates = [
+        base_candidates = [
             inst for inst in instances if inst["dur_ms"] >= 250
         ]
+        structural_candidates = [
+            inst for inst in base_candidates
+            if inst["matched_exit"]
+            and inst["enter_r_eq"] == start.get("r-eq")
+            and inst["exit_r_eq"] == 0
+        ]
+        candidates = structural_candidates or base_candidates
         if not candidates:
             no_transition.append({
                 "segment": seg,
@@ -896,7 +978,7 @@ def extract_w1(
             "main_line": main["enter_line"],
             "main_dur_ms": main["dur_ms"],
             "segments": [seg],
-            "sign": 1 if main["speed"] > 0 else -1,
+            "sign": w1_speed_sign(main["speed"]),
             "w2_idle_bases": sorted(w2_idle_bases),
         })
 
@@ -923,7 +1005,7 @@ def build_w1_batches(
     failures: list[dict[str, Any]] = []
     for index, segs in enumerate(raw_batches, start=1):
         bases = [s["main_base"] for s in segs]
-        signs = [1 if s["main_speed"] > 0 else -1 for s in segs]
+        signs = [w1_speed_sign(s["main_speed"]) for s in segs]
         common_base = bases[0] if len(set(bases)) == 1 else None
         union_idle = sorted({
             base for seg in segs for base in seg.get("w2_idle_bases", [])
@@ -971,20 +1053,26 @@ def w1_segment_failures(
             "instances": item["instances"],
         })
     for seg in extracted["segments"]:
-        if (seg["main_local_exit"] - seg["main_local_enter"]) <= 0.0:
-            failures.append({
-                "code": "W1-CLOCK-NOT-ADVANCING",
-                "segment": seg["segment"],
-                "line_no": seg["main_line"],
-                "local_enter": seg["main_local_enter"],
-                "local_exit": seg["main_local_exit"],
-            })
         if seg["main_speed"] == 0.0:
             failures.append({
                 "code": "W1-ZERO-SPEED",
                 "segment": seg["segment"],
                 "line_no": seg["main_line"],
                 "main_base": seg["main_base"],
+            })
+        elif not w1_clock_advances(
+            seg["main_local_enter"],
+            seg["main_local_exit"],
+            seg["main_speed"],
+        ):
+            failures.append({
+                "code": "W1-CLOCK-NOT-ADVANCING",
+                "segment": seg["segment"],
+                "line_no": seg["main_line"],
+                "local_enter": seg["main_local_enter"],
+                "local_exit": seg["main_local_exit"],
+                "main_speed": seg["main_speed"],
+                "sign": seg["sign"],
             })
     failures.extend(batch_failures)
     return failures
@@ -3573,36 +3661,44 @@ def _class_specs(names: Iterable[str] = ("a", "b", "c")) -> list[dict[str, Any]]
     kinds = _kind_map()
     table = {
         "a": {
-            "key": (101, 201, 1),
+            "key": (101, 201, 101),
+            "l_eq": 9,
             "kind": kinds["a"],
             "speed": 1.0,
             "weight": "3f800000",
             "base_index": 75,
             "pre_r": 0x560C2A4C,
+            "pre_l": 0x00043324,
         },
         "b": {
-            "key": (102, 202, 1),
+            "key": (102, 202, 102),
+            "l_eq": 9,
             "kind": kinds["b"],
             "speed": 1.0,
             "weight": "3f800000",
             "base_index": 76,
             "pre_r": 0x10000001,
+            "pre_l": 0x00043324,
         },
         "c": {
-            "key": (103, 203, 1),
+            "key": (103, 103, 103),
+            "l_eq": 103,
             "kind": kinds["c"],
             "speed": -1.0,
             "weight": "bf800000",
             "base_index": 77,
             "pre_r": 0x10000002,
+            "pre_l": 0x10000002,
         },
         "d": {
-            "key": (104, 204, 1),
+            "key": (104, 104, 104),
+            "l_eq": 104,
             "kind": kinds["d"],
             "speed": 1.0,
             "weight": "3f800000",
             "base_index": 78,
             "pre_r": 0x10000003,
+            "pre_l": 0x10000003,
         },
     }
     specs: list[dict[str, Any]] = []
@@ -3612,7 +3708,6 @@ def _class_specs(names: Iterable[str] = ("a", "b", "c")) -> list[dict[str, Any]]
             **base,
             "name": "Motion" + name.upper(),
             "base": _action_base(base["kind"]),
-            "pre_l": 0x00043324,
         })
     return specs
 
@@ -3660,21 +3755,32 @@ def _synth_session(
         segment_no += 1
         seg = segment_no
         r_type, l_type, r_eq = spec["key"]
+        l_eq = spec["l_eq"]
         idle_base = "animations\\male\\" + "mt_idle.hkx"
         scar_base = _aux_base("scar_fixture")
-        common = (
+        common_prefix = (
             f"trigger-source=is-unequipping-rise r-type={r_type} "
-            f"l-type={l_type} r-eq={r_eq} l-eq=9 cds=1 iuneq=0 "
-            "drawn=1 wstate=3 paused=0"
+            f"l-type={l_type}"
         )
 
-        def wref(phase: str, t_ms: int, extra: str = "") -> None:
+        def wref(
+            phase: str,
+            t_ms: int,
+            extra: str = "",
+            *,
+            row_r_eq: int | None = None,
+            row_l_eq: int | None = None,
+        ) -> None:
             nonlocal seq_no
             seq_no += 1
+            eq_r = r_eq if row_r_eq is None else row_r_eq
+            eq_l = l_eq if row_l_eq is None else row_l_eq
             suffix = (" " + extra) if extra else ""
             add(
                 f"WORLD REF PROBE actor=00000014 segment={seg} seq={seq_no} "
-                f"phase={phase} t-ms={t_ms} {common}{suffix}",
+                f"phase={phase} t-ms={t_ms} {common_prefix} "
+                f"r-eq={eq_r} l-eq={eq_l} cds=1 iuneq=0 "
+                f"drawn=1 wstate=3 paused=0{suffix}",
                 dt=4,
             )
 
@@ -3691,25 +3797,32 @@ def _synth_session(
             f"name='MT_Idle' base='{idle_base}' speed=1.0000 "
             "local-time=0.5000 mode=1 flags=0x00 oar-path=''",
         )
+        negative = spec["speed"] < 0.0
+        local_enter = 1.4667 if negative else 0.0000
+        local_exit = 0.0000 if negative else 1.4667
         wref(
             "clip-enter",
             50,
             f"name='{spec['name']}' base='{spec['base']}' "
-            f"speed={spec['speed']:.4f} local-time=0.0000 mode=0 "
+            f"speed={spec['speed']:.4f} local-time={local_enter:.4f} mode=0 "
             "flags=0x00 oar-path=''",
         )
         wref(
             "clip-exit",
             2300,
             f"name='{spec['name']}' base='{spec['base']}' "
-            f"speed={spec['speed']:.4f} local-time=1.4667 mode=0 "
+            f"speed={spec['speed']:.4f} local-time={local_exit:.4f} mode=0 "
             "flags=0x00 oar-path='' lived-ms=2250",
+            row_r_eq=0,
+            row_l_eq=0,
         )
         wref(
             "idle-stable",
             4000,
             f"name='MT_Idle' base='{idle_base}' speed=1.0000 "
             "local-time=5.0000 mode=1 flags=0x00 oar-path=''",
+            row_r_eq=0,
+            row_l_eq=0,
         )
 
     def emit_window(spec: dict[str, Any]) -> None:
@@ -4164,6 +4277,55 @@ def run_self_tests(repo_root: str) -> tuple[bool, list[dict[str, Any]]]:
             paths["n0"], archive / "run0-n0.ini", skse, n0_res
         )
         sub.append((paths["n0"].name, n0_res["verdict"], n0_res["exit_code"]))
+        n0_raw_lines = read_lines(str(paths["n0"]))
+        assert_true(
+            not any(
+                "ANIMATION NATIVE PREDICTION" in line
+                for line in n0_raw_lines
+            ),
+            "N0 fixture unexpectedly contains prediction rows",
+        )
+        injected_gate_line = _ts_prefix_from_line(n0_raw_lines[-1]) + (
+            "ANIMATION NATIVE PREDICTION actor=00000014 request=999 "
+            "source-generation=1 phase=gate scope=real-actor active-index=0 "
+            "graphs=2 project='DefaultFemale' event='ActionSheath' "
+            "panel-event='ActionSheath' event-id=68 lookup=ok "
+            "current-bindings=[12219] partial=false mapped=true reason=ok "
+            "prediction-called=false"
+        )
+        injected_n0_lines = list(n0_raw_lines)
+        _insert_before_exit(injected_n0_lines, [injected_gate_line])
+        injected_gate_res = write_eval(
+            root,
+            skse,
+            "case01_n0_gate_injected",
+            injected_n0_lines,
+            mode="n0",
+            expect_mode="n0",
+        )
+        injected_p2 = [
+            issue for issue in injected_gate_res.get("p2", [])
+            if str(issue.get("check", "")).startswith("P-2 ")
+        ]
+        assert_true(
+            injected_gate_res["verdict"] == "FAIL"
+            and injected_gate_res["exit_code"] == 1
+            and "L1-FAIL" in injected_gate_res["failure_codes"]
+            and len(injected_p2) == 1
+            and injected_p2[0].get("counts", {}).get(
+                "ANIMATION NATIVE PREDICTION"
+            ) == 1,
+            "N0 gate injection classification mismatch: "
+            f"codes={injected_gate_res['failure_codes']} p2={injected_p2}",
+        )
+        n0_original_recheck = evaluate_session(
+            str(paths["n0"]), str(archive / "run0-n0.ini"), None, str(skse)
+        )
+        assert_true(
+            n0_original_recheck["verdict"] == "N0-PASS"
+            and n0_original_recheck["exit_code"] == 0,
+            "original N0 fixture was affected by injected-gate probe",
+        )
         for name in ("run1", "run2", "run3"):
             res = evaluate_session(
                 str(paths[name]), str(archive / f"{name}.ini"), None, str(skse)
@@ -4241,9 +4403,48 @@ def run_self_tests(repo_root: str) -> tuple[bool, list[dict[str, Any]]]:
             and labels.get(key_d) == "EQ-HOLD",
             f"seg_key labels wrong: {labels}",
         )
+
+        attempt1 = archive / "attempt1"
+        attempt1.mkdir()
+        shutil.copyfile(paths["run1"], attempt1 / "run9.log")
+        shutil.copyfile(archive / "run1.ini", attempt1 / "run9.ini")
+        _write_lines(attempt1 / "run8.log", injected_n0_lines)
+        _write_ini(attempt1 / "run8.ini", "n0")
+        attempt_json = root / "archive_attempt1.json"
+        code_attempt, out_attempt, _err_attempt = invoke_cli([
+            "--archive-dir", str(archive), "--skse-dir", str(skse),
+            "--json", str(attempt_json),
+        ])
+        assert_true(code_attempt == 0, f"attempt1 archive exit={code_attempt}")
+        assert_true(
+            last_line(out_attempt) == expected,
+            f"attempt1 last line={last_line(out_attempt)!r}",
+        )
+        attempt_loaded = json.loads(attempt_json.read_text(encoding="utf-8"))
+        archive_with_attempt1 = evaluate_archive(str(archive), str(skse))
+        assert_true(
+            attempt_loaded["overall"] == "PASS (GENERIC-CONTEXT v1, C-3B-GENCTX v1)"
+            and attempt_loaded["exit_code"] == 0
+            and archive_with_attempt1["overall"]
+            == "PASS (GENERIC-CONTEXT v1, C-3B-GENCTX v1)"
+            and archive_with_attempt1["exit_code"] == 0
+            and not archive_with_attempt1["permanent_failures"],
+            "attempt1 contents leaked into top-level archive verdict",
+        )
+        assert_true(
+            len(archive_with_attempt1["sessions"]) == 5
+            and all(
+                "attempt1" not in str(entry.get("log_path", "")).lower()
+                for entry in archive_with_attempt1["sessions"]
+            ),
+            "attempt1 session leaked into archive scan",
+        )
         return True, {
             "single_sessions": sub,
+            "gate_injected": injected_gate_res["failure_codes"],
             "overall": loaded["overall"],
+            "attempt1_overall": attempt_loaded["overall"],
+            "attempt1_files": sorted(path.name for path in attempt1.iterdir()),
             "holdout_keys": len(hold_res["Keys"]),
             "holdout_windows": hold_res["counts"]["valid_windows"],
             "selected_K3": list(archive_res["selected_K3"]),
@@ -4506,6 +4707,8 @@ def run_self_tests(repo_root: str) -> tuple[bool, list[dict[str, Any]]]:
             "s" + "taff_" + "unequip" + ".hkx",
             "c" + "ross" + "bow_" + "unequip" + ".hkx",
             "b" + "ow_" + "unequip" + ".hkx",
+            "staff" + "right_idle",
+            "cross" + "bow_" + "idleheld",
         ]
         hits = [name for name in banned_names if name in cleaned]
         assert_true(not hits, f"source banned literal hits={hits}")
@@ -4525,7 +4728,7 @@ def run_self_tests(repo_root: str) -> tuple[bool, list[dict[str, Any]]]:
             "control-speed=-8.0000 name='Probe' base='animations\\probe'"
         )
         decoy_only = parse_log([decoy_only_line])["wref"][0]["speed"]
-        assert_true(decoy_only == 0.0, f"decoy-only speed parsed={decoy_only}")
+        assert_true(math.isnan(decoy_only), f"decoy-only speed parsed={decoy_only}")
         return True, {
             "negative": negative_res["verdict"],
             "positive_weight": pos_res["failure_subcodes"],
@@ -5456,6 +5659,598 @@ def run_self_tests(repo_root: str) -> tuple[bool, list[dict[str, Any]]]:
             "below_min": res_below["failure_codes"],
         }
 
+    def case_14(root: Path, skse: Path):
+        spec_a, spec_b, spec_c, spec_d = _class_specs(("a", "b", "c", "d"))
+        assert_true(
+            spec_a["key"] == (101, 201, 101)
+            and spec_b["key"] == (102, 202, 102)
+            and spec_c["key"] == (103, 103, 103)
+            and spec_d["key"] == (104, 104, 104),
+            "class seg_key fixtures mismatch",
+        )
+        assert_true(
+            spec_a["pre_l"] == spec_b["pre_l"] == 0x00043324
+            and spec_a["pre_l"] != spec_a["pre_r"]
+            and spec_b["pre_l"] != spec_b["pre_r"],
+            "single-hand left-spell fixtures mismatch",
+        )
+        assert_true(
+            spec_c["pre_l"] == spec_c["pre_r"]
+            and spec_d["pre_l"] == spec_d["pre_r"],
+            "two-hand symmetric hand tuples mismatch",
+        )
+        eligible = {"trigger-source": "is-unequipping-rise", "paused": 0}
+        for r_type, l_type in ((8, 9), (12, 12), (102, 202), (103, 103)):
+            row = {**eligible, "r-type": r_type, "l-type": l_type, "r-eq": r_type}
+            assert_true(
+                is_w1_segment_start_eligible(row),
+                f"eligible start rejected r-type={r_type}",
+            )
+        invalid_starts = [
+            {**eligible, "r-type": 8, "r-eq": 0},
+            {**eligible, "r-type": 0, "r-eq": 0},
+            {**eligible, "r-type": 12, "r-eq": 1},
+            {**eligible, "r-type": 102, "r-eq": 101},
+            {**eligible, "paused": 1, "r-type": 102, "r-eq": 102},
+            {
+                "trigger-source": "pause-resume",
+                "paused": 0,
+                "r-type": 102,
+                "r-eq": 102,
+            },
+        ]
+        assert_true(
+            all(not is_w1_segment_start_eligible(row) for row in invalid_starts),
+            "invalid W1 start accepted",
+        )
+
+        assert_true(w1_clock_advances(0.0, 0.0389, 1.0), "staff clock")
+        assert_true(w1_clock_advances(1.4667, 0.0, -1.0), "negative clock")
+        assert_true(not w1_clock_advances(0.0, 0.0, 1.0), "positive static")
+        assert_true(not w1_clock_advances(1.4667, 0.0, 1.0), "positive reverse")
+        assert_true(not w1_clock_advances(0.0, 0.0389, -1.0), "negative reverse")
+        assert_true(not w1_clock_advances(1.4667, 1.4667, -1.0), "negative static")
+        assert_true(not w1_clock_advances(0.0, 1.0, 0.0), "zero-speed clock")
+        assert_true(
+            not w1_clock_advances(0.0, float("nan"), -1.0),
+            "NaN clock",
+        )
+
+        n0_specs = _class_specs(("a", "b", "c"))
+        n0_lines = _synth_session("n0", 5 * 60 * 1000, n0_specs)
+        n0_res = write_eval(
+            root,
+            skse,
+            "rev3_negative_pass",
+            n0_lines,
+            mode="n0",
+            expect_mode="n0",
+        )
+        assert_true(
+            n0_res["verdict"] == "N0-PASS"
+            and n0_res["exit_code"] == 0
+            and not n0_res["w1_fails"],
+            f"negative-direction N0 failed: {n0_res['failure_codes']}",
+        )
+        assert_true(
+            len(n0_res["W1_batches"]) == 3
+            and len({b["main_base"] for b in n0_res["W1_batches"]}) == 3,
+            "N0 W1 batch heterogeneity",
+        )
+        c_segments = [
+            seg for seg in n0_res["W1_segments"]
+            if seg["main_base"] == spec_c["base"]
+        ]
+        assert_true(
+            len(c_segments) == 2
+            and all(
+                seg["sign"] == -1
+                and seg["main_local_enter"] == 1.4667
+                and seg["main_local_exit"] == 0.0
+                for seg in c_segments
+            ),
+            f"negative W1 segments mismatch: {c_segments}",
+        )
+
+        wrong_lines = list(n0_lines)
+        changed = 0
+        for idx, line in enumerate(wrong_lines):
+            if (
+                "WORLD REF PROBE" not in line
+                or f"base='{spec_c['base']}'" not in line
+                or "speed=-1.0000" not in line
+            ):
+                continue
+            if "phase=clip-enter" in line and "local-time=1.4667" in line:
+                wrong_lines[idx] = line.replace(
+                    "local-time=1.4667", "local-time=0.0000", 1
+                )
+                changed += 1
+            elif "phase=clip-exit" in line and "local-time=0.0000" in line:
+                wrong_lines[idx] = line.replace(
+                    "local-time=0.0000", "local-time=1.4667", 1
+                )
+                changed += 1
+        assert_true(changed == 4, f"negative direction mutation count={changed}")
+        wrong_res = write_eval(
+            root,
+            skse,
+            "rev3_negative_wrong_direction",
+            wrong_lines,
+            mode="n0",
+            expect_mode="n0",
+        )
+        clock_fails = [
+            item for item in wrong_res["w1_fails"]
+            if item.get("code") == "W1-CLOCK-NOT-ADVANCING"
+        ]
+        assert_true(
+            wrong_res["verdict"] == "FAIL"
+            and wrong_res["exit_code"] == 1
+            and wrong_res["failure_codes"] == ["W1-CLOCK-NOT-ADVANCING"]
+            and len(clock_fails) == 2
+            and all(
+                item.get("sign") == -1
+                and item.get("local_enter") == 0.0
+                and item.get("local_exit") == 1.4667
+                for item in clock_fails
+            ),
+            f"wrong negative direction not clock failure: {wrong_res['w1_fails']}",
+        )
+
+        zero_lines = list(n0_lines)
+        zero_changed = 0
+        for idx, line in enumerate(zero_lines):
+            if (
+                "WORLD REF PROBE" in line
+                and f"base='{spec_c['base']}'" in line
+                and "phase=clip-enter" in line
+                and "speed=-1.0000" in line
+            ):
+                zero_lines[idx] = line.replace(
+                    "speed=-1.0000", "speed=0.0000", 1
+                )
+                zero_changed += 1
+        assert_true(zero_changed == 2, f"zero-speed mutation count={zero_changed}")
+        zero_res = write_eval(
+            root,
+            skse,
+            "rev3_zero_speed",
+            zero_lines,
+            mode="n0",
+            expect_mode="n0",
+        )
+        assert_true(
+            zero_res["verdict"] == "FAIL"
+            and zero_res["exit_code"] == 1
+            and zero_res["failure_codes"] == ["W1-ZERO-SPEED"],
+            f"zero speed classification mismatch: {zero_res['failure_codes']}",
+        )
+
+        float_probe_base = _aux_base("float" + "_probe")
+
+        def float_probe_lines(
+            speed_token: str,
+            enter_local: str | None,
+            exit_local: str | None,
+        ) -> list[str]:
+            def local_suffix(value: str | None) -> str:
+                return "" if value is None else f" local-time={value}"
+
+            return [
+                _fmt_ts(1000) + (
+                    "WORLD REF PROBE actor=00000014 segment=1 seq=1 "
+                    "phase=segment-start t-ms=0 "
+                    "trigger-source=is-unequipping-rise r-type=8 l-type=9 "
+                    "r-eq=8 l-eq=9 paused=0"
+                ),
+                _fmt_ts(1010) + (
+                    "WORLD REF PROBE actor=00000014 segment=1 seq=2 "
+                    "phase=clip-enter t-ms=0 "
+                    "trigger-source=is-unequipping-rise r-type=8 l-type=9 "
+                    f"r-eq=8 l-eq=9 paused=0 name='FloatProbe' "
+                    f"base='{float_probe_base}' speed={speed_token}"
+                    f"{local_suffix(enter_local)} mode=0 flags=0x00 oar-path=''"
+                ),
+                _fmt_ts(1020) + (
+                    "WORLD REF PROBE actor=00000014 segment=1 seq=3 "
+                    "phase=clip-exit t-ms=500 "
+                    "trigger-source=is-unequipping-rise r-type=8 l-type=9 "
+                    f"r-eq=0 l-eq=0 paused=0 name='FloatProbe' "
+                    f"base='{float_probe_base}' speed={speed_token}"
+                    f"{local_suffix(exit_local)} mode=0 flags=0x00 "
+                    "oar-path='' lived-ms=500"
+                ),
+            ]
+
+        def run_float_probe(
+            speed_token: str,
+            enter_local: str | None,
+            exit_local: str | None,
+        ) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
+            parsed_probe = parse_log(
+                float_probe_lines(speed_token, enter_local, exit_local)
+            )
+            analysis = analyze_w1(parsed_probe)
+            clip_rows = [
+                row for row in parsed_probe["wref"]
+                if row.get("phase") in ("clip-enter", "clip-exit")
+            ]
+            assert_true(len(clip_rows) == 2, "float probe clip rows mismatch")
+            assert_true(
+                not analysis["wref_failures"],
+                f"float probe WREF P2={analysis['wref_failures']}",
+            )
+            codes = [item["code"] for item in analysis["failures"]]
+            return parsed_probe, {
+                "enter": clip_rows[0],
+                "exit": clip_rows[1],
+            }, codes
+
+        _nan_parsed, nan_rows, nan_codes = run_float_probe(
+            "NaN", "0.0000", "1.4667"
+        )
+        assert_true(
+            math.isnan(nan_rows["enter"]["speed"])
+            and math.isnan(nan_rows["exit"]["speed"]),
+            f"speed=NaN was not preserved: "
+            f"{nan_rows['enter']['speed']!r}/{nan_rows['exit']['speed']!r}",
+        )
+        assert_true(
+            nan_codes == ["W1-CLOCK-NOT-ADVANCING"],
+            f"speed=NaN classified as {nan_codes}",
+        )
+
+        float_probe_count = 1
+        float_probe_cases = (
+            ("invalid-speed", "not-a-number", "0.0000", "1.4667", "speed"),
+            ("inf-speed", "inf", "0.0000", "1.4667", "speed"),
+            ("nan-local-enter", "1.0000", "NaN", "1.4667", "enter"),
+            ("inf-local-enter", "1.0000", "inf", "1.4667", "enter"),
+            ("invalid-local-exit", "1.0000", "0.0000", "bad", "exit"),
+            ("missing-local-times", "1.0000", None, None, "both"),
+        )
+        for label, speed_token, enter_local, exit_local, field_kind in float_probe_cases:
+            _parsed_probe, probe_rows, probe_codes = run_float_probe(
+                speed_token, enter_local, exit_local
+            )
+            float_probe_count += 1
+            assert_true(
+                probe_codes == ["W1-CLOCK-NOT-ADVANCING"],
+                f"{label} classified as {probe_codes}",
+            )
+            if field_kind == "speed":
+                assert_true(
+                    math.isnan(probe_rows["enter"]["speed"])
+                    and math.isnan(probe_rows["exit"]["speed"]),
+                    f"{label} speed was not normalized to NaN",
+                )
+            elif field_kind == "enter":
+                assert_true(
+                    math.isnan(probe_rows["enter"]["local-time"]),
+                    f"{label} enter local-time was not NaN",
+                )
+            elif field_kind == "exit":
+                assert_true(
+                    math.isnan(probe_rows["exit"]["local-time"]),
+                    f"{label} exit local-time was not NaN",
+                )
+            else:
+                assert_true(
+                    math.isnan(probe_rows["enter"]["local-time"])
+                    and math.isnan(probe_rows["exit"]["local-time"]),
+                    f"{label} missing local-time was not NaN",
+                )
+
+        _zero_probe_parsed, zero_probe_rows, zero_probe_codes = run_float_probe(
+            "0.0000", "0.0000", "1.4667"
+        )
+        assert_true(
+            zero_probe_rows["enter"]["speed"] == 0.0
+            and zero_probe_rows["exit"]["speed"] == 0.0
+            and zero_probe_codes == ["W1-ZERO-SPEED"],
+            f"literal speed=0 probe mismatch: {zero_probe_codes}",
+        )
+
+        hands_lines = _synth_session(
+            "signoff",
+            6 * 3600 * 1000,
+            _class_specs(("a", "c")),
+        )
+        for spec in (spec_a, spec_c):
+            req = _first_request_with_base(hands_lines, spec["base"])
+            call_idx, _snap, _recs = _trial_indices(hands_lines, req, 1)
+            hands = f"({spec['pre_r']:08x},{spec['pre_l']:08x})"
+            query_lines = [
+                line for line in hands_lines
+                if _line_has_request(line, req)
+                and "ANIMATION NATIVE QUERY" in line
+            ]
+            assert_true(
+                f"source-hands={hands}" in query_lines[0]
+                and f"pre-hands={hands}" in hands_lines[call_idx],
+                f"hands tuple fixture mismatch for {spec['name']}: {hands}",
+            )
+
+        out_msgs = []
+        for seq, (r_type, r_eq) in enumerate(((8, 0), (0, 0), (12, 1)), start=1):
+            out_msgs.append(
+                f"segment={seq} seq={seq} phase=segment-start t-ms=0 "
+                "trigger-source=is-unequipping-rise "
+                f"r-type={r_type} l-type={r_type} r-eq={r_eq} "
+                f"l-eq={r_eq} paused=0"
+            )
+        out_lines = [
+            _fmt_ts(100 + idx * 10) + "WORLD REF PROBE actor=00000014 " + msg
+            for idx, msg in enumerate(out_msgs)
+        ]
+        out_parsed = parse_log(out_lines)
+        out_wf, out_groups = check_wref_p2(out_parsed["wref"])
+        out_ext = extract_w1(out_groups, out_parsed["wref"])
+        assert_true(not out_wf, f"out-of-scope WREF P2: {out_wf}")
+        assert_true(
+            not out_ext["segments"]
+            and not out_ext["no_transition"]
+            and [item["segment"] for item in out_ext["out_of_scope"]] == [1, 2, 3],
+            f"out-of-scope classification mismatch: {out_ext['out_of_scope']}",
+        )
+
+        staff_idle = norm_base(
+            "Animations\\" + "Staff" + "Right_Idle.hkx"
+        )
+        cross_idle = norm_base(
+            "Animations\\DLC01\\" + "Cross" + "Bow_" + "IdleHeld.hkx"
+        )
+        staff_action = _action_base(_kind_map()["b"])
+        cross_action = _action_base(_kind_map()["c"])
+        reequip_action = _aux_base("r" + "e" + "equip")
+        fallback_action = _aux_base("fall" + "back")
+
+        raw_msgs: list[str] = []
+        raw_seq = 0
+
+        def add_raw(
+            seg: int,
+            phase: str,
+            t_ms: int,
+            common: tuple[int, int, int, int],
+            *,
+            r_eq: int | None = None,
+            l_eq: int | None = None,
+            base: str | None = None,
+            name: str = "",
+            speed: float = 0.0,
+            local_time: float = 0.0,
+            lived_ms: int | None = None,
+        ) -> None:
+            nonlocal raw_seq
+            raw_seq += 1
+            r_type, l_type, default_r_eq, default_l_eq = common
+            row_r_eq = default_r_eq if r_eq is None else r_eq
+            row_l_eq = default_l_eq if l_eq is None else l_eq
+            msg = (
+                f"segment={seg} seq={raw_seq} phase={phase} t-ms={t_ms} "
+                "trigger-source=is-unequipping-rise "
+                f"r-type={r_type} l-type={l_type} "
+                f"r-eq={row_r_eq} l-eq={row_l_eq} paused=0"
+            )
+            if base is not None:
+                msg += (
+                    f" name='{name}' base='{base}' speed={speed:.4f} "
+                    f"local-time={local_time:.4f} oar-path=''"
+                )
+            if lived_ms is not None:
+                msg += f" lived-ms={lived_ms}"
+            raw_msgs.append(msg)
+
+        staff_ctx = (8, 9, 8, 9)
+        cross_ctx = (12, 12, 12, 12)
+        idle_only_ctx = (103, 103, 103, 103)
+        fallback_ctx = (105, 205, 105, 9)
+
+        add_raw(1, "segment-start", 0, staff_ctx)
+        add_raw(
+            1, "clip-enter", 0, staff_ctx, base=staff_idle,
+            name="IdlePtr", speed=1.0, local_time=0.0,
+        )
+        add_raw(
+            1, "clip-exit", 400, staff_ctx, r_eq=0, l_eq=0,
+            base=staff_idle, name="IdlePtr", speed=1.0,
+            local_time=2.0, lived_ms=400,
+        )
+        add_raw(
+            1, "clip-enter", 500, staff_ctx, base=staff_action,
+            name="StaffMotion", speed=1.0, local_time=0.0,
+        )
+        add_raw(
+            1, "clip-exit", 1000, staff_ctx, r_eq=0, l_eq=0,
+            base=staff_action, name="StaffMotion", speed=1.0,
+            local_time=0.0389, lived_ms=500,
+        )
+        add_raw(
+            1, "clip-enter", 1300, staff_ctx, r_eq=0, l_eq=0,
+            base=reequip_action, name="ReequipMotion", speed=1.0,
+            local_time=0.0,
+        )
+        add_raw(
+            1, "clip-exit", 1800, staff_ctx, r_eq=8, l_eq=9,
+            base=reequip_action, name="ReequipMotion", speed=1.0,
+            local_time=1.0, lived_ms=500,
+        )
+        add_raw(
+            1, "idle-stable", 2000, staff_ctx, r_eq=0, l_eq=0,
+            base=staff_idle, name="IdlePtr", speed=1.0, local_time=3.0,
+        )
+
+        add_raw(2, "segment-start", 0, cross_ctx)
+        add_raw(
+            2, "clip-enter", 0, cross_ctx, base=cross_idle,
+            name="IdlePtr", speed=1.0, local_time=0.0,
+        )
+        add_raw(
+            2, "clip-exit", 400, cross_ctx, r_eq=0, l_eq=0,
+            base=cross_idle, name="IdlePtr", speed=1.0,
+            local_time=2.0, lived_ms=400,
+        )
+        add_raw(
+            2, "clip-enter", 500, cross_ctx, base=cross_action,
+            name="CrossMotion", speed=-1.0, local_time=1.4667,
+        )
+        add_raw(
+            2, "clip-exit", 1000, cross_ctx, r_eq=0, l_eq=0,
+            base=cross_action, name="CrossMotion", speed=-1.0,
+            local_time=0.0, lived_ms=500,
+        )
+        add_raw(
+            2, "clip-enter", 1300, cross_ctx, r_eq=0, l_eq=0,
+            base=cross_action, name="CrossMotion", speed=1.0,
+            local_time=0.0,
+        )
+        add_raw(
+            2, "clip-exit", 1800, cross_ctx, r_eq=12, l_eq=12,
+            base=cross_action, name="CrossMotion", speed=1.0,
+            local_time=1.4667, lived_ms=500,
+        )
+        add_raw(
+            2, "idle-stable", 2000, cross_ctx, r_eq=0, l_eq=0,
+            base=cross_idle, name="IdlePtr", speed=1.0, local_time=4.0,
+        )
+
+        add_raw(3, "segment-start", 0, idle_only_ctx)
+        add_raw(
+            3, "clip-enter", 0, idle_only_ctx, base=cross_idle,
+            name="IdlePtr", speed=1.0, local_time=0.0,
+        )
+        add_raw(
+            3, "clip-exit", 400, idle_only_ctx, r_eq=0, l_eq=0,
+            base=cross_idle, name="IdlePtr", speed=1.0,
+            local_time=2.0, lived_ms=400,
+        )
+        add_raw(
+            3, "idle-stable", 500, idle_only_ctx, r_eq=0, l_eq=0,
+            base=cross_idle, name="IdlePtr", speed=1.0, local_time=3.0,
+        )
+
+        add_raw(4, "segment-start", 0, fallback_ctx)
+        add_raw(
+            4, "clip-enter", 0, fallback_ctx, r_eq=0, l_eq=0,
+            base=fallback_action, name="FallbackMotion", speed=1.0,
+            local_time=0.0,
+        )
+        add_raw(
+            4, "clip-exit", 500, fallback_ctx, r_eq=105, l_eq=9,
+            base=fallback_action, name="FallbackMotion", speed=1.0,
+            local_time=1.0, lived_ms=500,
+        )
+        add_raw(
+            4, "idle-stable", 700, fallback_ctx, r_eq=0, l_eq=0,
+            base=staff_idle, name="IdlePtr", speed=1.0, local_time=4.0,
+        )
+
+        raw_lines = [
+            _fmt_ts(1000 + idx * 10) + "WORLD REF PROBE actor=00000014 " + msg
+            for idx, msg in enumerate(raw_msgs)
+        ]
+        raw_parsed = parse_log(raw_lines)
+        raw_wf, raw_groups = check_wref_p2(raw_parsed["wref"])
+        raw_ext = extract_w1(raw_groups, raw_parsed["wref"])
+        assert_true(not raw_wf, f"REV-3 W1 fixture P2 failures: {raw_wf}")
+        assert_true(
+            staff_idle in raw_ext["all_idle_bases"]
+            and cross_idle in raw_ext["all_idle_bases"],
+            f"dynamic idle bases missing: {raw_ext['all_idle_bases']}",
+        )
+        assert_true(
+            is_transition_candidate(staff_idle)
+            and not is_transition_candidate(staff_idle, raw_ext["all_idle_bases"])
+            and is_transition_candidate(cross_idle)
+            and not is_transition_candidate(cross_idle, raw_ext["all_idle_bases"]),
+            "dynamic idle candidate exclusion mismatch",
+        )
+        for leaf in IDLE_LEAF_EXACT:
+            assert_true(
+                not is_transition_candidate("animations\\" + leaf, set()),
+                f"fixed idle accepted: {leaf}",
+            )
+        for legacy_idle in (
+            "animations\\" + "mt_" + "idle_custom.hkx",
+            "animations\\" + "scar_" + "custom.hkx",
+        ):
+            assert_true(
+                not is_transition_candidate(legacy_idle, set()),
+                f"legacy idle prefix accepted: {legacy_idle}",
+            )
+        raw_by_seg = {seg["segment"]: seg for seg in raw_ext["segments"]}
+        assert_true(
+            set(raw_by_seg) == {1, 2, 4},
+            f"raw W1 segments={sorted(raw_by_seg)}",
+        )
+        assert_true(
+            raw_by_seg[1]["main_base"] == staff_action
+            and raw_by_seg[1]["seg_key"] == (8, 9, 8)
+            and raw_by_seg[1]["sign"] == 1
+            and raw_by_seg[1]["main_local_enter"] == 0.0
+            and raw_by_seg[1]["main_local_exit"] == 0.0389,
+            f"staff structural selection mismatch: {raw_by_seg[1]}",
+        )
+        assert_true(
+            raw_by_seg[2]["main_base"] == cross_action
+            and raw_by_seg[2]["seg_key"] == (12, 12, 12)
+            and raw_by_seg[2]["sign"] == -1
+            and raw_by_seg[2]["main_local_enter"] == 1.4667
+            and raw_by_seg[2]["main_local_exit"] == 0.0,
+            f"crossbow structural selection mismatch: {raw_by_seg[2]}",
+        )
+        assert_true(
+            raw_by_seg[4]["main_base"] == fallback_action,
+            f"base-candidate fallback mismatch: {raw_by_seg[4]}",
+        )
+        raw_fails = w1_segment_failures(raw_ext, [], [])
+        assert_true(
+            len(raw_fails) == 1
+            and raw_fails[0]["code"] == "W1-NO-TRANSITION"
+            and raw_fails[0]["segment"] == 3,
+            f"dynamic-idle-only segment failures={raw_fails}",
+        )
+
+        base_seg = copy.deepcopy(raw_by_seg[1])
+        other_base = copy.deepcopy(base_seg)
+        other_base["segment"] = 90
+        other_base["segments"] = [90]
+        other_base["start_line"] = base_seg["end_line"] + 10
+        other_base["end_line"] = other_base["start_line"] + 5
+        other_base["main_base"] = cross_action
+        hetero_batches, hetero_fails = build_w1_batches([base_seg, other_base])
+        assert_true(
+            len(hetero_batches) == 1
+            and any(item.get("code") == "W1-HETEROGENEOUS" for item in hetero_fails),
+            f"base heterogeneity missed: {hetero_fails}",
+        )
+        other_sign = copy.deepcopy(other_base)
+        other_sign["main_base"] = base_seg["main_base"]
+        other_sign["main_speed"] = -1.0
+        other_sign["sign"] = -1
+        _batches, sign_fails = build_w1_batches([base_seg, other_sign])
+        assert_true(
+            any(item.get("code") == "W1-HETEROGENEOUS" for item in sign_fails),
+            f"sign heterogeneity missed: {sign_fails}",
+        )
+
+        return True, {
+            "eligibility": "structural",
+            "clock": "direction-aware",
+            "negative_n0": n0_res["verdict"],
+            "wrong_direction": wrong_res["failure_codes"],
+            "zero_speed": zero_res["failure_codes"],
+            "nan_probe": nan_codes,
+            "float_probe_cases": float_probe_count + 1,
+            "zero_raw_probe": zero_probe_codes,
+            "dynamic_idle": True,
+            "structural_main": [staff_action, cross_action],
+            "fallback_main": fallback_action,
+            "heterogeneous": True,
+        }
+
     run_case("case 01 full N0 + 3 SIGNOFF + 4-Block holdout PASS", case_01)
     run_case("case 02 missing/empty holdout, core-only and insufficient core", case_02)
     run_case("case 03 WINDOW-MISMATCH and rerun non-reversal", case_03)
@@ -5469,6 +6264,7 @@ def run_self_tests(repo_root: str) -> tuple[bool, list[dict[str, Any]]]:
     run_case("case 11 refusal classification exactness", case_11)
     run_case("case 12 real v249/v248 smoke", case_12)
     run_case("case 13 cache-age-ms boundary 0..10000", case_13)
+    run_case("case 14 REV-3 W1 eligibility, clocks, structure and idle", case_14)
 
     failed = [r for r in results if not r["ok"] and not r["skipped"]]
     return not failed, results
@@ -5527,7 +6323,7 @@ def _compact_failure_detail(detail: Any) -> Any:
         "trial_signatures", "count", "counts", "values", "wb_seg_key",
         "wb_main_base", "wb_sign", "failure_codes", "epoch", "occurrences",
         "start_line", "end_line", "bases", "signs", "instances",
-        "main_base", "main_speed", "local_enter", "local_exit", "issues",
+        "main_base", "main_speed", "sign", "local_enter", "local_exit", "issues",
     )
     out: dict[str, Any] = {}
     for key in keep_keys:
