@@ -18,12 +18,12 @@
 1. 任何武器类型、具体 FormID 数值或 `GraphHandType` 手型图码的 `if/switch` 分支（不得调用 `hand_type` / `graph_hand_type_of_form` 来决定写入私有壳的 words 或状态）。**允许的纯结构比较只有**：手槽 FormID 是否为 `0`（空手 vs 非空）以及 FormID 是否相等（`pre_form[h] != cur_form[h]`，用于判断手槽装备是否增删换）。
 2. 任何行为变量名字符串字面量决定写入什么值（如 `"iRightHandType"`、`"currentDefaultState"`、`"IsUnequipping"` 等）。唯一允许的变量名查询仅用于**采集侧稳态质量门**（解析 `IsEquipping`/`IsUnequipping` 下标判断该帧是否处于无过渡稳态），通用注入写回私有壳时**按变量下标与 `m_type` 类型原样写回快照值，不按变量名分支**。
 3. 任何状态机名/状态名/子生成器名字符串字面量定位（如 `"Default_Behavior"`、`"Weap_Readied_Lean_Blend"`、`"MT_LeftHandOverride"` 等）；不得调用 `standing_transition_clip` 或任何面板私有图投影选片函数（严禁偷用 P 的选片结果）。
-4. 离线判读脚本 `tools/native_query_v250_verdict.py` 中**严禁硬编码任何预期 `.hkx` 路径或预期片段节点名**（`IDLE_LEAF_EXACT` 待机循环叶名集合仅用于把循环待机从 W1 过渡候选中排除，允许保留）。所有期望选片均从同场景非暂停 **W1 世界实测主过渡**推导。脚本也不硬编码 EQ-A/B/C 的具体 `r-type` 图码常量，而是按日志中出现的 `seg_key` 聚类统计（§5.3）。
+4. 离线判读脚本 `tools/native_query_v250_verdict.py` 中**严禁硬编码任何预期 `.hkx` 路径或预期片段节点名**（`IDLE_LEAF_EXACT` 固定待机循环叶名集合仅用于把循环待机从 W1 过渡候选中排除，允许保留；另从全日志 `idle-stable` 行动态收集 `ALL_IDLE_BASES` 一并排除，不得硬编码其成员）。所有期望选片均从同场景非暂停 **W1 世界实测主过渡**推导。脚本也不硬编码 EQ-A/B/C 的具体 `r-type` 图码常量，而是按日志中出现的 `seg_key` 聚类统计（§5.3）。
 
 ### 1.3 明确不宣称的边界
 
 - 本轮通过后仍**不宣称「全范围 3B 替代私有图」**（未覆盖所有武器 × 体态 × 场景组合，未做阶段 5 切换执行方式与阶段 6 移除私有图模块复测）。
-- 本轮只验证**每次开包后的第一笔简单单手装备增/删动作**的过渡选片。**同一开包内连续第 2 笔及以后的链式状态推进**不在本轮范围（机制上主动跳过并打印独立观察行，不冒充通过也不判失败）。
+- 本轮只验证**每次开包后的第一笔简单单手或对称双手装备增/删动作（见 §4.1）**的过渡选片。**同一开包内连续第 2 笔及以后的链式状态推进**不在本轮范围（机制上主动跳过并打印独立观察行，不冒充通过也不判失败）。
 - 不宣称 M2 整段无私有图播放替代（S1 待机编排、阶段 4 模型交接 ≤50 ms 与多采样点时间趋势、DAC 事件顺序均未验收）；不在 3B 侧调用 `evaluate_condition` 求值 OAR 条件树。
 - L1「世界图零污染」的口径与 v249 完全一致（白名单快照字段 + `SourceControl` 稳定 + `oar-active-paths-equal`/`active-node-ids-equal` + 0 熔断 + 无崩溃/卡死），共享模板节点内部 `SyncBindings` 写入的已知披露边界见 `engine-63595-semantics.md` §7，并在本轮用 `oar-active-paths-equal`/`active-node-ids-equal` 与多 trial 一致性继续实证检验外部可观测结果是否漂移。
 
@@ -77,7 +77,7 @@
 
 当 `native_query_generic_context_probe() == true`（且 `native_query_prediction_probe() == true`）时：
 
-1. **`probe_equipment_request` 入口门控**：保持现有逻辑——`e_standing_idle`/`e_weapon_idle`（`intent_default_object` 返回 `nullopt`）仍走原 `phase=intent skipped=no-transition` 提前返回（不产生任何 prediction 行）；`e_unequip`/`e_equip` 继续。现有 `log_context`（`ANIMATION NATIVE QUERY ...`）与 `log_prediction_gate`（`phase=gate`）照常执行。若随后因「同一暂停沿非首笔」跳过，该 `request` 只留下 `0..1 条 phase=gate`（无 `scan/call/refused`），构成 §5.2 允许的合法 `gate-only` 组。
+1. **`probe_equipment_request` 入口门控**：保持现有逻辑——`e_standing_idle`/`e_weapon_idle`（`intent_default_object` 返回 `nullopt`）仍走原 `phase=intent skipped=no-transition` 提前返回（不产生任何 prediction 行）；`e_unequip`/`e_equip` 继续。现有 `log_context`（`ANIMATION NATIVE QUERY ...`）照常执行；`log_prediction_gate`（`phase=gate`）**仅在 `NativeQueryPredictionProbe=true` 时输出**（`false` 的 N0 档不输出任何 `phase=gate`）。预测开启时，若随后因「同一暂停沿非首笔」跳过，该 `request` 只留下 `0..1 条 phase=gate`（无 `scan/call/refused`），构成 §5.2 允许的合法 `gate-only` 组；N0 下不存在 `gate-only` 组。
 2. **`probe_prediction_call` 通用前置与缓存准入**（入口 `if (!native_query_prediction_probe()) return;` 及 `source_current`/`manager_present` 检查保持原样）：
    - 读 `frozen` 快照时先通过缓存 mutex 拷贝到局部变量再释放 mutex（**严禁持缓存 mutex 取 `updateLock`**）。
    - 纯缓存准入函数 `admit_pre_action_snapshot` 依次校验：
@@ -93,9 +93,9 @@
      * 通用意图解析：
        - `pre_forms = frozen.hands_form`，`cur_forms = { source.GetEquippedObject(false) ? GetFormID() : 0, source.GetEquippedObject(true) ? GetFormID() : 0 }`；
        - 纯函数 `infer_intent_dobj(pre_forms, cur_forms)`：
-         - 存在唯一手槽 `h` 使 `pre[h] != 0 && cur[h] == 0` 且另一只手满足 `pre[1-h] == cur[1-h]` → 返回 `68`（`DefaultObject_ActionSheath`）；
-         - 存在唯一手槽 `h` 使 `cur[h] != 0 && cur[h] != pre[h]` 且另一只手满足 `pre[1-h] == cur[1-h]` → 返回 `67`（`DefaultObject_ActionDraw`）；
-         - 其它（两手同时变、无变化等）→ `std::nullopt`。
+         - 先判双槽同时变化：若 `pre == (X, X) && cur == (0, 0) && X != 0` → 返回 `68`（`DefaultObject_ActionSheath`）；若 `pre == (0, 0) && cur == (X, X) && X != 0` → 返回 `67`（`DefaultObject_ActionDraw`）；其它双槽变化（非对称/不等双槽变化，如 `(X,Y)→(0,0)`、`(0,0)→(X,Y)`、`(X,X)→(Y,Y)` 且 `X != Y` 等）→ `std::nullopt`；
+         - 恰有唯一手槽 `h` 变化时：使 `pre[h] != 0 && cur[h] == 0` 且另一只手满足 `pre[1-h] == cur[1-h]` → 返回 `68`；使 `cur[h] != 0 && cur[h] != pre[h]` 且另一只手满足 `pre[1-h] == cur[1-h]` → 返回 `67`；
+         - 其它（两手完全不变等）→ `std::nullopt`。
        - 若返回 `nullopt`：置 `admission_ok = false`、`refusal = "generic-intent-ambiguous"`（走 `scan` + `refused` 拒绝，无 `trial=`，不消费 `pause_epoch`、不调 63595）。
        - 若返回 `dobj`（67 或 68）：调 `resolve_event(&source, &dobj_id, &gen_event_out)`（只读引擎 43645），成功非空则在 `updateLock` 内用 `lookup_map_slot` 查项目 `unkA0` 得 `query_event_id`（`>=0` 则 `query_event = gen_event_out.c_str()`、`query_source = "intent-default-object"`，并把 `dobj` 存到局部变量 `generic_intent_dobj` 供日志打印）；失败或查不到 `pid` → `query_event` 清空、`admission_ok = false`、`refusal = "generic-intent-unmapped"`（走 `scan` + `refused`）。
      * `admit_private_prediction` 未过（如 `baseline-partial`/`prng-unreadable`）：与 v249 相同 `admission_ok = false` 并保留对应 `refusal`（若 `query_event` 为空且 `admission` 本身已通过，则 `refusal` 置为 `generic-intent-unmapped`）。
@@ -118,17 +118,18 @@
 ## 3. 世界参照采样与 W1 通用提取规则
 
 1. `world_ref_probe.cpp` 与 `world_ref_probe_policy.h` **一行不改**，INI 中 `NativeQueryWorldRefProbe=true`。
-2. **基础工具（离线脚本）**：`norm_base`、`leaf_name` 与 v248/v249 一致；`IDLE_LEAF_EXACT = {"mt_idle.hkx", "1hm_idle.hkx", "mlh_idle.hkx", "2hm_idle.hkx", "idle.hkx"}`；`is_transition_candidate(base)` 当且仅当 `norm_base` 非空、叶名不在 `IDLE_LEAF_EXACT` 且不以 `mt_idle` 或 `scar_` 开头。
+2. **基础工具（离线脚本）**：`norm_base`、`leaf_name` 与 v248/v249 一致；`IDLE_LEAF_EXACT = {"mt_idle.hkx", "1hm_idle.hkx", "mlh_idle.hkx", "2hm_idle.hkx", "idle.hkx"}`；`ALL_IDLE_BASES = { norm_base(base) | 全日志（含全部 WREF segment，含 `OUT-OF-SCOPE-SEGMENT`）中 `phase=idle-stable` 且 `norm_base(base)` 非空的行 }`，因此动态包含实测的 `animations\staffright_idle.hkx`、`animations\dlc01\crossbow_idleheld.hkx` 等固定 5 项以外的待机 base（脚本只能从日志收集，不得硬编码这些名称）。`is_transition_candidate(base)` 当且仅当 `norm_base` 非空、叶名不在 `IDLE_LEAF_EXACT`、不以 `mt_idle` 或 `scar_` 开头，且 `norm_base(base) ∉ ALL_IDLE_BASES`。
 3. **W1 segment 协议（离线脚本 P-2 WREF 检查）**：每个 `segment` 号在日志中连续成组且 `segment` 号单调不减；组首行必须 `phase=segment-start` 且 `paused=0`、组内 `segment-start` 恰 1 条；紧跟其后为 0 到多条 `pre-clip`；之后只允许 `clip-enter`/`clip-exit`/`idle-stable`/`budget-stop`；任一 `clip-exit` 的 `norm_base` 必须在段内之前的 `pre-clip` 或 `clip-enter` 中出现过（`budget-exhausted` 若出现只允许作为整份 WREF 最后一行）。
-4. **合格 W1-Sheath 段判定与主过渡提取**（不写死 `r-type==1`/`l-type==9`）：
-   - 满足 `segment-start` 的 `trigger-source == "is-unequipping-rise"` 且 `r-eq == 1` 且 `paused == 0` 的段为「起手合格主动收鞘参照段」。其它段归入 `OUT-OF-SCOPE-SEGMENT` 透明列出，不进 W1 批次也不判失败。
+4. **合格 W1-Sheath 段判定与主过渡提取**（不写死 `r-type`/`l-type`/`r-eq` 的具体图码常量）：
+   - 满足 `segment-start` 的结构式 `trigger-source == "is-unequipping-rise" && paused == 0 && r-eq == r-type && r-type != 0` 的段为「起手合格主动收鞘参照段」。其中 `r-eq` 是当前已装备武器的图码而不是布尔位（本次实测剑/法杖/弩依次为 `1/8/12`，这些数值仅作证据示例，脚本必须做字段相等比较而不得写死）。其它段归入 `OUT-OF-SCOPE-SEGMENT` 透明列出，不进 W1 批次也不判失败。
    - 对起手合格段提取段内满足 `is_transition_candidate(base)` 的 `clip-enter`：按 `norm_base(base)` 分组维护已用 exit 队列下标，按 `seq` 升序的第 j 个 `enter` 配下一个尚未被配出且满足 `exit.t_ms >= enter.t_ms && exit.seq > enter.seq` 的同 `norm_base` `clip-exit`：
      * 配到 exit：`dur = max(exit.lived_ms, exit.t_ms - enter.t_ms)`，`local_exit = exit.local_time`；
      * 未配到 exit：`dur = max(0, 段内最大 t_ms - enter.t_ms)`；`local_exit` 取「段内 `seq > enter.seq` 且 `phase` 为 `clip-enter` 或 `idle-stable` 且 `norm_base(base) == enter.norm_base` 的最后一行的 `local-time`」，若不存在则取段内所有同 `norm_base` 的 `idle-stable` 行 `local-time` 最大值，仍无则取 `enter.local_time`；
-     * 记录实例 `{ enter_line, seq, t_ms, dur_ms, base=norm_base, name, speed, local_enter, local_exit, oar_path }`。
-   - 段内候选 = `dur_ms >= 250` 的实例；若候选为空 → 记 **`W1-NO-TRANSITION`**（永久失败码，含 segment 号与行号）。主过渡 = 候选中 `t_ms` 最小（并列取 `seq` 最小）的实例。
+      * 记录实例 `{ enter_line, enter_r_eq, exit_r_eq, seq, t_ms, dur_ms, base=norm_base, name, speed, local_enter, local_exit, oar_path }`（`exit_r_eq` 取配到的 `clip-exit` 行的 `r-eq`，未配到时为缺失）。
+   - 段内基础候选 = `dur_ms >= 250` 且通过 `is_transition_candidate`（已排除 `IDLE_LEAF_EXACT`、`mt_idle*`/`scar_*` 与全日志 `ALL_IDLE_BASES`）的实例；若基础候选为空 → 记 **`W1-NO-TRANSITION`**（永久失败码，含 segment 号与行号）。
+   - **结构优先的主过渡选择**：在基础候选中优先取结构合格子集 `enter_r_eq == segment-start.r-eq` 且 `exit_r_eq == 0`（配对 exit 存在）；若该子集非空，只在子集内按 `t_ms` 最小（并列取 `seq` 最小）选主过渡；若子集为空，则回退到基础候选全体按同一顺序选主过渡。该优先过滤排除 segment 内卸下后的后续重装过渡（重装 `clip-enter` 的 `r-eq` 已是 `0`，或其 `clip-exit` 的 `r-eq` 非 `0`），但不新增失败码。
    - 每个合格 W1 段记录：`segment`、`seg_key = (r-type, l-type, r-eq)`（`segment-start` 上的三值，仅离线分组标签用）、`start_line`（`segment-start` 行号）、`end_line`（该 segment 组内最大行号）、`main_base`、`main_name`、`main_speed`、`main_local_enter`、`main_local_exit`、`main_oar_path`、`w2_idle_bases`（段内全部 `idle-stable` 行的 `norm_base(base)` 集合）。
-   - **段级硬检查**：任一合格 W1 段若 `main_local_exit - main_local_enter <= 0` → 永久失败 **`W1-CLOCK-NOT-ADVANCING`**；若 `main_speed == 0` → 永久失败 **`W1-ZERO-SPEED`**。
+   - **段级硬检查（方向时钟）**：若 `main_speed == 0` → 永久失败 **`W1-ZERO-SPEED`**；否则令 `advance_sec = (main_local_exit - main_local_enter) * sign(main_speed)`，要求严格正 `advance_sec > 0`（不设容差；`0`、反向或 NaN 一律失败），否则永久失败 **`W1-CLOCK-NOT-ADVANCING`**。负速资源按播放方向判定：实测弩 `speed=-1.0`、`local-time 1.4667→0` 得 `advance_sec=+1.4667 > 0`；法杖实测 `local-time 0→0.0389`（`advance_sec=+0.0389`）同样必须通过。
 5. **W1 批次（`WB`）切分与批次内一致性**：
    - 按 `start_line` 升序遍历全部合格 W1 段：若当前段与前一个合格 W1 段的 `seg_key` **相同**则归入当前批次，否则开启新批次（`seg_key` 相同的连续相邻合格段合并为一个批次 `WB_k`）。`WB_k` 记录：`seg_key`、`start_line`（首段 `start_line`）、`end_line`（末段 `end_line`）、`segments` 列表、`main_base`（批内所有段 `main_base` 的共同值，若不一致则为 `None`）、`main_speed`（首段 `main_speed`）、`main_name`（首段 `main_name`）、`sign`（首段 `main_speed > 0 ? 1 : -1`）、`w2_idle_union`（批内所有段 `w2_idle_bases` 的并集）。
    - **批次内一致性硬判据**：若 `len(WB_k) >= 2` 且批内段的 `main_base` 不全部相等或 `sign` 不全部相同 → 触发永久失败 **`W1-HETEROGENEOUS`**（含批次号与行号）。若 `len(WB_k) == 1`：只要段自身无 §3 第 4 条段级失败，不判永久 FAIL，但该批次 `len < 2` 不计有效批次（其下窗口不计有效）。
@@ -137,22 +138,23 @@
 
 ### 4.1 四个异质等价类（3 正式 + 1 留出）
 
-共同前提：左手均保持**与 EQ-A 完全相同的同一个法术**（例如固定同一个火焰法术，全程不换）；全程第三人称、站立、非潜行；动作前关包站稳、右手武器已拔出持出。
+共同前提：全程第三人称、站立、非潜行；动作前关包站稳、右手武器已拔出持出。**每次新冷启动进入 Block A 前，左手必须持有同一个固定法术**（例如火焰术）。EQ-A/EQ-B 属单手类，装备与卸下时左手均保持该固定法术不变；EQ-C/EQ-HOLD 属双手类（Skyrim 双手弩/弓），装备时左右手槽均为同一武器 FormID `(X,X)`、左手法术自动离开是预期，卸下后双手槽为 `(0,0)`。因此左手法术保持不变只适用于 EQ-A/EQ-B，不适用于 EQ-C/EQ-HOLD。
 
-- `EQ-A`（正式，契约叙述中的 `seg_key` 代号记为 `EQ-A`）：右手**单手剑**（One-Handed Sword）→ 开包卸下右手剑（右手变空，左手法术不变）；W1 参照 = 关包主动收剑（正常收鞘，非卸武器）。
-- `EQ-B`（正式，契约叙述中的 `seg_key` 代号记为 `EQ-B`）：右手**单手法杖（Staff，必须可单手装备，不是双手杖 Two-Handed Staff）** → 开包卸下右手单手法杖（右手变空，左手法术不变）；W1 参照 = 关包主动收法杖。目的：验证机制不靠硬编码剑/武器域，自动切换到法杖/魔法域。
-- `EQ-C`（正式，契约叙述中的 `seg_key` 代号记为 `EQ-C`）：右手**弩（Crossbow）** → 开包卸下右手弩（右手变空，左手法术不变）；W1 参照 = 关包主动收弩。目的：验证不同资源命名与 `playbackSpeed` 符号/方向语义（允许 `sign` 与剑/法杖不同，由跨上下文参照绑定，不硬编码正放或负放）。
-- `EQ-HOLD`（留出，契约叙述中的 `seg_key` 代号记为 `EQ-HOLD`）：右手**普通弓（Bow，非弩 Crossbow）** → 开包卸下右手弓（右手变空，左手法术不变）；W1 参照 = 关包主动收弓。目的：held-out 泛化验证。**冻结纪律**：契约冻结、实现代码与判据脚本 commit 之前（以及会话 0–3 全部判读通过之前）**严禁在测试中装备或测试普通弓、严禁查看任何弓的预测结果**；普通弓只用于会话 4（见 §6.3）。留出 `seg_key` 不要求等于 `EQ-A`/`EQ-B`/`EQ-C` 三个正式类的 `seg_key` 之一，只要求 ∉ `K3` 且自身满足单会话 `SESSION-PASS`。
+- `EQ-A`（正式，契约叙述中的 `seg_key` 代号记为 `EQ-A`）：右手**单手剑**（One-Handed Sword）→ 开包卸下右手剑；动作前/后手槽为 `(weapon, spell) → (0, spell)`，左手法术不变；W1 参照 = 关包主动收剑（正常收鞘，非卸武器）。
+- `EQ-B`（正式，契约叙述中的 `seg_key` 代号记为 `EQ-B`）：右手**单手法杖（Staff，必须可单手装备，不是双手杖 Two-Handed Staff）** → 开包卸下右手单手法杖；动作前/后手槽为 `(weapon, spell) → (0, spell)`，左手法术不变；W1 参照 = 关包主动收法杖。目的：验证机制不靠硬编码剑/武器域，自动切换到法杖/魔法域。
+- `EQ-C`（正式，契约叙述中的 `seg_key` 代号记为 `EQ-C`）：右手**弩（Crossbow，双手装备）** → 关包持出时左右槽均为 `(X, X)`（左手法术自动离开属预期），开包卸下右手弩后双手为空 `(0, 0)`；预测意图为对称双手 `(X,X)→(0,0)`（ActionSheath `68`）；W1 参照 = 关包主动收弩。目的：验证不同资源命名、双手槽结构及 `playbackSpeed` 负放方向语义（允许 `sign` 与剑/法杖不同，由跨上下文参照绑定，不硬编码正放或负放）。
+- `EQ-HOLD`（留出，契约叙述中的 `seg_key` 代号记为 `EQ-HOLD`）：右手**普通弓（Bow，非弩 Crossbow，双手装备）** → 关包持出时左右槽均为 `(X, X)`（左手法术自动离开属预期），开包卸下右手弓后双手为空 `(0, 0)`；预测意图同样为 `(X,X)→(0,0)`（`68`）；W1 参照 = 关包主动收弓。目的：held-out 泛化验证。**冻结纪律**：契约冻结、实现代码与判据脚本 commit 之前（以及会话 0–3 全部判读通过之前）**严禁在测试中装备或测试普通弓、严禁查看任何弓的预测结果**；普通弓只用于会话 4（见 §6.3）。留出 `seg_key` 不要求等于 `EQ-A`/`EQ-B`/`EQ-C` 三个正式类的 `seg_key` 之一，只要求 ∉ `K3` 且自身满足单会话 `SESSION-PASS`。
 
 **`seg_key` 代号与脚本实际取值的对齐（与 §1.2 第 4 条、§3 第 4–5 条一致）**：上文的 `EQ-A`/`EQ-B`/`EQ-C`/`EQ-HOLD` 是四个异质等价类的人类可读代号；判读脚本**不硬编码**任何类别的 `r-type` 图码或武器名称，脚本中的实际 `seg_key` 一律取对应窗口参照批次 `WB_ref(P_j)` 的 `WB.seg_key = (r-type, l-type, r-eq)` 三元组（§3 第 4–5 条），并在 JSON/stdout 报告中同时输出该三元组与代号的对照表。因此「留出 `seg_key ∉ K3`」精确定义为：留出 `SESSION-PASS` 文件的 `Keys` 中存在一个由 `WB.seg_key` 三元组构成的键，不属于所选 3 元正式键集合 `K3`（若普通弓实测三元组与 `K3` 中某一正式类完全相同，则不满足留出独立性，`holdout_pass = false`）。`main_base` 规范化函数 `norm_base` 与待机排除集合 `IDLE_LEAF_EXACT`、`ALL_IDLE_BASES` 均按 §3 第 2 条定义执行（其中 `ALL_IDLE_BASES` 为全日志所有 `idle-stable` 来源的 `norm_base` 集合）。
 
-**为什么这三类是「异质等价类」而不是「同动作换皮」**：单手剑（近战武器域）、单手法杖（Staff/魔法绑定域，`iRightHandType`/branch 走向不同）、弩（远程弩域，资源与收鞘方向可能不同）在 OAR/行为图分支与 `startStateId`/`selectedGeneratorIndex` 变量绑定上走过不同路径；若通用机制只是把某个硬编码 `.hkx` 或某个固定状态名塞进去，不可能在三个域同时命中各自 W1 的 `main_base` 与 `sign` 且互不串扰。
+**为什么这三类是「异质等价类」而不是「同动作换皮」**：单手剑（近战武器域、手槽 `(weapon, spell)`）、单手法杖（Staff/魔法绑定域，`iRightHandType`/branch 走向不同、手槽 `(weapon, spell)`）、弩（远程弩域、双手槽 `(X,X)`、资源与收鞘方向实测为负放）在 OAR/行为图分支与 `startStateId`/`selectedGeneratorIndex` 变量绑定上走过不同路径；若通用机制只是把某个硬编码 `.hkx` 或某个固定状态名塞进去，不可能在三个域同时命中各自 W1 的 `main_base` 与 `sign` 且互不串扰。
 
 ### 4.2 窗口归属规则（预测窗口 ↔ W1 批次）
 
 - W1 批次 `WB_k` 沿用 §3 第 5 条定义（每个 `WB_k` 含 `seg_key`、`start_line`、`end_line`、`segments`、`main_base`、`main_speed`、`main_name`、`sign`、`w2_idle_union` 字段）。
 - **预测窗口 `P_j`**：所有含至少 1 条 `phase=call` 的请求组中，若 `scan` 行（无 `scan` 行时用 `call`/`srows` 行上的同名字段兜底核对）的 `query-source`（§2 与 §5 解析字段名，连字符拼写）为 `intent-default-object`，则记为一个预测窗口 `P_j`（若一个含 `call` 的请求组没有 `scan` 行或 `query-source != intent-default-object`，它不是预测窗口，但仍按 §5.2(d) 第 1 条判 `INPUT-SOURCE-VIOLATION` 永久失败）。其 `line_P` = 该组第一条 `call` 所在日志行号（1-based）。所有预测窗口按 `line_P` 升序编号 `P_1, P_2, ...`。
 - **参照批次 `WB_ref(P_j)`**：满足 `WB_k.end_line < line_P` 的最后一个 W1 批次 `WB_k`（用 `end_line` 严格小于，保证参照 W1 发生在该次开包卸装之前）；若不存在这样的 `WB_k`，记 `w1_missing_ref=true`（该窗口**不计有效**，但不单独判永久 FAIL）。
+- **InventoryMenu 换装污染保护**：只有 `InventoryMenu` 打开期间发生装备变化才会产生预测窗口。每 Block 仅允许步骤③④两次打开 `InventoryMenu` 卸下当前武器；动作前换装、两次开包之间的重新装备必须用关包快捷收藏夹/数字键。若在 `InventoryMenu` 内重装，会额外产生 equip 预测窗口并与计划 unequip 窗口绑定同一 `WB_k`，但 `pre-hands` 不同（EQ-A/B 为 `(0,spell)` vs `(W,spell)`；EQ-C/HOLD 为 `(0,0)` vs `(X,X)`），从而触发下述 `W1-CONTEXT-MIXUP`。
 - **上下文混装保护 `W1-CONTEXT-MIXUP`**：若归属于同一个 `WB_k`（即 `WB_ref(P_j) == WB_k`）的所有**候选窗口**（含 `call` 且非 `w1_missing_ref` 的窗口）中出现了 **>1 种不同的 `pre-hands` 值**（按 `call` 行 `pre-hands` 归一化比较：§2 打印格式为 `(右hex,左hex)` 二元组，将两个十六进制分量分别解析为整数后组成二元组 `(int(r,16), int(l,16))` 比较；若混入非元组形式的纯 hex FormID 则按单整数解析），则把这些窗口全部标记 `W1-CONTEXT-MIXUP`，**不计有效**，且**不单独判永久 FAIL**（可能因玩家同一参照批次覆盖区间内换了手型，最终只可能因有效窗口不足落入 `SESSION-NOT-OBSERVED`）。此处用「候选窗口」而非循环自指的「有效窗口」定义 `W1-CONTEXT-MIXUP`，语义与「混装保护只决定不计有效、不单独判永久 FAIL」完全等价。
 
 ## 5. 离线判读算法（`tools/native_query_v250_verdict.py`）
@@ -167,7 +169,7 @@
    - `--expect-mode` 省略时由 `--ini` 中 `[Experiment] NativeQueryGenericContextProbe` 推导（`false`→`n0`，`true`→`signoff`，布尔解析忽略大小写并接受 `1/0`）；若显式给出且与 INI 推导不符 → `INVALID-CONFIG`（退出码 3）。
    - `--skse-dir` 为 `.crash` 文件扫描目录，默认取标准 SKSE 日志目录 `C:\Users\AmazingBuff\Documents\My Games\Skyrim Special Edition\SKSE`（与 v249 `DEFAULT_SKSE_DIR` 及 v249 契约 §P-5 一致；插件安装目录 `...\Data\SKSE\Plugins` 不是 `.crash` 输出目录）。自测时一律传临时空目录。
 2. **跨会话归档判定**：`--archive-dir <dir> [--allow-missing-holdout] [--skse-dir <dir>] [--json <out>]`
-   - 正式/N0 会话自动扫描 `<archive-dir>` **顶层** `run*.log`（排除文件名含 `holdout` 的文件），按文件 mtime 升序排列（mtime 相同时按文件名字典序稳定排序），配套同目录同名 `.ini`（`runX.log` → `runX.ini`）自动判定 `n0`/`signoff` 跑 §5.2 单会话规则。
+   - 正式/N0 会话自动扫描 `<archive-dir>` **顶层** `run*.log`（不递归子目录；排除文件名含 `holdout` 的文件，`attempt1/` 等历史子目录不进入样本），按文件 mtime 升序排列（mtime 相同时按文件名字典序稳定排序），配套同目录同名 `.ini`（`runX.log` → `runX.ini`）自动判定 `n0`/`signoff` 跑 §5.2 单会话规则。
    - **留出会话只自动扫描 `<archive-dir>/holdout/` 子目录下的 `run*.log`**（同样按 mtime 升序、同名 `.ini` 配对，按 `signoff` 规则判单会话；不要求文件名含 `holdout`，但本契约归档规范一律命名为 `run-holdout*.log`）。不设置任何单独指定留出日志/INI 的命令行参数。
 3. **自测**：`--self-test`（在临时目录构造全部用例并运行断言，自测内部所有 `--skse-dir` 指向临时空目录；退出码 0=全部自测通过，非 0=自测失败；可与 `--skse-dir` 无关地独立运行）。
 
@@ -202,7 +204,7 @@
   - 允许的 `pred` 行 `phase` 集合恰为 `{gate, scan, call, snapshot, record, refused}`（出现任何其它 `phase` 均 P-2 FAIL；`phase=circuit-open` 同时触发 P-3 的 `circuit-open` 计数失败）；全文匹配正则 `(?<![\w-])w0=` 的出现次数为 0；`base-status` 取值 ∈ `{unique, ambiguous, unresolved}`（`phase=record` 行必须带 `base-status=` 且取值在集合内）。
   - **前导与 `context-applied`/`sm-map` 辅助行**：每组开头允许 `0..1` 条 `gate` + `0..1` 条 `scan`（`gate` 必须在 `scan` 之前，且二者之后不得再出现 `gate` 或 `scan`）。`GENERIC CONTEXT APPLY` 行分两类精确区分：汇总行 = 含 `GENERIC CONTEXT APPLY` 且 `phase=context-applied`；明细行 = 含 `GENERIC CONTEXT APPLY` 且 `phase=sm-map`（`sm-map` 行不单独计入 `context-applied` 汇总行数；其它 `GENERIC CONTEXT APPLY` 的 `phase` 一律 P-2 FAIL）。同一 `request` 的 `context-applied` 汇总行与 `sm-map` 明细行必须落在该 `request` 的流区间之内（不得跨到相邻 `request` 的流区间）。
   - **合法组形态只有以下 3 种**：
-    1. **`gate-only`**：只有 `0..1` 条 `gate`（按 §2.3 第 1 条 `probe_equipment_request` 对 `e_unequip`/`e_equip` 会打 `phase=gate` 且 `prediction-called=false`；同一暂停沿第 2 笔起也只留这一条 `gate`），无 `scan`、无 `call`、无 `refused`、无 `srows`/`SIGNOFF WINDOW`，且无该组的 `context-applied` 汇总行或 `sm-map` 行。纯空组（一个流段 0 行）不可能存在；只有 `scan` 而无 `call`/`refused` 的组不合法（P-2 FAIL）。
+    1. **`gate-only`**：只有 `0..1` 条 `gate`（按 §2.3 第 1 条，`probe_equipment_request` 对 `e_unequip`/`e_equip` 仅在 `NativeQueryPredictionProbe=true` 时打 `phase=gate` 且 `prediction-called=false`；同一暂停沿第 2 笔起也只留这一条 `gate`；N0 下 `NativeQueryPredictionProbe=false`，不得产生 `gate`），无 `scan`、无 `call`、无 `refused`、无 `srows`/`SIGNOFF WINDOW`，且无该组的 `context-applied` 汇总行或 `sm-map` 行。纯空组（一个流段 0 行）不可能存在；只有 `scan` 而无 `call`/`refused` 的组不合法（P-2 FAIL）。
     2. **无 `call` 的 `refused` 组**：
        - **不带 `trial=` 的 `refused`**：前导（`gate?` `scan?`）之后**恰 1 条 `refused`** 且 `prediction-called=false` 且无 `trial=`，无 `call`/`snapshot`/`record`/`srows`/`SIGNOFF WINDOW`，且无该组的 `context-applied` 汇总行或 `sm-map` 行（对应 §2.3 缓存准入拒绝「无 `scan`」或意图/门控拒绝「有 `scan`」两类前置拒绝）。该组前面完整 `(call→snapshot→record)` 组数必须为 0（若同 `request` 内已有完整 trial 组再出现无 `trial=` 的 `refused` → P-2 FAIL）。
        - **带 `trial=` 的中止 `refused`**：必须位于该组末尾（其后不允许再有任何 `pred`/`srows`/`context-applied` 汇总行/`sm-map` 行），`prediction-called=false` 且同时带 `trial=k`、`trials=T`，`srows` 恰 1 条（位置在 `scan` 之后、第一个 trial 元素之前），`srows.trials == refused.trials == T`，且满足以下两种位置形态之一：(i) 前面有 `k - 1` 个完整 `(call→snapshot→record)` 组（完整 trial 编号依次为 `1..k-1`）、前面恰 1 条 `scan`、恰 1 条 `srows`，且若该组属于 `signoff` 上下文则前 `k-1` 个完整 trial 各有 1 条 `context-applied` 汇总行而第 `k` 个中止 trial **没有** `context-applied` 汇总行与 `sm-map` 行；或 (ii) 前面有 0 组完整 `call`、`scan` 恰 1 条、`srows` 恰 1 条且 `trial=1`（`trials` 一致，且该组无 `context-applied` 汇总行与 `sm-map` 行）。除这两种带 `trial=` 形态外，带 `trial=` 的 `refused` 一律 P-2 FAIL；跑满 `T` 个完整 trial 的完整组之后不得再有任何多余 `pred`/`srows`/`context-applied`/`sm-map` 行。
@@ -227,7 +229,7 @@
   - 全日志 `[E]` 行数（含子串 `[E]` 的行，与 v249 一致）为 0；
   - 全日志匹配 `exception`（忽略大小写）的行数为 0；
   - 会话时间窗 `[session_start - 60s, session_end + 300s]` 内（时间戳取自日志首末行 `[HH:MM:SS.mmm]`，以日志文件 mtime 的日期为零点，跨午夜自动 +1 天，`dshift ∈ {-1,0,1}` 容差规则沿用 v249 `check_crash_window`；首末时间戳解析不出时按 (a) 已判 `INVALID-CONFIG`）`--skse-dir` 下新产生的 `.crash` 文件数为 0（按 `.crash` 文件 mtime 落在该窗口内判定）。
-- **`n0` 额外禁令**（违反计入 P-2 `FAIL`）：`ANIMATION NATIVE PREDICTION` 行、`SIGNOFF WINDOW` 行、`GENERIC CONTEXT APPLY` 行、`GENERIC CONTEXT NOTE` 行在 `n0` 日志中出现条数必须全为 0。
+- **`n0` 额外禁令**（违反计入 P-2 `FAIL`）：`ANIMATION NATIVE PREDICTION` 行、`SIGNOFF WINDOW` 行、`GENERIC CONTEXT APPLY` 行、`GENERIC CONTEXT NOTE` 行在 `n0` 日志中出现条数必须全为 0。代码只在 `NativeQueryPredictionProbe=true` 时输出 `phase=gate`；N0 档 `NativeQueryPredictionProbe=false` 因而本就不应产生任何 `ANIMATION NATIVE PREDICTION`（含 `phase=gate`），但本条 **0 行禁令不放宽**，若 N0 日志出现 `phase=gate` 仍按 P-2 `FAIL`。
 - **全局安全扫描函数 `global_safety_ok(log, skse_dir)`（供跨会话复用）**：对任意日志（含缺配对 INI 或判为 `INVALID-CONFIG` 的日志）单独扫描以下 5 项：
   1. `[E]` 行数 `> 0`；
   2. `exception`（ignore case）行数 `> 0`；
@@ -238,9 +240,9 @@
 
 #### (c) W1 批次判定（`n0` 与 `signoff` 均先跑）
 
-- 按 **§3 第 3–5 条** 的 W1 段提取、批次切分与判据执行；W1 失败码严格沿用 §3：
-  - **`W1-NO-TRANSITION`**：起手合格 W1 段内 `dur_ms >= 250` 的候选实例为空（§3 第 4 条）；
-  - **`W1-CLOCK-NOT-ADVANCING`**：合格 W1 段 `main_local_exit - main_local_enter <= 0`（§3 第 4 条）；
+- 按 **§3 第 3–5 条** 的 W1 段提取（结构式资格、全日志动态待机排除、结构优先主过渡）、批次切分与判据执行；W1 失败码严格沿用 §3：
+  - **`W1-NO-TRANSITION`**：起手合格 W1 段内 `dur_ms >= 250` 且通过动态待机/过渡候选排除的基础候选实例为空（§3 第 4 条）；
+  - **`W1-CLOCK-NOT-ADVANCING`**：合格 W1 段 `main_speed != 0` 且 `(main_local_exit - main_local_enter) * sign(main_speed) <= 0`（§3 第 4 条；严格比较，无容差，NaN 亦失败）；
   - **`W1-ZERO-SPEED`**：合格 W1 段 `main_speed == 0`（§3 第 4 条）；
   - **`W1-HETEROGENEOUS`**：当批次内有效段数 `len(WB_k.segments) >= 2`（即 §3 第 5 条的 `len(WB_k) >= 2`）时，批内各段 `main_base` 不全部相等或 `sign`（由 `main_speed > 0` 定 `+1`、`< 0` 定 `-1`）不全部相同。
 - 任一上述 W1 失败码或 §3 第 3 条 WREF P-2 失败 → 该会话 **`FAIL`**（永久失败码，退出码 1），并输出触发失败的 `segment`/批次号与起止行号。
@@ -283,7 +285,7 @@
        3. `weight` 非零且符号与 `WB.sign` 一致：`weight` 日志值形如 `0x...`（或纯 hex），去掉 `0x` 后按 32 位无符号整数解析并用 `struct.unpack('<f', struct.pack('<I', val & 0xFFFFFFFF))[0]` 按 IEEE754 单精度解析为浮点数 `wf`（例如 `0xbf800000` → `-1.0`、`0x3f800000` → `+1.0`）；要求 `wf != 0.0` 且 `(WB.sign < 0 and wf < 0) or (WB.sign > 0 and wf > 0)`（**绝不硬编码 weight 必须为正**）；
        4. `f1` 按同法 IEEE754 解析后 `float(f1) > 0.0`；
        5. `f3` 按同法 IEEE754 解析后 `0.0 <= float(f3) < 0.5`；
-       6. 该 record 的叶名 `leaf_name(base)`（`norm_base(base)` 按 `\` 取最后一段，即 §3 的叶名定义）不在 `IDLE_LEAF_EXACT`（§3 第 2 条 5 个叶名）中，且 `norm_base(base)` 不在 `ALL_IDLE_BASES` 中（`ALL_IDLE_BASES` 定义为**全日志所有 `idle-stable` 来源的 `norm_base(base)` 集合**，按 §3 收集，与 §3 各段 `w2_idle_bases` 的全集等价）。
+       6. 该 record 的叶名 `leaf_name(base)`（`norm_base(base)` 按 `\` 取最后一段，即 §3 的叶名定义）不在 `IDLE_LEAF_EXACT`（§3 第 2 条 5 个叶名）中，且 `norm_base(base)` 不在 `ALL_IDLE_BASES` 中（`ALL_IDLE_BASES` 按 §3 第 2 条从**全日志所有 `idle-stable` 行**动态收集，包含全部 segment/`OUT-OF-SCOPE-SEGMENT`，因此包含实测 `StaffRight_Idle`、`CrossBow_IdleHeld` 等待机 base，非仅合格 W1 段内集合）。
      - **未命中时的子码细分**（若没有任何一条 record 同时满足上述 6 条，则记 `WINDOW-MISMATCH` → 单会话**永久 `FAIL`**，并按下列确定性优先级附子码）：
        * 若**不存在**任何 record 的 `norm_base(base) == WB.main_base`（`norm_base` 未命中参照主 base）→ 子码 `L2-MISMATCH`；
        * 否则（至少有一条 record 的 `norm_base` 命中了 `WB.main_base`，但所有命中 record 都在第 1/3/4/5/6 条的 `base-status`/weight 数值与符号/`f1`/`f3`/叶名待机排除上越界）→ 子码 `L2-FIELD-SEMANTICS`；
@@ -303,10 +305,10 @@
 严格按以下步骤与顺序执行（步骤 1–5 全部独立扫描收集证据，不被中间 `FAIL` 短路掉安全扫描与失败码收集；最终在步骤 6 按优先级统一裁决 `overall`）：
 
 1. **样本收集**：
-   - 扫描 `<archive-dir>` **顶层** `run*.log`（排除文件名含 `holdout` 的文件），按 mtime 升序排列（mtime 相同按文件名字典序）；每份找同目录同名 `.ini`（`foo.log` 对应 `foo.ini`，basename 含扩展名替换为 `.ini`）。
+   - 扫描 `<archive-dir>` **顶层** `run*.log`（不递归子目录；排除文件名含 `holdout` 的文件），按 mtime 升序排列（mtime 相同按文件名字典序）；每份找同目录同名 `.ini`（`foo.log` 对应 `foo.ini`，basename 含扩展名替换为 `.ini`）。`attempt1/` 等历史/作废子目录不参与顶层正式/N0 扫描，也不参与本契约计分。
    - 有 `.ini`：由 `.ini` 中 `NativeQueryGenericContextProbe` 自动推导 `n0`/`signoff` 并跑 §5.2 单会话规则，得到该会话状态（`N0-PASS` / `SESSION-PASS` / `FAIL` / `N0-NOT-OBSERVED` / `SESSION-NOT-OBSERVED` / `INVALID-CONFIG`）。若 `--skse-dir` 未显式传入，传给单会话 P-5 与 `global_safety_ok` 的目录取 §5.1 默认标准 SKSE 目录；跨会话报告中记录每个会话实际使用的 `skse_dir`。
    - 无 `.ini`：记该样本状态为 `INVALID-CONFIG`，附带原因标记 `missing paired ini`（报告中显示 `INVALID-CONFIG (missing paired ini)`），同时用 `global_safety_ok(log, skse_dir)` 对该 `.log` 做安全扫描（不跑单会话 PASS 统计）。
-   - 留出会话的收集与判定见下面第 5 步（`<archive-dir>/holdout/` 下的文件**不进入**顶层正式/N0 扫描，但参与第 2 步的全局 `DUPLICATE-SESSION-LOG` 检查）。
+   - 留出会话的收集与判定见下面第 5 步（`<archive-dir>/holdout/` 下的文件**不进入**顶层正式/N0 扫描，但参与第 2 步的全局 `DUPLICATE-SESSION-LOG` 检查）；除顶层与 `holdout/` 外不扫描其它子目录。
 
 2. **永久失败原则（跨会话总 `FAIL` 条件，补跑任何 PASS 都不能翻案）**：
    - 任一配对 `.ini` 的正式/N0 会话单会话判为 `FAIL` → 记总 `overall = FAIL`（退出码 1）。哪怕之后再补 `run5.log` 全过也仍然 `FAIL`。
@@ -357,7 +359,7 @@
   - 断言源码中**不出现**任何预期动作 `.hkx` 文件名常量字符串，至少明确断言不含 `1hm_unequip`（连写形式），并断言不含测试夹具用到的剑/法杖/弩/弓具体预期动画文件名完整字面量（例如 `"1hm_unequip.hkx"` 以及夹具为法杖/弩/弓生成的具体 `.hkx` 文件名 lowercase 文本）；
   - 自测夹具里构造的 `.hkx` 名字通过运行时字符串拼接（例如 `"1hm_" + "unequip" + ".hkx"`）或从外部 fixture 参数拼入，使脚本源码本身不出现完整字面量；
   - **唯一豁免**：待机叶名黑名单 `IDLE_LEAF_EXACT` 中的 **5 个待机叶名常量**（按 §3 第 2 条原样引用：`"mt_idle.hkx"`、`"1hm_idle.hkx"`、`"mlh_idle.hkx"`、`"2hm_idle.hkx"`、`"idle.hkx"`）允许出现在源码中，元测试对这 5 个精确字符串显式豁免（先从源码文本中移除这 5 个字面量再跑上述禁止子串检查）。
-- 除 `IDLE_LEAF_EXACT` 这 5 个常量外，判据逻辑不得依赖任何具体动作 `.hkx` 文件名判断 PASS/FAIL（`node_name_match` 仅报告字段可用 `WB.main_name` 动态比较，不算硬编码常量；`is_transition_candidate` 使用的 `mt_idle`/`scar_` 前缀排除仅用于 §3 W1 参照段内循环/前置候选过滤，与 §3 第 2 条保持一致，不作为预测命中值）。
+- 除 `IDLE_LEAF_EXACT` 这 5 个常量外，判据逻辑不得依赖任何具体动作 `.hkx` 文件名判断 PASS/FAIL（`node_name_match` 仅报告字段可用 `WB.main_name` 动态比较，不算硬编码常量；`is_transition_candidate` 使用的 `mt_idle`/`scar_` 前缀排除仅用于 §3 W1 参照段内循环/前置候选过滤，`ALL_IDLE_BASES` 必须从日志动态收集且源码不得出现 `StaffRight_Idle`/`CrossBow_IdleHeld` 等待机 base 名常量，与 §3 第 2 条保持一致，不作为预测命中值）。
 
 ## 6. INI 档位、归档闭环与上机操作步骤
 
@@ -378,10 +380,10 @@
 | `Experiment` | `DisplayPose` | `false` | 保持 v249 原值（不驱动 DisplayPose/DisplayStep） |
 | `Experiment` | `DisplayStep` | `false` | 保持 v249 原值 |
 | `Experiment` | `DisplayShadow` | `false` | 保持 v249 原值 |
-| `Experiment` | `NativeQueryProbe` | `true` | 原生查询探针总开关（面板投影 `log_context` 与 gate 日志依赖） |
+| `Experiment` | `NativeQueryProbe` | `true` | 原生查询探针总开关（面板投影 `log_context` 与门控路径依赖；`phase=gate` 另需 `NativeQueryPredictionProbe=true`） |
 | `Experiment` | `NativeQueryResourceProbe` | `false` | 保持 v249 原值关闭 |
 | `Experiment` | `NativeQueryMatrixProbe` | `false` | 保持 v249 原值关闭 |
-| `Experiment` | `NativeQueryPredictionGateProbe` | `true` | gate 日志与 `phase=gate` 产生所必需 |
+| `Experiment` | `NativeQueryPredictionGateProbe` | `true` | prediction gate 探测所必需；仅当 `NativeQueryPredictionProbe=true` 时才输出 gate 日志/`phase=gate` |
 | `Experiment` | `SourceTimeline` | `off` | 保持 v249 原值 |
 | `Experiment` | `ClipActivateWatch` | `false` | 保持 v249 原值 |
 | `Experiment` | `WorldEquipProbe` | `false` | 保持 v249 原值 |
@@ -403,7 +405,7 @@
   | `NativeQueryGenericContextProbe` | `false` | `true` |
 
   注：用户按 §6.3 把实跑 INI 归档后，§5.2(a) 对实跑 INI 强制的硬核对项是 `COMMON_INI_V250` 全表 + 上表 3 个模式键（再加 `NativeQueryGenericContextProbe` 必须存在）；「两档之间其余键完全一致」是制作 `CharacterPanel-n0.ini` 与 `CharacterPanel-genctx.ini` 模板时的构建约束（`switch-ini.ps1` 与 `archive-and-switch.py` 在切档前后校验两份模板 diff 仅限上表 3 键）。
-- **N0 双保险说明**：N0 档显式要求 `NativeQueryGenericContextProbe=false`——即便 `NativeQueryPredictionProbe=false` 已使预测关闭（且 §2.1 快照采样入口也在 `NativeQueryGenericContextProbe=false` 时第一行返回），INI 核对与日志 `EXPERIMENT setting NativeQueryGenericContextProbe=false` 仍双重检查该键为 `false`。
+- **N0 双保险说明**：N0 档显式要求 `NativeQueryGenericContextProbe=false`——即便 `NativeQueryPredictionProbe=false` 已使预测关闭（且 §2.1 快照采样入口也在 `NativeQueryGenericContextProbe=false` 时第一行返回），INI 核对与日志 `EXPERIMENT setting NativeQueryGenericContextProbe=false` 仍双重检查该键为 `false`。`NativeQueryPredictionProbe=false` 同时抑制 `phase=gate` 输出，但 §5.2(b) 对 N0 日志中 `ANIMATION NATIVE PREDICTION`（含 `phase=gate`）的 0 行禁令仍独立强制核对。
 
 ### 6.2 防覆盖归档与判读闭环（每次游戏会话结束后必须严格执行）
 
@@ -412,6 +414,7 @@
   - 会话 0：`run0-n0.log` + `run0-n0.ini`；
   - 会话 1/2/3：`run1.log`/`run1.ini`、`run2.log`/`run2.ini`、`run3.log`/`run3.ini`；
   - 补跑正式会话：递增 `run4.log`/`run4.ini`、`run5.log`/`run5.ini`……（若首次跳过 run4 也可直接 `run5.log`，判读脚本按 `run*.log` 扫描不看编号连续性），**任何情况下绝不覆盖已有 `run*` 文件**（目标文件名已存在时归档脚本必须报错或自动取下一个未占用的递增编号，禁止 `-Force` 覆盖）。
+- **作废尝试隔离**：因契约缺陷作废的旧日志/INI/判读报告保留原始字节并移入 `<archive-dir>/attempt1/`（附 `attempt1/README.md` 说明作废原因与移动前后 SHA-256），不覆盖、不删除、不参与修订后计分。`--archive-dir` 只扫描顶层 `run*.log` 与 `holdout/run*.log`，不递归 `attempt1/`；修订后新基线必须按上述命名放在归档目录顶层。
 - **留出归档目录**：`docs/diagnostics/native-query-v250-<YYYYMMDD>/holdout/`。
   - 判读脚本扫顶层 `run*.log` 时已排除文件名含 `holdout` 的文件，且顶层本来就不放留出文件（双保险）。
   - 留出文件命名：`holdout/run-holdout.log` + `holdout/run-holdout.ini`；若留出判 `SESSION-NOT-OBSERVED`（无永久 FAIL）需补跑，新文件命名 `holdout/run-holdout-2.log` + `holdout/run-holdout-2.ini`，再补 `run-holdout-3.log`/`.ini`……**绝不覆盖旧留出文件**，以便判读脚本自动扫全目录贯彻「任一留出 FAIL 永久失败、补跑不翻案」原则。
@@ -432,32 +435,34 @@
 
 #### 背包与状态准备（第 0 次之前一次性备好，全程通用）
 
-- 背包内提前备好 **4 把右手武器**（放入背包但先不乱换装，换装统一按下面各会话步骤在关包状态进行）：
+- 背包内提前备好 **4 把右手武器**（放入背包但先不乱换装，换装统一按下面各会话步骤在关包状态用快捷收藏夹/数字键进行）：
   1. **单手剑一把**（普通单手剑 One-Handed Sword 即可）；
   2. **单手法杖一把**（装备后只占右手、单手使用、左手仍能拿法术的 Staff；**不是**占双手的两手杖 Two-Handed Staff。拿到后先在关包状态试装备一次确认左手仍持有固定法术、右手武器可单独拔出收鞘，验完再按步骤换装）；
-  3. **弩一把**（Crossbow）；
+  3. **弩一把**（Crossbow，Skyrim 双手武器：装备时左右手槽均为同一弩 FormID，左手法术被替换；卸下后双手为空）；
   4. **普通弓一把**（Bow，非弩；**第 0–3 次测试全程绝对不要装备或拔出普通弓**，弓只在第 4 次留出测试使用，见 §4.1 冻结纪律）。
-- 备好一个**固定的左手法术**（例如最初始的火焰术 Flames，把它放在左手）：全程 5 次测试左手都保持**同一个法术**，不要换法术、不要换左手武器/盾（开包只点选右手武器做 Unequip 卸下，绝不在物品栏点左手法术或左手物品）。
-- 全程保持：**第三人称视角、站立、非潜行**；不换 OAR 配置、不按 F7（F7 重捕获会改变实验上下文）；换装优先用**关包状态下的收藏夹/数字键快捷键**完成（选中后装备并拔刀/持出），避免额外开包干扰。
+- 备好一个**固定的左手法术**（例如最初始的火焰术 Flames，把它放在左手）：**每次新冷启动进入 Block A 前，左手必须持有与之前相同的这一个固定法术**（重跑/补跑也必须先恢复/装备同一法术），不要换法术、不要换左手武器/盾。EQ-A/EQ-B（单手类）期间左手必须一直保持该固定法术；EQ-C/EQ-HOLD（双手弩/弓）装备时左手法术自动离开属预期，卸下后双手 `(0,0)`，在 C/HOLD 期间无需额外恢复左手法术（直至下一次需要从 Block A 重跑）。
+- 全程保持：**第三人称视角、站立、非潜行**；不换 OAR 配置、不按 F7（F7 重捕获会改变实验上下文）。
+- **InventoryMenu 强制纪律**：只有 `InventoryMenu` 打开期间发生装备变化才会产生预测窗口。会话 1–4 的所有 Block A/B/C/HOLD 每个 Block **只允许在步骤③④两次打开 `InventoryMenu`**，且每次只对该 Block 的当前右手武器执行一次 Unequip。动作前的装备（步骤①）、Block 间换装、以及步骤④之前的重新装备**必须用关包状态下的快捷收藏夹/数字键快捷键**完成并拔出持出，**绝不能在 `InventoryMenu` 中重装/换装**；否则会在同一 W1 批次下产生额外的 equip 预测窗口（`pre-hands` 与计划 unequip 窗口不同），触发 `W1-CONTEXT-MIXUP`。会话 0 不安排开包卸武器，换武器优先用关包收藏夹/数字键。
+- **换装后稳态刷新**：任何换装（包括步骤①、步骤④的关包快捷键重新装备以及下一 Block 的装备）后都必须关包站稳满 3 秒，确保至少有一个非暂停帧刷新 `last_steady` 快照，再开始后续动作。
 - **标准时间动作定义（下文所有秒数严格按此执行）**：
   - 「**关包站稳满 N 秒**」（N=2 或 3）：关闭所有菜单后角色原地不动站立满 N 秒（可默数 1001…到 N000），且右手武器处于**已拔出持出（readied / drawn）**状态（不是收在鞘里的状态）；
   - 「**收鞘原地等待 4 秒**」：按收鞘键后等收鞘动画完整做完并原地保持满 **4 秒**（不要一收鞘立刻拔刀）；
   - 「**拔出武器站稳 2 秒**」：按拔刀/持出键，等拔出动作完成后原地保持满 **2 秒**；
-  - 「**开包卸武器标准动作**」：在关包站稳达标后打开**物品栏（InventoryMenu/Tab）** → 在物品栏中找到当前右手武器点选**卸下（Unequip）**（只点这一件右手武器，不点其它物品）→ 确认右手已变空、左手法术不变 → **保持背包开启 3–4 秒**（本契约指定的保持时长：既让暂停沿快照充分稳定，又保证背包关闭前只产生一笔有效动作意图）→ 关闭背包 → **关包后原地等 2 秒**（此时右手已空，不要手动做任何其它攻击/施法/跳跃动作）再做下一步。
-- **「同一开包只取首笔动作窗口」说明**：通用缓存与 `pause_epoch` 原子去重机制（§2.3 第 3 条）保证**一次开包只记录第一笔动作前快照对应的预测窗口**；如果玩家在同一次开包内又换了第二件装备，后续请求会被机制自动跳过（日志表现为 `phase=subsequent-in-pause` 的 `GENERIC CONTEXT NOTE` 加 `subsequent-in-pause` 的 `gate-only` 组），**不会判失败**（§5.2(d) 第 2 条与 §7 第 3 条 ⑪(d)）。但玩家仍应严格按步骤**一次开包只做一次卸装**，避免增加噪声与误触其它 UI。
+  - 「**开包卸武器标准动作**」：在关包站稳达标后打开**物品栏（InventoryMenu/Tab）** → 在物品栏中找到当前右手武器点选**卸下（Unequip）**（只点这一件当前武器，不点其它物品，绝不点左手法术/左手物品）→ 按本类确认槽位结果（EQ-A/EQ-B：右手变空、左手法术不变；EQ-C/EQ-HOLD：双手均空 `(0,0)`，左手法术离开属预期）→ **保持背包开启 3–4 秒**（本契约指定的保持时长：既让暂停沿快照充分稳定，又保证背包关闭前只产生一笔有效动作意图）→ 关闭背包 → **关包后原地等 2 秒**（此时当前武器已卸下：A/B 右手空且左手固定法术仍在，C/HOLD 双手均空；不要手动做任何其它攻击/施法/跳跃动作）再做下一步。
+- **「同一开包只取首笔动作窗口」说明**：通用缓存与 `pause_epoch` 原子去重机制（§2.3 第 3 条）保证**一次开包只记录第一笔动作前快照对应的预测窗口**；如果玩家在同一次开包内又换了第二件装备，后续请求会被机制自动跳过（日志表现为 `phase=subsequent-in-pause` 的 `GENERIC CONTEXT NOTE` 加 `subsequent-in-pause` 的 `gate-only` 组），**不会判失败**（§5.2(d) 第 2 条与 §7 第 3 条 ⑪(d)）。但这绝不构成在 `InventoryMenu` 重装/换装的许可：每个 Block 只按步骤③④做两笔“卸下当前武器”，所有重装/换装必须关包用收藏夹/数字键，避免额外 equip 预测窗口与 `W1-CONTEXT-MIXUP`。
 
 #### 会话 0（第 1 次冷启动，N0 档，测三类 W1 参照 + 建立 N0 段）
 
 1. **启动前确认**：确认 `SkyrimSE.exe` 已退出，INI 已切为**档 N0**（`NativeQueryPredictionProbe=false, NativeQueryPredictionTrials=1, NativeQueryGenericContextProbe=false`，SHA-256 与档 N0 模板一致），收到助手「日志已归档，INI 已就绪，可以启动下一次游戏」或首次部署就绪通知后启动游戏。
 2. 进存档后切**第三人称视角**、确认**非潜行**、左手为固定法术（火焰术）。**会话 0 全程不装备普通弓**。
 3. 依次对 **`EQ-A`（单手剑） → `EQ-B`（单手法杖） → `EQ-C`（弩）** 三个等价类各做 **2 次关包收鞘循环**（顺序固定 A→B→C）：
-   - 进入该类循环前：在关包状态下用快捷键装备本类右手武器并**拔出持出**（若左手被单手武器/法杖顶掉法术，先检查法杖是否为单手法杖；装备后确认左手仍是固定法术，否则立即修正后再继续）→ **关包站稳满 3 秒**；
+   - 进入该类循环前：在关包状态下用**快捷收藏夹/数字键**装备本类右手武器并**拔出持出**；EQ-A/EQ-B 确认左手仍是固定法术（B 若左手法术被顶掉，先确认法杖是单手法杖而非双手杖），EQ-C 装备双手弩后左右槽均为 `(X,X)`、左手法术离开属预期 → **关包站稳满 3 秒**；
    - **第 1 次收鞘**：按收鞘键收鞘 → 原地等 **4 秒**；
    - **拔出**：拔出武器站稳 **2 秒**；
    - **第 2 次收鞘**：再按收鞘键收鞘 → 原地等 **4 秒**；
    - **收尾**：拔出武器站稳 **2 秒**；
-   - 准备换下一把武器时：关包状态用快捷键换到下一把指定武器并**拔出持出**后，**关包站稳满 3 秒**再开始下一把的上述循环。
-4. **会话 0 不需要在背包内做开包卸武器**（开包仅可用于快捷换装如确有必要，尽量用收藏夹/数字键在关包换装；若不小心开包卸了，只要不崩溃不报错，照常继续后续步骤即可——`n0` 单会话判读只看 L1/W1 与 WREF 段，预测相关行在 `n0` 下已因 `NativeQueryPredictionProbe=false` 不产生）。
+   - 准备换下一把武器时：关包状态用**快捷收藏夹/数字键**换到下一把指定武器并**拔出持出**后，**关包站稳满 3 秒**再开始下一把的上述循环。
+4. **会话 0 不需要也不安排开包卸武器**：如需换武器，优先用关包快捷收藏夹/数字键完成；`n0` 下 `NativeQueryPredictionProbe=false`，不得产生任何 `ANIMATION NATIVE PREDICTION`（含 `phase=gate`），且仍按 §5.2(b) P-2 硬性核对 0 行。
 5. 全部 A→B→C 循环做完后，**正常退出游戏到桌面**（不要直接杀进程），向助手回复「**第 0 次测完**」。助手按 §6.2 归档为 `run0-n0.log` + `run0-n0.ini`。
 6. **判读目标**：单会话 `N0-PASS`（L1/W1 全过，且 `>= 3` 个有效 W1 批次且有效批次覆盖 `>= 3` 个不同 `main_base`），其 `B_N0_refs` 进入跨会话 `N0_SegKeys` 合并。若为 `N0-NOT-OBSERVED`（退出码 2）且无 `FAIL`，可在助手用 `switch-ini.ps1 -Mode n0` 核对后按新文件名补跑一次 N0 会话；若为 `FAIL` 立即按异常停止规则处理。
 
@@ -465,17 +470,17 @@
 
 每次会话 1、2、3 执行**完全相同**的以下步骤（假设上一会话已通过或允许进入下一档，且助手已明确通知「日志已归档，INI 已就绪，可以启动下一次游戏」）：
 
-1. **启动前确认**：确认 INI 已切为**档 GENCTX**（`NativeQueryPredictionProbe=true, NativeQueryPredictionTrials=3, NativeQueryGenericContextProbe=true`，SHA-256 与档 GENCTX 模板一致）。进存档后确认第三人称、非潜行、左手为固定法术（火焰术），**绝不装备或拔出普通弓**。
-2. 严格按 **Block A（单手剑，`EQ-A`） → Block B（单手法杖，`EQ-B`） → Block C（弩，`EQ-C`）** 顺序执行；**每个 Block 内部严格按以下 4 步顺序执行**：
+1. **启动前确认**：确认 INI 已切为**档 GENCTX**（`NativeQueryPredictionProbe=true, NativeQueryPredictionTrials=3, NativeQueryGenericContextProbe=true`，SHA-256 与档 GENCTX 模板一致）。每次新冷启动进入 Block A 前，左手必须持有/重新装备同一个固定法术（火焰术）；进存档后确认第三人称、非潜行，**绝不装备或拔出普通弓**。到 Block C 时左手法术被双手弩替换是预期，卸弩后双手为空，无需恢复左手法术。
+2. 严格按 **Block A（单手剑，`EQ-A`） → Block B（单手法杖，`EQ-B`） → Block C（弩，`EQ-C`）** 顺序执行；**每个 Block 内部严格按以下 4 步顺序执行**；每个 Block 只在步骤③④打开 `InventoryMenu` 两次，其余所有换装/重装均用关包快捷收藏夹/数字键：
 
    | 步骤 | 操作序列与精确时长 | 目的/注意事项 |
    |---|---|---|
-   | **① 准备** | 在关包状态装备本 Block 指定的右手武器并**拔出持出**（若上一 Block 结束右手是空的，这一步先装备并拔出），确认左手固定法术仍在 → **关包站稳满 3 秒** | 建立本类稳态非暂停基线 |
+   | **① 准备** | 在关包状态用快捷收藏夹/数字键装备本 Block 指定的右手武器并**拔出持出**（若上一 Block 结束右手武器为空，这一步先装备并拔出）；A/B 确认左手固定法术仍在，C 确认双手槽均为 `(X,X)` 且左手法术离开属预期 → **关包站稳满 3 秒** | 换装后满 3 秒确保至少一个非暂停帧刷新稳态快照，建立本类基线 |
    | **② 本类 W1 参照（2 次关包主动收鞘）** | 第 1 次收鞘 → 收鞘原地等 **4 秒** → 拔出武器站稳 **2 秒** → 第 2 次收鞘 → 收鞘原地等 **4 秒**（随后若武器仍在鞘内，进入③前先拔出武器站稳） | 这 2 次收鞘都发生在开包卸武器**之前**，形成本 Block 的 W1 批次 `WB_k`（`len(WB_k.segments) >= 2`），供窗口归属规则 `WB_ref(P_j)` 绑定本类参照 |
-   | **③ 第 1 次开包卸武器** | 先统一执行：**拔出武器并关包站稳满 2 秒**（若②结束处于收鞘状态，先拔刀再保持，使总站稳时间不少于 2 秒且最后连续 2 秒静止持出）→ 按「开包卸武器标准动作」执行：开物品栏卸下右手武器（右手变空、左手法术不变）→ 保持背包开启 **3–4 秒** → 关包 → 关包后原地等 **2 秒** | 产生本类第 1 个预测窗口 `P_j`（`WB_ref` 绑定步骤②的 `WB_k`）；关包后手已空，不做任何手动攻击/施法 |
-   | **④ 第 2 次开包卸武器** | 在关包状态下用快捷键重新装备回本 Block 的这把右手武器并**拔出持出** → **关包站稳满 3 秒**（必须满 3 秒，保证非暂停稳态快照刷新）→ 按「开包卸武器标准动作」第 2 次开物品栏卸下右手武器 → 保持背包开启 **3–4 秒** → 关包 → 关包后原地等 **2 秒** | 产生本类第 2 个预测窗口，仍归属同一 `WB_k`（同左手固定法术、`pre-hands` 右槽为本类同一武器 FormID、左槽为同一法术 FormID，不触发 `W1-CONTEXT-MIXUP`） |
+   | **③ 第 1 次开包卸武器** | 先统一执行：**拔出武器并关包站稳满 2 秒**（若②结束处于收鞘状态，先拔刀再保持，使总站稳时间不少于 2 秒且最后连续 2 秒静止持出）→ **第 1 次打开 InventoryMenu** 按「开包卸武器标准动作」卸下当前武器（A/B 确认右手变空、左手法术不变；C 确认双手均空 `(0,0)`）→ 保持背包开启 **3–4 秒** → 关包 → 关包后原地等 **2 秒** | 产生本类第 1 个预测窗口 `P_j`（`WB_ref` 绑定步骤②的 `WB_k`）；关包后当前武器已卸下（A/B 右空左法术在，C 双手空），不做任何手动攻击/施法 |
+   | **④ 第 2 次开包卸武器** | 在关包状态下用**快捷收藏夹/数字键**重新装备回本 Block 的这把右手武器并**拔出持出**（**绝不能在 InventoryMenu 重装**）→ **关包站稳满 3 秒**（必须满 3 秒，保证至少一个非暂停帧刷新稳态快照）→ **第 2 次打开 InventoryMenu** 卸下当前武器（按 A/B 或 C 的条件确认）→ 保持背包开启 **3–4 秒** → 关包 → 关包后原地等 **2 秒** | 产生本类第 2 个预测窗口，仍归属同一 `WB_k`；A/B 两窗 `pre-hands=(W,spell)` 且左槽为同一法术 FormID，C 两窗 `pre-hands=(X,X)`，均不触发 `W1-CONTEXT-MIXUP` |
 
-3. **收尾与通知**：Block C 步骤④的「关包后原地等 2 秒」完成后，**正常退出游戏到桌面**，向助手回复「**第 X 次测完**」（X=1/2/3）。助手归档为 `run1.log`/`run1.ini`（或会话 2/3 对应 `run2`/`run3`）并立即跑单会话判读。
+3. **收尾与通知**：Block C 步骤④的「关包后原地等 2 秒」完成后，**正常退出游戏到桌面**，向助手回复「**第 X 次测完**」（X=1/2/3）。助手归档为 `run1.log`/`run1.ini`（或会话 2/3 对应 `run2`/`run3`）并立即跑单会话判读。每个 Block 的 `InventoryMenu` 打开次数必须恰为 2（步骤③④）；步骤①、④的重装及 Block 间换装全部用关包快捷收藏夹/数字键。
 4. **预期窗口数与单会话达标口径**：每个会话理论上有 3 个 Block × 每 Block 2 次开包卸装 = **6 个含 `call` 的预测窗口**（每类 2 个，`WB_ref` 分别绑定本 Block 步骤②刚做的 W1 批次）；只有每类有效窗口 `>= 2` 才会把该类的 `seg_key`（即 `WB.seg_key` 三元组）计入 `Keys(session)`，最终单会话需 `len(Keys(session)) >= 3`（因只有 A/B/C 三类参照，`len(Keys) >= 3` 即三类都各有 `>= 2` 个有效窗口）才判 `SESSION-PASS`。若单会话判 `SESSION-NOT-OBSERVED`（无 `FAIL`），按 §6.2 闭环用递增新文件名（`run4.log`/`run4.ini`、`run5.log`…）补跑对应未完成类或整套 A→B→C（补跑也建议完整跑 A→B→C 保持 W1 批次清晰）。
 5. **独立冷启动纪律**：三次（会话 1、2、3）之间是**三次独立冷启动**，不得在同一次游戏进程里靠读档（F9 或菜单 Load）代替冷启动（`kPreLoadGame` 虽会清缓存与 `s_last_predicted_epoch`，但本契约要求不同 `SESSION-PASS` 文件来自不同进程时间区间且累计按文件去重）。若要补跑，也必须正常退出游戏到桌面、确认 `SkyrimSE.exe` 消失后重新启动游戏，归档为 `run4.log`/`run4.ini` 等新文件名（旧文件绝不删除或覆盖，见 §5.3 永久失败原则）。
 
@@ -484,14 +489,14 @@
 1. **前置硬门槛（不满足严禁进入会话 4）**：只有当会话 0–3 的归档经跨会话判读确认 **`generic_core_pass == true`**（可先用 `python tools/native_query_v250_verdict.py --archive-dir <归档目录> --allow-missing-holdout --skse-dir "<标准SKSE目录>"` 跑出 `PASS (GENERIC-CONTEXT CORE, C-3B-GENCTX v1)`、退出码 0 来确认核心达成）且**没有任何永久 `FAIL`** 后，才允许开始会话 4，并按步骤 5 在 A→B→C 之后于 Block HOLD 首次装备普通弓。在此之前的会话 0–3 中若违反纪律查看或测试了普通弓，必须如实告知助手并按 §7 第 4 条冻结流程处理（留出失效需重新预注册修订，不得隐瞒当作盲测）。
 2. **冻结锁定纪律**：从进入会话 4 之前最后一次 `generic_core_pass` 确认起，用于产生上述核心 PASS 的实现代码（DLL 版本与源码 commit）与判据脚本 `tools/native_query_v250_verdict.py` 均不得再做任何改动。**若必须改 C++ 代码或判据脚本**（无论改动大小），则此前已跑出的留出与核心结果组合不得直接签收：必须重新走用户审批、重新构建干净身份版本并重跑会话 0–3 验证核心，再重跑留出（契约里明确写明这一点，防止根据留出结果调参作弊）。会话 4 判读必须使用与核心判读**同一个** `tools/native_query_v250_verdict.py`（归档时记录脚本 SHA-256）。
 3. **INI 与启动**：INI 保持**档 GENCTX**（`NativeQueryPredictionProbe=true, NativeQueryPredictionTrials=3, NativeQueryGenericContextProbe=true`），确认 `SkyrimSE.exe` 已退出并收到助手「日志已归档，INI 已就绪，可以启动下一次游戏」后重新冷启动游戏。
-4. 进存档后确认第三人称、非潜行、左手仍是与前面 4 次**完全相同的同一个法术**（火焰术，FormID 不得换）。
-5. **四 Block 完整流程（与 §6.3 会话 1–3 的 Block 完全同构）**：严格按 **Block A（单手剑，`EQ-A`） → Block B（单手法杖，`EQ-B`） → Block C（弩，`EQ-C`） → Block HOLD（普通弓，`EQ-HOLD`）** 顺序执行；前 3 个 Block 分别使用单手剑、单手法杖、弩，**Block HOLD** 使用右手**普通弓（Bow，非弩）**（直到 Block HOLD 才首次装备/拔出普通弓；其「收鞘/拔出持出/卸武器」按普通弓的收弓/拔出持弓（普通持弓待发/持弓就绪，不蓄力瞄准）/卸弓执行）。**每个 Block 均独立完整执行以下 ①–④ 四步**（时间/等待要求与会话 1–3 的 Block 定义完全一致；每块完成第 ④ 步的「关包后原地等 2 秒」后才进入下一 Block）：
-   - **① 准备**：在关包状态装备本 Block 指定的右手武器并**拔出持出**（确认左手仍是固定法术）→ **关包站稳满 3 秒**；
+4. 进存档后确认第三人称、非潜行、左手是新冷启动进入 Block A 前与前面 4 次**完全相同的同一个固定法术**（火焰术，FormID 不得换）。按 A→B→C→HOLD 执行到 C/HOLD 时，左手法术被双手武器占用/离开属预期，不要求在 C/HOLD 间恢复左手法术。
+5. **四 Block 完整流程（与 §6.3 会话 1–3 的 Block 完全同构）**：严格按 **Block A（单手剑，`EQ-A`） → Block B（单手法杖，`EQ-B`） → Block C（弩，`EQ-C`） → Block HOLD（普通弓，`EQ-HOLD`）** 顺序执行；前 3 个 Block 分别使用单手剑、单手法杖、双手弩，**Block HOLD** 使用右手**普通弓（Bow，非弩，双手）**（直到 Block HOLD 才首次装备/拔出普通弓；其「收鞘/拔出持出/卸武器」按普通弓的收弓/拔出持弓（普通持弓待发/持弓就绪，不蓄力瞄准）/卸弓执行）。**每个 Block 均独立完整执行以下 ①–④ 四步**（时间/等待要求与会话 1–3 的 Block 定义完全一致；每块完成第 ④ 步的「关包后原地等 2 秒」后才进入下一 Block）；**每个 Block 只在步骤③④打开 `InventoryMenu` 两次，所有重装/换装必须用关包快捷收藏夹/数字键**：
+   - **① 准备**：在关包状态用快捷收藏夹/数字键装备本 Block 指定的右手武器并**拔出持出**；A/B 确认左手仍是固定法术，C/HOLD 确认双手槽均为 `(X,X)`、左手法术离开属预期（Block C 卸弩后双手为 `(0,0)`，随后从空手装备 HOLD 弓即可，无需恢复左手法术）→ **关包站稳满 3 秒**；
    - **② 本类 W1 参照（2 次关包主动收鞘）**：第 1 次收鞘 → 收鞘原地等 **4 秒** → 拔出武器站稳 **2 秒** → 第 2 次收鞘 → 收鞘原地等 **4 秒**（随后若武器仍在鞘内，进入③前先拔出武器站稳）；
-   - **③ 第 1 次开包卸武器**：先**拔出武器并关包站稳满 2 秒**（若②结束处于收鞘状态，先拔刀再保持，使总站稳时间不少于 2 秒且最后连续 2 秒静止持出）→ 开物品栏卸下右手武器（确认右手变空、左手法术不变）→ 保持背包开启 **3–4 秒** → 关包 → 关包后原地等 **2 秒**（此时右手已空，不做任何手动攻击/施法）；
-   - **④ 第 2 次开包卸武器**：在关包状态重新装备本 Block 的这把右手武器并**拔出持出** → **关包站稳满 3 秒** → 第 2 次开物品栏卸下右手武器 → 保持背包开启 **3–4 秒** → 关包 → 关包后原地等 **2 秒**。
+   - **③ 第 1 次开包卸武器**：先**拔出武器并关包站稳满 2 秒**（若②结束处于收鞘状态，先拔刀再保持，使总站稳时间不少于 2 秒且最后连续 2 秒静止持出）→ **第 1 次打开 InventoryMenu** 卸下当前武器（A/B 确认右手变空、左手法术不变；C/HOLD 确认双手均空 `(0,0)`）→ 保持背包开启 **3–4 秒** → 关包 → 关包后原地等 **2 秒**（此时当前武器已卸下：A/B 右空左法术在，C/HOLD 双手空；不做任何手动攻击/施法）；
+   - **④ 第 2 次开包卸武器**：在关包状态用**快捷收藏夹/数字键**重新装备本 Block 的这把右手武器并**拔出持出**（**绝不能在 InventoryMenu 重装**）→ **关包站稳满 3 秒**（确保至少一个非暂停帧刷新稳态快照）→ **第 2 次打开 InventoryMenu** 卸下当前武器（按 A/B 或 C/HOLD 的条件确认结果）→ 保持背包开启 **3–4 秒** → 关包 → 关包后原地等 **2 秒**。
 
-   **流程目的与预期窗口数**：本会话仍按 GENCTX 档的 `signoff` 规则判单会话；执行完整 A→B→C→HOLD 是为了让该留出会话满足未修改的 §5.2(d) `len(Keys(session)) >= 3` 与 §5.3 要求（A→B→C 补齐正式类键，使留出文件可取得 `SESSION-PASS`；`EQ-HOLD ∉ K3` 仍是唯一留出达标 key 约束）。本会话共 **4 个 Block × 每 Block 2 次开包卸武器 = 8 个含 `call` 的预期预测窗口**（A/B/C/HOLD 各 2 个，`WB_ref` 分别绑定本 Block 步骤②刚做的 W1 批次）。
+   **流程目的与预期窗口数**：本会话仍按 GENCTX 档的 `signoff` 规则判单会话；执行完整 A→B→C→HOLD 是为了让该留出会话满足未修改的 §5.2(d) `len(Keys(session)) >= 3` 与 §5.3 要求（A→B→C 补齐正式类键，使留出文件可取得 `SESSION-PASS`；`EQ-HOLD ∉ K3` 仍是唯一留出达标 key 约束）。本会话共 **4 个 Block × 每 Block 2 次开包卸武器 = 8 个含 `call` 的预期预测窗口**（A/B/C/HOLD 各 2 个，`WB_ref` 分别绑定本 Block 步骤②刚做的 W1 批次）；C/HOLD 的预测动作均为对称双手 `(X,X)→(0,0)`，左手法术在装备双手武器时自动离开属预期。
 6. **Block HOLD 步骤④结束后（即四个 Block 全部完成）**，**正常退出游戏到桌面**，向助手回复「**第 4 次（留出）测完**」。
 7. **归档与判读**：
    - 归档到 `holdout/run-holdout.log` 与 `holdout/run-holdout.ini`（若 `holdout/` 下此前已有留出文件，则递增 `run-holdout-2.log`/`run-holdout-2.ini`、`-3` 等后缀，**绝不覆盖**）。
@@ -504,7 +509,9 @@
 - **立即停手的触发情形**：若游戏中出现以下任一情况：
   - 崩溃到桌面（CTD）、卡死无响应、或角色动作严重异常/卡住（如无限收鞘抽搐、人物模型定住不动）；
   - 会话 0–3 中发现误装备了普通弓或误把普通弓拔出；
-  - 发现误换了左手法术（左手不是最初固定的同一个法术）、误在物品栏卸了左手法术、或误按了 **F7**（重捕获实验上下文）。
+  - 在 EQ-A/EQ-B 中发现固定左手法术被更换/误卸（或新冷启动进入 Block A 前未持有指定固定法术）；**EQ-C/EQ-HOLD 装备双手武器时左手法术自动离开属预期，不作为“误换法术”异常**，但卸下后双手若未回到 `(0,0)` 或出现其它法术/左手物品残留应停手报告；
+  - 在计划步骤③④之外通过 `InventoryMenu` 发生装备变化（含重装/换装），或任一正式 Block 打开 `InventoryMenu` 超过两次；
+  - 误按了 **F7**（重捕获实验上下文）。
 - **立即执行的处置动作**：
   1. **立即停止后续所有操作**，不要试图「接着把剩下的步骤做完」；
   2. **正常退出游戏到桌面**（若游戏已崩溃或卡死无响应无法菜单退出，则直接结束进程；退出前若还能打开控制台/菜单不做任何写盘实验改动）；
@@ -535,8 +542,13 @@
      - **标量 words 类型过滤与 BOOL 归一化**：`m_type` ∈ `0..4`（BOOL/INT8/INT16/INT32/REAL）判定可写并写入，BOOL（`m_type == 0`）把非 `0` 归一化为 `1`、把 `0` 保持 `0`；`type >= 5`（POINTER/向量等多字索引槽）跳过且计入 `skipped`/`ctx-index-words-skipped` 计数、不覆盖原词；越界索引（负索引、`>= words.size()`、`words` 长度不一致）安全拒绝且不越界写内存；
      - **1-based `memberOffset` 与 `bindingMode` 判定**：绑定 `currentStateID` 的正确 `memberOffset` = `offsetof(RE::hkbStateMachine, currentStateID) + 1`（即 `0x80 + 1 = 0x81`）**且 `bindingMode == 0 (kGet)`** 才视为 `cs_var_bound = true`；`memberOffset == 0x80`（未加 1 的裸偏移）不得误判为已绑定；`memberOffset == 0x81` 但 `bindingMode != 0`（如 `kSet(1)` 等其它模式）不算读取绑定驱动、`cs_var_bound` 为 `false`；`cs_var_bound` 为真时回放计划跳过手动写 `+0x80`/`+0x102`（计入 `ctx-sm-cs-bound`）交给 `SyncBindings`；
      - **SM 配对与回放计划纯函数**：按 `nodeTemplate` 指针对 `active_sms` 与私有壳 SM 列表配对——源项 `is_active == true && has_active_transitions == false` 才进入回放候选（`!is_active` 记 `skipped-inactive`、`has_active_transitions` 记 `skipped-transition` 均跳过）；私有侧匹配 `nodeClone` 数为 `0` 记 unmatched（`ctx-sm-unmatched`）跳过、`> 1` 记 ambiguous（`ctx-sm-ambiguous`）跳过、恰 `1` 才继续；状态查找在私有 SM `states` 中按 `StateInfo + 0x68` 读出的 `stateID` 找等于源 `current_state_id` 的唯一下标 `idx`——找到 0 个（`ctx-sm-badstate`）或重复 stateID 导致 >1 个匹配（`ctx-sm-ambiguous`）均跳过不写；恰 1 个下标 `idx` 时计算写入值 `+0x80 = stateID`、`+0x102 = static_cast<std::uint16_t>((idx << 1) | (old_val & 1u))`（用 `old_val` 最低位分别为 `0` 和 `1`、以及 `idx > 0` 的多组用例断言**保留原最低位 entered 位**且高位为 `idx << 1`）；
-     - **`infer_intent_dobj` 全分支与 FormID 数值无关性**：对 `infer_intent_dobj(pre_forms, cur_forms)`（`pre_forms`/`cur_forms` 为 `(右,左)` FormID 二元组，纯函数，内部也可拆单手判定 helper）断言全分支：单手 `非 0 → 0`（且另一只手 `pre == cur` 不变）→ 返回 `68`（ActionSheath）；单手 `0 → 非 0` 或 `A → B`（`A != B` 且均非 `0`，且另一只手不变）→ 返回 `67`（ActionDraw）；左右两手同时变化（两手都 `pre[h] != cur[h]`）或两手完全不变（两手都 `pre == cur`）→ 返回 `nullopt`；用多组不同伪随机 FormID（涵盖高低位、不同 `0x...` 数值，含小值 `1`、`0x12345678`、大值 `0xFEABCDEF` 等）验证结果只取决于「是否为 `0`」与「两值是否相等」关系，而与具体武器/法术 FormID 数值完全无关；
-     - **`TRIAL-IDENTICAL` 与 `PRED-W1` 匹配的 Python 纯函数对应自测**：在 `--self-test` 中直接调用判据脚本内拆出的纯函数断言：`TRIAL-IDENTICAL` 规范化元组多重集合比较（顺序打乱仍相等、任一元组字段不同则不等）与 `PRED-W1` 匹配纯函数（正放 `sign=+1` 要求 `weight > 0` 且 `weight=+1.0` 通过、`weight=-1.0` 不通过；负放 `sign=-1` 要求 `weight < 0` 且 `weight=-1.0`（`0xbf800000`）通过、`weight=+1.0` 不通过；`count` 在 `1..4` 内通过边界、`0` 与 `5` 越界；`IDLE_LEAF_EXACT`（5 个名字：`mt_idle.hkx`、`1hm_idle.hkx`、`mlh_idle.hkx`、`2hm_idle.hkx`、`idle.hkx`）与 `ALL_IDLE_BASES` 排除生效；`f1` 在 `0.0` 处拒绝、`>0.0`（如最小正浮点/`0.001`）接受；`f3` 在 `0.0` 接受、`<0.5` 接受、`0.5` 处拒绝；`base-status` 仅 `unique` 接受、`ambiguous`/`unresolved` 拒绝）。
+     - **`infer_intent_dobj` 全分支与 FormID 数值无关性**：对 `infer_intent_dobj(pre_forms, cur_forms)`（`pre_forms`/`cur_forms` 为 `(右,左)` FormID 二元组，纯函数，内部也可拆单手判定 helper）断言全分支：恰一槽变化按既有单手规则——`非 0 → 0`（且另一只手 `pre == cur` 不变）→ 返回 `68`（ActionSheath），`0 → 非 0` 或 `A → B`（`A != B` 且均非 `0`，且另一只手不变）→ 返回 `67`（ActionDraw）；双槽同时变化只接受对称双手 `(X,X)→(0,0)`（`X != 0`）→ `68`、`(0,0)→(X,X)`（`X != 0`）→ `67`；其它双槽变化（非对称/不等双槽变化如 `(X,Y)→(0,0)`、`(0,0)→(X,Y)`，以及 `(X,X)→(Y,Y)`（`X != Y`）、`(X,X)→(Y,0)` 等）与两手完全不变（两手都 `pre == cur`）→ 返回 `nullopt`；用多组不同伪随机 FormID（涵盖高低位、不同 `0x...` 数值，含小值 `1`、`0x12345678`、大值 `0xFEABCDEF` 等）验证结果只取决于「是否为 `0`」「两槽是否相等」与「双槽是否对称增/删」关系，而与具体武器/法术 FormID 数值完全无关；
+     - **W1 提取/方向时钟与 `TRIAL-IDENTICAL`/`PRED-W1` 匹配的 Python 纯函数对应自测**：在 `--self-test` 中直接调用判据脚本内拆出的纯函数断言：
+       - W1 资格：以结构生成法杖夹具（`r-type=8, r-eq=8`）与双手弩夹具（`r-type=12, l-type=12, r-eq=12`）均合格，`r-eq=0`、`r-type=0` 或 `r-eq != r-type` 均归 `OUT-OF-SCOPE-SEGMENT`；8/12 仅作为夹具输入样本，判据只能做结构式比较，不得专门识别这些图码；
+       - 全日志动态待机排除：夹具中全日志 `idle-stable` 的 `StaffRight_Idle`、`CrossBow_IdleHeld` 等待机 base 必须进入 `ALL_IDLE_BASES` 并从候选中排除（夹具名称运行时拼接，脚本源码不出现完整字面量）；同时验证固定 5 个 `IDLE_LEAF_EXACT` 及 `mt_idle*`/`scar_*` 旧排除仍生效；
+       - 结构优先：段起手 `r-eq=start` 的主过渡配对 `clip-exit r-eq=0`，其后同段内存在 `clip-enter r-eq=0` 的重装过渡时，主过渡必须选前者；结构合格子集为空时回退到基础候选全体；并断言同 `seg_key` 批内 `main_base` 或 `sign` 不一致仍触发 `W1-HETEROGENEOUS`；
+       - 方向时钟：`speed=+1` 且 local 前进通过；`speed=-1` 且 `local 1.4667→0` 通过（负放）；法杖 `local 0→0.0389` 通过；`speed=0` 触发 `W1-ZERO-SPEED`；正向速度却后退/不动、负向速度却前进/不动、或 delta 恰为 0 触发 `W1-CLOCK-NOT-ADVANCING`；
+       - `TRIAL-IDENTICAL` 规范化元组多重集合比较（顺序打乱仍相等、任一元组字段不同则不等）与 `PRED-W1` 匹配纯函数（正放 `sign=+1` 要求 `weight > 0` 且 `weight=+1.0` 通过、`weight=-1.0` 不通过；负放 `sign=-1` 要求 `weight < 0` 且 `weight=-1.0`（`0xbf800000`）通过、`weight=+1.0` 不通过；`count` 在 `1..4` 内通过边界、`0` 与 `5` 越界；`IDLE_LEAF_EXACT`（5 个名字：`mt_idle.hkx`、`1hm_idle.hkx`、`mlh_idle.hkx`、`2hm_idle.hkx`、`idle.hkx`）与动态 `ALL_IDLE_BASES` 排除生效；`f1` 在 `0.0` 处拒绝、`>0.0`（如最小正浮点/`0.001`）接受；`f3` 在 `0.0` 接受、`<0.5` 接受、`0.5` 处拒绝；`base-status` 仅 `unique` 接受、`ambiguous`/`unresolved` 拒绝）。
    - **既有 4 组单测回归全部通过**：仓库现有直接编译运行的 4 组探针/策略单测（与 `build/offline-v248-a/build_and_test.bat` 及 `build/offline-v249-code/build_and_test.bat` 一致的编译单元）：
      1. `tests/native_query_policy_test.cpp`（policy）
      2. `tests/native_query_probe_test.cpp`（probe）
@@ -548,14 +560,15 @@
 3. **判据脚本自测 `python tools/native_query_v250_verdict.py --self-test`（至少 12 个独立 case，全在临时目录构造，`.crash` 扫描指向临时空 `--skse-dir`）**：
    - 通用要求：每个 case 在独立 `tempfile.TemporaryDirectory()` 子目录构造日志、配套 `.ini`、（需要时）`holdout/` 子目录与临时空 `--skse-dir`；除非 case 明确测试 mtime，合成日志时间戳通过行首 `[HH:MM:SS.mmm]` 控制且不同 PASS 文件之间不重叠；每次调用把 `--skse-dir` 指向该 case 的临时目录（或空的 `empty_skse` 子目录），绝不读写真实 SKSE 目录；断言退出码与输出字符串/JSON 字段双重匹配；全部 case 通过时末行打印 `SELF-TEST PASS (<N> cases)`。
    - 契约要求的 **12 个独立 case**（编号 ①–⑫ 逐条实现，缺一不可）：
-     - **① 全合格完整样本**：在临时 archive 目录构造 1 份 `N0-PASS`（≥3 个有效 W1 批次且 ≥3 个不同 `main_base`）+ 3 份时间区间互不重叠的正式 `SESSION-PASS`（覆盖 3 个异质 `seg_key`，即三个不同 `(r-type, l-type, r-eq)` 三元组，且 3 个 `seg_key` 对应 `main_base` 至少有 2 个不同的值——例如两个类共享一个 `main_base`、第三类不同）+ `holdout/run-holdout.log` 与同名 `.ini` 留出 `SESSION-PASS` 且其 `Keys` 命中 `seg_key ∉ K3`（第 4 个不同三元组）→ 跑跨会话不加 `--allow-missing-holdout` → 断言 `overall == "PASS (GENERIC-CONTEXT v1, C-3B-GENCTX v1)"`、stdout 末行 `VERDICT: PASS (GENERIC-CONTEXT v1, C-3B-GENCTX v1)`、退出码 `0`；并同时跑单会话验证 `N0` 那份返回 `N0-PASS`/0、3 份正式各返回 `SESSION-PASS`/0、留出返回 `SESSION-PASS`/0。
+     - **① 全合格完整样本**：在临时 archive 目录构造 1 份 `N0-PASS`（≥3 个有效 W1 批次且 ≥3 个不同 `main_base`）+ 3 份时间区间互不重叠的正式 `SESSION-PASS`（覆盖 3 个异质 `seg_key`，即三个不同 `(r-type, l-type, r-eq)` 三元组，且 3 个 `seg_key` 对应 `main_base` 至少有 2 个不同的值——例如两个类共享一个 `main_base`、第三类不同）+ `holdout/run-holdout.log` 与同名 `.ini` 留出 `SESSION-PASS` 且其 `Keys` 命中 `seg_key ∉ K3`（第 4 个不同三元组）→ 跑跨会话不加 `--allow-missing-holdout` → 断言 `overall == "PASS (GENERIC-CONTEXT v1, C-3B-GENCTX v1)"`、stdout 末行 `VERDICT: PASS (GENERIC-CONTEXT v1, C-3B-GENCTX v1)`、退出码 `0`；并同时跑单会话验证 `N0` 那份返回 `N0-PASS`/0、3 份正式各返回 `SESSION-PASS`/0、留出返回 `SESSION-PASS`/0。N0 夹具必须不含任何 `ANIMATION NATIVE PREDICTION`（含 `phase=gate`）且仍判 `N0-PASS`；再向该 N0 注入一条 `ANIMATION NATIVE PREDICTION ... phase=gate` → 断言 `L1-FAIL`/P-2 计数为 1，验证 0 行禁令未放宽。另在该 archive 的 `attempt1/` 放入失效/重复 `.log` 与 `run9.log` 等旧尝试文件，断言跨会话结果仍 `PASS`，验证 `--archive-dir` 不递归计分 `attempt1/`。
      - **② 无留出目录/空留出的核心达标样本**：构造与 ① 相同但**没有** `holdout/` 目录（另子测：有空 `holdout/` 目录但无 `run*.log`）的核心达标样本：不带 `--allow-missing-holdout` 跑跨会话 → 断言输出 `NOT-OBSERVED (holdout not run)` 且退出码 `2`；加 `--allow-missing-holdout` → 断言输出 `PASS (GENERIC-CONTEXT CORE, C-3B-GENCTX v1)` 且退出码 `0`；再另构造一个 `generic_core_pass=False` 的样本（如只有 2 个正式类各 1 个文件）加 `--allow-missing-holdout` → 断言仍为 `NOT-OBSERVED (incomplete runs)` 退出码 `2`（验证该开关不能掩盖核心未达标）。
      - **③ 正式窗口预测错 `main_base` 且补跑不翻案**：构造 1 份 `N0-PASS` 与 3 份正式会话，其中正式 `run2.log` 的某个窗口 3 个 trial 的 `record` 全部改成另一个非 `WB_ref.main_base` 且非其它 W1 主 base 的 `.hkx`（保证不触发 `CROSS-DOMAIN-CONTAMINATION` 干扰断言主码，子码为 `L2-MISMATCH`）→ 断言单会话判 `WINDOW-MISMATCH` `FAIL`（退出码 `1`）；跨会话判 `FAIL`（退出码 `1`）；随后往同一 archive 目录补入一份全合格递增命名 `run5.log`/`run5.ini`（`SESSION-PASS`，不覆盖任何旧文件）再跑跨会话（带 `--allow-missing-holdout` 与不带各测一次）→ 断言**仍 `FAIL`**（退出码 `1`），验证永久失败不因补跑翻案。
      - **④ 留出失败不翻案（`HELD-OUT-FAIL`）**：先放入 ① 的全合格正式/N0 样本，再放入一份判 `FAIL` 的 `holdout/run-holdout.log`（+ 同名 `.ini`，构造 `WINDOW-MISMATCH`）→ 跨会话断言 `FAIL`（退出码 `1`）；再补一份全合格 `holdout/run-holdout-2.log`（+ `.ini`，`SESSION-PASS` 且命中 `seg_key ∉ K3`）→ 再跑跨会话 → 断言**仍 `FAIL`**、退出码 `1`，且 stdout/JSON 报告中包含 `HELD-OUT-FAIL` 标记与 `run-holdout.log` 的文件名。
-     - **⑤ 负放 W1 与符号判据 + 非硬编码元测试断言**：
-       (a) 构造某异质类 W1 参照 `sign=-1`（WREF `playbackSpeed=-1` 或对应负速度字段使 `main_speed < 0`，按 §3 `main_speed` 解析）且该窗口所有 trial 对应命中 record 的 `weight=0xbf800000`（`-1.0`）、`f1=0x3f800000`（`1.0`）、`f3=0x00000000`（`0.0`）、`base-status=unique` → 断言该窗口 `PRED-W1` 匹配通过、该会话满足条件时 `SESSION-PASS`（退出码 `0`）；
+     - **⑤ 负放 W1、方向时钟、法杖/双手待机与符号判据 + 非硬编码元测试断言**：
+       (a) 构造某异质类 W1 参照 `sign=-1`（WREF `speed=-1.0` 使 `main_speed < 0`，按 §3 解析；`local-time 1.4667→0` 即按播放方向前进）且该窗口所有 trial 对应命中 record 的 `weight=0xbf800000`（`-1.0`）、`f1=0x3f800000`（`1.0`）、`f3=0x00000000`（`0.0`）、`base-status=unique` → 断言方向时钟与 `PRED-W1` 均通过、该会话满足条件时 `SESSION-PASS`（退出码 `0`）；
        (b) 保持其余字段完全不变，仅把命中 record 的 `weight` 改成 `0x3f800000`（`+1.0`）→ 断言判 `WINDOW-MISMATCH`（子码 `L2-FIELD-SEMANTICS`，因为 `norm_base` 命中了 `WB.main_base` 只是 weight 符号不符）`FAIL`、退出码 `1`；
-       (c) 元测试断言：读取 `tools/native_query_v250_verdict.py` 自身源码 UTF-8 文本转 lowercase，按 §5.4 豁免移除 `IDLE_LEAF_EXACT` 的 5 个待机叶名常量后，断言不含 `1hm_unequip`、不含 `"1hm_" + "unequip" + ".hkx"` 拼出的完整名字，且不含自测夹具为法杖/弩/弓生成的具体预期动作 `.hkx` 文件名常量（夹具文件名一律由运行时拼接生成，源码不出现完整字面量）。
+       (c) 方向时钟与资格/动态待机/结构过滤夹具：法杖类以 `r-type=8, r-eq=8` 起始，段内含 `idle-stable` 的 `StaffRight_Idle` 与实测法杖动作（`local 0→0.0389`），断言待机 base 由全日志动态进入 `ALL_IDLE_BASES` 被排除、法杖动作通过资格与方向时钟；双手弩类以 `r-type=12, l-type=12, r-eq=12` 起始，段内 `CrossBow_IdleHeld` 待机被排除、首个动作 enter 为起手 `r-eq` 且配对 exit `r-eq=0`、其后同段重装 enter `r-eq=0` 不得被选主过渡，负放 `speed=-1.0, local 1.4667→0` 通过；再构造正向速度却 local 后退/不动、负向速度却 local 前进/不动、delta 恰为 0（均 `W1-CLOCK-NOT-ADVANCING`）、`speed=0`（`W1-ZERO-SPEED`）、以及同批 `main_base`/`sign` 不一致（`W1-HETEROGENEOUS`）的反例；夹具中的待机/动作名均由运行时拼接生成，不在脚本源码出现完整字面量；
+       (d) 元测试断言：读取 `tools/native_query_v250_verdict.py` 自身源码 UTF-8 文本转 lowercase，按 §5.4 豁免移除 `IDLE_LEAF_EXACT` 的 5 个待机叶名常量后，断言不含 `1hm_unequip`、不含 `"1hm_" + "unequip" + ".hkx"` 拼出的完整名字，不含自测夹具为法杖/弩/弓生成的具体预期动作 `.hkx` 文件名常量，也不含 `StaffRight_Idle`/`CrossBow_IdleHeld` 等待机 base 名常量（夹具文件名与动态待机名一律由运行时拼接生成，源码不出现完整字面量）。
      - **⑥ `TRIAL-DIVERGENT`（两组独立子用例）**：
        (a) 某窗口 trial 1 与 trial 2/3 的 record 规范化元组不同：仅改 trial 1 的 `weight` 十六进制值（例如 `0x3f800000` 改为 `0x40000000`，使 trial 1 仍非空但元组不同）→ 断言 `TRIAL-DIVERGENT` `FAIL`（退出码 `1`）；
        (b) 改 `count`/`returned` 使 trial 集合不一致：例如 trial 2 的 `count` 从 `1` 改为 `2` 并补足 `2` 条合法 `record`（保证 P-2 的 `min(count,16)` 条数结构先通过，不触发 P-2 结构误报）→ 断言判 `TRIAL-DIVERGENT` `FAIL`（退出码 `1`）且 P-2 通过；再补一组改 `returned=true` 为 `returned=false` 的断言同样 `TRIAL-DIVERGENT` `FAIL`。
@@ -574,7 +587,7 @@
        (a) **trial 1 前置中止 `refused`**：在一个窗口中让 trial 1 直接出现带 `trial=1 trials=3` 的 `phase=refused`（`prediction-called=false`），其前导为合法 `gate`/`scan` 与恰 1 条 `SIGNOFF WINDOW`（`srows`，`trials=3`，在 `scan` 后、`refused` 前），无 `context-applied`/`call`/`snapshot`/`record` → 断言该单会话 P-2 结构检查**通过（`p2` 失败列表为空）**，且失败码恰为 `CONTEXT-REFUSED`（不多报 P-2 结构错误，也不归 `ENV-GATE-REFUSED`），最终单会话 `FAIL`（退出码 `1`）；
        (b) **前置环境门拒绝不判死**：在一个原本满足三类各 2 个有效窗口的 `SESSION-PASS` 日志中，额外插入一个独立 `request` 的前置无 `trial=` 的 `phase=refused`（`prediction-called=false`、`reason=context-cache-age`，可带 `gate` 与/或 `scan` 合法前导，无 `srows`/无 `call`）→ 断言其被归类为 `ENV-GATE-REFUSED`（计数 +1、报告中披露），**不**判 `CONTEXT-REFUSED`，P-2 通过，且该会话在三类各 2 个有效窗口均达标时仍判 `SESSION-PASS`（退出码 `0`）；
        (c) **私有壳/同步失败前置拒绝判死**：分别构造无 `trial=` 且 `reason=private-shell-...`（如 `private-shell-activate-failed`）与 `reason=sync-bindings-failed`（及 `sync-bindings-failed-timeout`）的前置 `phase=refused`（`prediction-called=false`）→ 均断言判 `CONTEXT-REFUSED` `FAIL`（退出码 `1`）且不属 `ENV-GATE-REFUSED`；
-       (d) **同开包第 2 次请求 `gate-only` 合法**：在合格日志中加入一个独立 `request` 只产生 1 条 `phase=gate`（`prediction-called=false`，并可在其前/后配套 `GENERIC CONTEXT NOTE ... phase=subsequent-in-pause` 行）无任何 `scan`/`call`/`refused`/`srows` → 断言为合法 `gate-only` 组，`gate-only` 计数 +1，不判 P-2、不影响会话 `SESSION-PASS`（退出码 `0`）。
+       (d) **同开包第 2 次请求 `gate-only` 合法（仅预测开启）**：在 `signoff`（`NativeQueryPredictionProbe=true`）合格日志中加入一个独立 `request` 只产生 1 条 `phase=gate`（`prediction-called=false`，并可在其前/后配套 `GENERIC CONTEXT NOTE ... phase=subsequent-in-pause` 行）无任何 `scan`/`call`/`refused`/`srows` → 断言为合法 `gate-only` 组，`gate-only` 计数 +1，不判 P-2、不影响会话 `SESSION-PASS`（退出码 `0`）。
      - **⑫ 历史真实日志兼容 smoke test**：
        通过脚本文件自身位置推导仓库根（`Path(__file__).resolve().parent.parent`），定位两份已归档真实日志：v249 的 `docs/diagnostics/native-query-v249-20261227/run1.log` 与 v248 的 `docs/diagnostics/native-query-v248-20261227/CharacterPanel-v248-B-20261227.log`（若未来 v248 归档文件名不同，先在 `docs/diagnostics/native-query-v248-*/` 下查找非空且含 `WORLD REF PROBE` 的 `.log` 回退匹配；仅当两份都找不到时才允许跳过对应文件，并在 stdout 明确打印 `SKIP case 12 (<which>): <原因>`，默认仓库内两份均存在必须命中执行）。
        对找到的每份真实日志：只调用脚本的日志解析子函数、WREF P-2 检查（`check_wref_p2`）与 §3 W1 提取/批次切分纯函数（**绝不调用 v250 的 (a) 身份门/`INVALID-CONFIG` 检查或整份 `evaluate_session`**，因为 v249 日志 build 是 v249、`context-mode` 缺省/`legacy`、且 `query-source=intent-fixed-unequip`）→ 断言解析不抛异常、不崩溃，且 WREF P-2 无结构错误；断言提取出的合格 W1 段中 **`main_base` 经 `norm_base` 归一化后等于 `norm_base` 后的剑收鞘 base（即 `norm_base` 等于 `animations\1hm_unequip.hkx`，叶名 lowercase 为 `unequip` 相关的 `1hm_unequip.hkx`，文件名断言在源码里通过 `"1hm_" + "unequip" + ".hkx"` 拼接构造以配合 ⑤ 的元测试）恰好有 2 段参照**（实测 v249 `run1.log` 的 `segment=2,3` 与 v248 日志的 `segment=2,3` 各 2 段，`seg_key` 均为 `(1, 9, 1)`，按 §3 第 5 条合并为 1 个含 2 段的批次 `WB`）。断言写为「2 个合格段的 `main_base` 全部 `norm_base` 匹配该剑收鞘 base，且合并批次结果非空且其 `main_base` 同样匹配」，明确断言的是 **2 段 W1 段参照**（不是 2 个合并后批次），只验证 W1 提取器解析能力，不要求 v249/v248 日志在 v250 契约下 PASS。
