@@ -7,6 +7,8 @@
 
 ## 1. 目标、层级与非硬编码红线（预注册）
 
+> REVISION-4 仅允许实现层的语义等价内部性能优化，不改变本节非硬编码红线；见 [`REVISION-4.md`](REVISION-4.md)。
+
 ### 1.1 本轮要回答的问题
 
 建立一个**与武器/手型无关的通用 3B 虚拟语境构建器**（通用动作前标量 words 注入 + 源世界动作前激活状态机 `currentStateID` 按模板身份回放 + 由装备变化推导的通用 Default Object 事件解析），在不修改机制代码的前提下，检验它能否在**3 个异质动作等价类（覆盖武器图域、法杖/魔法图域、弩的播放方向语义）**上同时给出与非暂停世界参照 W1 一致的过渡选片，并通过**1 个留出等价类（普通弓，契约冻结后首次上机才测）**。
@@ -31,7 +33,7 @@
 
 ### 2.1 暂停沿封存的动作前非暂停世界快照（新模块 `pre_action_snapshot`）
 
-新增独立只读模块（不改 `world_ref_probe.cpp`）：
+新增独立只读模块；REVISION-4 允许对 `world_ref_probe.cpp` 及相关辅助做纯内部、语义等价的性能优化，但本节快照字段、`steady`、失效与 `10000 ms` 语义及日志均不变（见 [`REVISION-4.md`](REVISION-4.md)）：
 - 仅在 INI `[Experiment] NativeQueryGenericContextProbe=true` 时工作；为 `false` 时入口第一行立即返回（0 缓存更新、0 日志、0 加锁）。
 - 采样点：`src/character/scene_graph.cpp` 的 `SceneGraph::update` 中在 `update_monitor(...)` 调用**之前**插入一行 `animation::behavior_graph::sample_pre_action_snapshot(*source, frame.paused, frame.open);`（仅对 `source->IsPlayer()` 生效）。该路径已由 `renderer.cpp` 按渲染帧号去重驱动。
 - **滚动更新与暂停沿封存（纯 policy 状态机）**：
@@ -117,7 +119,7 @@
 
 ## 3. 世界参照采样与 W1 通用提取规则
 
-1. `world_ref_probe.cpp` 与 `world_ref_probe_policy.h` **一行不改**，INI 中 `NativeQueryWorldRefProbe=true`。
+1. 按 REVISION-4，`world_ref_probe.cpp` 与 `world_ref_probe_policy.h` 允许做纯内部、语义等价的性能优化（相关辅助 `readable_memory.h`、`oar/hooks.*`、`pre_action_snapshot.cpp` 亦同）；`WORLD REF PROBE` 所有日志字段/顺序/数值、预算与 segment/diff/idle/lived 语义、W1 输入及本节全部资格/判据必须完全不变，不得写死武器/动作名，INI 中 `NativeQueryWorldRefProbe=true` 不变；见 [`REVISION-4.md`](REVISION-4.md)。
 2. **基础工具（离线脚本）**：`norm_base`、`leaf_name` 与 v248/v249 一致；`IDLE_LEAF_EXACT = {"mt_idle.hkx", "1hm_idle.hkx", "mlh_idle.hkx", "2hm_idle.hkx", "idle.hkx"}`；`ALL_IDLE_BASES = { norm_base(base) | 全日志（含全部 WREF segment，含 `OUT-OF-SCOPE-SEGMENT`）中 `phase=idle-stable` 且 `norm_base(base)` 非空的行 }`，因此动态包含实测的 `animations\staffright_idle.hkx`、`animations\dlc01\crossbow_idleheld.hkx` 等固定 5 项以外的待机 base（脚本只能从日志收集，不得硬编码这些名称）。`is_transition_candidate(base)` 当且仅当 `norm_base` 非空、叶名不在 `IDLE_LEAF_EXACT`、不以 `mt_idle` 或 `scar_` 开头，且 `norm_base(base) ∉ ALL_IDLE_BASES`。
 3. **W1 segment 协议（离线脚本 P-2 WREF 检查）**：每个 `segment` 号在日志中连续成组且 `segment` 号单调不减；组首行必须 `phase=segment-start` 且 `paused=0`、组内 `segment-start` 恰 1 条；紧跟其后为 0 到多条 `pre-clip`；之后只允许 `clip-enter`/`clip-exit`/`idle-stable`/`budget-stop`；任一 `clip-exit` 的 `norm_base` 必须在段内之前的 `pre-clip` 或 `clip-enter` 中出现过（`budget-exhausted` 若出现只允许作为整份 WREF 最后一行）。
 4. **合格 W1-Sheath 段判定与主过渡提取**（不写死 `r-type`/`l-type`/`r-eq` 的具体图码常量）：
@@ -158,6 +160,8 @@
 - **上下文混装保护 `W1-CONTEXT-MIXUP`**：若归属于同一个 `WB_k`（即 `WB_ref(P_j) == WB_k`）的所有**候选窗口**（含 `call` 且非 `w1_missing_ref` 的窗口）中出现了 **>1 种不同的 `pre-hands` 值**（按 `call` 行 `pre-hands` 归一化比较：§2 打印格式为 `(右hex,左hex)` 二元组，将两个十六进制分量分别解析为整数后组成二元组 `(int(r,16), int(l,16))` 比较；若混入非元组形式的纯 hex FormID 则按单整数解析），则把这些窗口全部标记 `W1-CONTEXT-MIXUP`，**不计有效**，且**不单独判永久 FAIL**（可能因玩家同一参照批次覆盖区间内换了手型，最终只可能因有效窗口不足落入 `SESSION-NOT-OBSERVED`）。此处用「候选窗口」而非循环自指的「有效窗口」定义 `W1-CONTEXT-MIXUP`，语义与「混装保护只决定不计有效、不单独判永久 FAIL」完全等价。
 
 ## 5. 离线判读算法（`tools/native_query_v250_verdict.py`）
+
+REVISION-4 不改变本节判据、样本量、失败码与退出码；已批准的 N0 `run0` 复用及各会话干净 build identity 规则见 [`REVISION-4.md`](REVISION-4.md)。
 
 新建独立脚本 `tools/native_query_v250_verdict.py`，**不修改** `tools/native_query_v249_verdict.py` 及更早脚本（可 import 或复制其纯解析/提取辅助函数到新脚本，但不得改动旧文件）。脚本只做机械日志/INI/文件检查，不含任何武器名、手型名、具体预期动作 `.hkx` 文件名白名单，也不硬编码 EQ-A/B/C 的 `r-type` 图码（§1.2 第 4 条）。除 §3 第 2 条定义的 `IDLE_LEAF_EXACT` 5 个待机叶名常量外，所有期望 `main_base`/`sign`/`main_name` 均从日志 W1 批次动态提取。
 
@@ -453,6 +457,8 @@
 
 #### 会话 0（第 1 次冷启动，N0 档，测三类 W1 参照 + 建立 N0 段）
 
+REVISION-4 已批准直接复用当前顶层已判 `N0-PASS` 的 `run0-n0.*` 作为修订后基线 N0 参照，无需重跑会话 0；后续 GENCTX 会话可改用新的干净构建，见 [`REVISION-4.md`](REVISION-4.md)。
+
 1. **启动前确认**：确认 `SkyrimSE.exe` 已退出，INI 已切为**档 N0**（`NativeQueryPredictionProbe=false, NativeQueryPredictionTrials=1, NativeQueryGenericContextProbe=false`，SHA-256 与档 N0 模板一致），收到助手「日志已归档，INI 已就绪，可以启动下一次游戏」或首次部署就绪通知后启动游戏。
 2. 进存档后切**第三人称视角**、确认**非潜行**、左手为固定法术（火焰术）。**会话 0 全程不装备普通弓**。
 3. 依次对 **`EQ-A`（单手剑） → `EQ-B`（单手法杖） → `EQ-C`（弩）** 三个等价类各做 **2 次关包收鞘循环**（顺序固定 A→B→C）：
@@ -521,6 +527,8 @@
   - **绝不偷偷删掉失败日志或改时间戳后重跑**（`DUPLICATE-SESSION-LOG` 与归档脚本会核查 SHA-256 与时间区间）。
 
 ## 7. 离线验证、构建部署与收官纪律
+
+REVISION-4 允许纯内部、语义等价性能优化，并批准 N0 `run0` 复用；优化构建完成后暂不部署，须等待用户明确指示，且不得覆盖当前由 sibling worktree `MT_Idle` 占用/构建的安装位（见 [`REVISION-4.md`](REVISION-4.md)）。
 
 1. **非硬编码静态审查（提交前必做 grep/人工审查并写入验证记录）**：
    - 审查范围：通用语境执行路径的全部新增/修改代码，包括新模块 `pre_action_snapshot`（`.h`/`.cpp`）、通用注入与回放代码（`native_query_probe.cpp` 中的 `apply_generic_snapshot_context`、`probe_prediction_call` 通用分支、`infer_intent_dobj`、`admit_pre_action_snapshot`、`try_consume_pause_epoch` 等）、策略头 `pre_action_context_policy.h`、`src/character/scene_graph.cpp` 与 `src/main.cpp` 中的接入行。
@@ -612,7 +620,7 @@
 
 5. **收官条件与文档同步（只有完整 PASS 才收官）**：
    - **唯一收官门槛**：只有跨会话判读输出 **`PASS (GENERIC-CONTEXT v1, C-3B-GENCTX v1)`**（退出码 `0`，含留出通过；**仅有 `PASS (GENERIC-CONTEXT CORE, C-3B-GENCTX v1)` 不得收官**）后，才进入以下收官步骤（五步全部做完才算收官）：
-     1. **写归档 `README.md`**：在 `docs/diagnostics/native-query-v250-<YYYYMMDD>/` 写归档 `README.md`，如实记录：各次冷启动（会话 0/1/2/3/4 及每次补跑）的起止时间、对应 `.log`/`.ini`/`.dll`/`tools/native_query_v250_verdict.py` 的 SHA-256、每次单会话判读结果与退出码、跨会话判读完整输出与 `overall` 结果、任何失败/补跑/异常退出事件经过、`ENV-GATE-REFUSED`/`gate-only`/`w1_missing_ref`/`W1-CONTEXT-MIXUP` 计数披露、留出结果以及所选 `K3` 与命中的留出 `seg_key` 明细（`seg_key` 三元组与 EQ-A/B/C/EQ-HOLD 代号对照）、`node_name_match` 统计与已知边界；
+     1. **写归档 `README.md`**：在 `docs/diagnostics/native-query-v250-<YYYYMMDD>/` 写归档 `README.md`，如实记录：各次冷启动（会话 0/1/2/3/4 及每次补跑）的起止时间、对应 `.log`/`.ini`/`.dll`/`tools/native_query_v250_verdict.py` 的 SHA-256、每次单会话判读结果与退出码、跨会话判读完整输出与 `overall` 结果、任何失败/补跑/异常退出事件经过、`ENV-GATE-REFUSED`/`gate-only`/`w1_missing_ref`/`W1-CONTEXT-MIXUP` 计数披露、留出结果以及所选 `K3` 与命中的留出 `seg_key` 明细（`seg_key` 三元组与 EQ-A/B/C/EQ-HOLD 代号对照）、`node_name_match` 统计与已知边界；**逐会话如实披露 build identity，并说明 identity 差异原因（REVISION-4 语义等价性能优化、复用 `run0-n0.*` N0 参照等）**；
      2. **同步更新 5 处文档**：同步更新仓库根 `CHANGELOG.md`、`docs/README.md`、`docs/testing.md`、`docs/native-animation-query-feasibility.md`、`docs/independent-behavior-graph.md`，如实写明本轮机制范围、5 次冷启动结果、正式签收结论与仍不宣称的边界（§1.3），不夸大外推；
      3. **契约正文逐字节锁定核验**：本契约 `docs/diagnostics/native-query-v250-contract-20261227/README.md` **只改状态行**为已签收 PASS（格式：`> **状态：已签收 PASS（YYYY-MM-DD），C-3B-GENCTX v1 完整跨会话判读通过（含留出）；归档：[native-query-v250-<YYYYMMDD>](../native-query-v250-<YYYYMMDD>/README.md)。**`，日期为签收当天）——契约 §1–§7 正文（以及标题和其余非状态行文字）必须与冻结 commit **逐字节一致**，用 `git diff <freeze-commit> -- docs/diagnostics/native-query-v250-contract-20261227/README.md` 核对输出 diff 中**只有状态行那一行 `-`/`+` 变更**（除状态行外无任何增删行）；若同时发现 `audit-notes.md` 需要更正错别字也不在本收官 commit 改动（审计依据保持冻结时原样）；
      4. **原始日志强制入库与字节一致性**：归档的 `.log` 用 `git add -f` 强制加入 git 索引（因为仓库 `.gitignore` 忽略 `*.log`）；提交前用脚本逐文件校验**工作区 `.log` 文件的 SHA-256 与 `git show :<path>`（git index blob）的 SHA-256 完全一致**（确保未被 git 换行符转换改动字节）；同时确认归档目录的 `.gitattributes`（如 `docs/diagnostics/native-query-v250-<YYYYMMDD>/.gitattributes` 写 `*.log -text whitespace=cr-at-eol,-blank-at-eof,-blank-at-eol`）或根 `.gitattributes` 的 `docs/diagnostics/**/*.log` 规则对该 `.log` 生效且包含 `-text` 以及 `cr-at-eol`、关闭行尾空白清洗（`-blank-at-eol`，可与既有 `-blank-at-eof` 并存）属性（可用 `git check-attr -a -- <log路径>` 核验，确保属性值包含 `-text` 与 `-blank-at-eol`；若现有规则只写了 `-blank-at-eof` 未显式写 `-blank-at-eol`，在收官前为归档目录 `.gitattributes` 补齐 `*.log -text whitespace=cr-at-eol,-blank-at-eof,-blank-at-eol`）；
