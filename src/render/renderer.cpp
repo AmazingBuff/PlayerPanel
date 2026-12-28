@@ -11,10 +11,6 @@
 
 #include "panel/panel_monitor.h"
 #include "character/character_manager.h"
-#include "animation/behavior_graph/probe_liveness.h"
-#include "animation/behavior_graph/source_timeline.h"
-#include "animation/behavior_graph/world_equip_probe.h"
-#include "animation/world_phase_probe.h"
 
 PLUGIN_NAMESPACE_BEGIN
 
@@ -153,19 +149,6 @@ namespace
 
     void post_ui_draw(int64_t)
     {
-        // G3-A: read the player's own graph once per frame. Off by default; when off this is a
-        // single settings read and returns.
-        if (RE::PlayerCharacter* const player = RE::PlayerCharacter::GetSingleton())
-        {
-            animation::behavior_graph::sample_source_timeline(*player);
-            // C-G5-E1: window expiry, detail drain and the deferred-update queue snapshot.
-            animation::behavior_graph::sample_probe_liveness();
-            // C-WORLD v1: Smooth phase markers during normal play (panel closed too).
-            animation::sample_world_phase(*player);
-            // v188: the world graph's own equip path. Runs with the panel closed, which is the
-            // one arm every other probe structurally cannot observe.
-            animation::behavior_graph::sample_world_equip(*player);
-        }
         PassMerger::instance().on_post_ui_draw();
     }
 }

@@ -6,8 +6,6 @@
 
 #include "character/character_manager.h"
 #include "panel/panel_monitor.h"
-#include "animation/behavior_graph/probe_liveness.h"
-#include "animation/behavior_graph/source_timeline.h"
 
 #include <Windows.h>
 
@@ -38,18 +36,7 @@ namespace
                     continue;
                 const uint32_t scan = button->GetIDCode();
                 const auto graph = CharacterManager::instance().get_scene_graph(RE::PlayerCharacter::GetSingleton());
-                // A scene graph object exists outside the pause menu too, so the panel-open state
-                // is the discriminator, not the graph pointer. F7 recaptures only in the panel;
-                // elsewhere it opens the G3-A timeline window.
-                if (!PanelMonitor::instance().is_menu_open())
-                {
-                    if (scan == MapVirtualKeyA(VK_F7, MAPVK_VK_TO_VSC))
-                    {
-                        animation::behavior_graph::arm_source_timeline();
-                        animation::behavior_graph::arm_probe_liveness();
-                    }
-                    continue;
-                }
+                if (!PanelMonitor::instance().is_menu_open()) continue;
                 if (!graph) continue;
                 using Command = SceneGraph::Command;
                 if (scan == MapVirtualKeyA(VK_F7, MAPVK_VK_TO_VSC))

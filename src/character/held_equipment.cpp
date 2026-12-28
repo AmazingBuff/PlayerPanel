@@ -9,7 +9,7 @@
 #include "RE/B/BipedAnim.h"
 #include "RE/B/BSVisit.h"
 #include "RE/T/TESObjectWEAP.h"
-#include "RE/N/NiQuaternion.h"
+#include <unordered_set>
 #include <algorithm>
 #include <array>
 #include <utility>
@@ -173,7 +173,6 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
     if (mounts) mounts->clear();
     const auto& biped = source.GetBiped(false);
     std::array<RE::TESForm*, 2> hands{ source.GetEquippedObject(false), source.GetEquippedObject(true) };
-    const bool sheathed_preview = animation::panel_animation_mode() == animation::PanelAnimationMode::e_mt_idle;
     const bool source_drawn = Util::actor_weapon_drawn(source);
     std::unordered_set<RE::NiAVObject*> held;
     std::unordered_set<RE::NiAVObject*> unplaced_weapons;
@@ -183,39 +182,23 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
         const auto at = std::ranges::find(originals, original);
         return at != originals.end() ? copies[static_cast<std::size_t>(at - originals.begin())] : nullptr;
     };
-    const auto mount = [&](std::string_view name) -> RE::NiNode*
-    {
-        for (RE::NiAVObject* object : copies)
-            if (object->name.c_str() && name == object->name.c_str() && !is_in_ied_display(*object)) return object->AsNode();
-        return nullptr;
-    };
     for (std::size_t hand = 0; hand < hands.size(); ++hand)
     {
         RE::TESForm* form = hands[hand];
         if (!form) continue;
         RE::TESObjectWEAP const* weapon = form->As<RE::TESObjectWEAP>();
-        if (sheathed_preview && !weapon) continue;
-        if (!weapon && !form->IsArmor() && !form->As<RE::TESObjectLIGH>()) continue;
-        const bool two_handed = weapon && both_hands(*weapon);
-        const bool same_form_dual = weapon && !two_handed && hands[1 - hand] == form;
-        // v235: the crossbow equip and held-idle clips animate the copy's WEAPON socket
-        // (the right-hand `Weapon` track), so the held model follows that node directly.
-        // The 2026-12-16 run showed the v233b WEAPON->SHIELD blend flipping the model at
-        // the end of the equip; removing the handoff keeps one socket for both clips.
-        const bool bow = weapon && weapon->GetWeaponType() == RE::WEAPON_TYPE::kBow;
-        const std::string_view target_name = bow || hand == 1 || form->IsArmor() ? "SHIELD" : "WEAPON";
-        RE::NiNode* target = mount(target_name);
+        if (!weapon) continue;
+        const bool two_handed = both_hands(*weapon);
+        const bool same_form_dual = !two_handed && hands[1 - hand] == form;
         RE::NiAVObject* model = nullptr;
-        RE::NiAVObject* source_model = nullptr;
         bool ambiguous = false;
-        const auto consider_copy = [&](RE::NiAVObject* candidate, RE::NiAVObject* original)
+        const auto consider_copy = [&](RE::NiAVObject* candidate)
         {
             if (!candidate || held.contains(candidate) || is_in_ied_display(*candidate) ||
                 (same_form_dual && !belongs_to_weapon_side(*candidate, weapon->GetWeaponType(), hand)))
                 return;
             if (model && model != candidate) ambiguous = true;
             model = candidate;
-            source_model = original;
         };
         if (biped)
         {
@@ -223,30 +206,25 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
             {
                 if (part.item != form || !part.partClone) return;
                 RE::NiAVObject* candidate = copy_of(part.partClone.get());
-                if (sheathed_preview && candidate && !held.contains(candidate)) unplaced_weapons.insert(candidate);
-                consider_copy(candidate, part.partClone.get());
+                if (candidate && !held.contains(candidate)) unplaced_weapons.insert(candidate);
+                consider_copy(candidate);
             };
-            if (form->IsArmor())
-            {
-                if (RE::BIPOBJECT const* shield = biped->GetShieldObject()) consider(*shield);
-            }
-            else
-                for (RE::BIPOBJECT const& part : biped->objects) consider(part);
+            for (RE::BIPOBJECT const& part : biped->objects) consider(part);
         }
-        if (!model && weapon)
+        if (!model)
         {
             std::array<char, 1024> node_name{};
             weapon->GetNodeName(node_name.data());
             for (RE::NiAVObject* original : originals)
                 if (original->name.c_str() && std::string_view(original->name.c_str()) == node_name.data())
-                    consider_copy(copy_of(original), original);
+                    consider_copy(copy_of(original));
         }
         const bool left = hand == 1 && !two_handed;
-        RE::NiNode* const weapon_sheath = weapon && model && !ambiguous ? resolve_sheath_parent(
+        RE::NiNode* const weapon_sheath = model && !ambiguous ? resolve_sheath_parent(
             *model, copies, weapon_sheath_nodes(weapon->GetWeaponType(), left), source_drawn) : nullptr;
         const std::span<HeldCopyMount const> already_mounted = mounts ?
             std::span<HeldCopyMount const>(*mounts) : std::span<HeldCopyMount const>{};
-        if (sheathed_preview && model && !ambiguous)
+        if (model && !ambiguous)
         {
             const RE::NiTransform local = model->local;
             RE::NiPointer<RE::NiAVObject> scabbard;
@@ -268,50 +246,10 @@ void hold_copy_equipment(RE::Actor& source, std::span<RE::NiAVObject* const> ori
                     source.GetFormID(), ids.request, ids.capture, form->GetFormID(), hand == 0 ? "right" : "left");
             }
             if (mounts)
-                mounts->push_back({ model, target, weapon_sheath, local, form->GetFormID(), hand,
-                    weapon_sheath ? HeldWeaponState::e_equipped : HeldWeaponState::e_hidden, std::move(scabbard) });
+                mounts->push_back({ model, form->GetFormID(), hand, !weapon_sheath, std::move(scabbard) });
             held.insert(model);
-            if (two_handed) break;
-            continue;
         }
-        if (!target || !model || ambiguous || model == target)
-        {
-            ++missing;
-            const char* const reason = ambiguous ? "unique-equipped-root" :
-                (target || sheathed_preview) ? "mapped-equipped-root" : "copy-hand-node";
-            logger::warn("SCOPY HELD actor={:08x} form={:08x} side={} mount={} missing={}", source.GetFormID(), form->GetFormID(),
-                hand == 0 ? "right" : "left", target_name, reason);
-        }
-        else
-        {
-            const RE::NiTransform local = model->local;
-            RE::NiNode* const sheath_parent = weapon ? weapon_sheath : model->parent;
-            if (animation::detailed_animation_trace())
-            {
-                const RE::NiQuaternion rotation(local.rotate);
-                logger::info("SCOPY MOUNT-MAP actor={:08x} request={} accepted-request={} capture={} graph={} form={:08x} side={} source-model={} source-name='{}' copy-model={} copy-name='{}' previous-parent={} previous-name='{}' target-parent={} target-name='{}' retained-local-t=({:.4f},{:.4f},{:.4f}) qxyzw=({:.4f},{:.4f},{:.4f},{:.4f}) s={:.6f}",
-                    source.GetFormID(), ids.request, ids.accepted_request, ids.capture, static_cast<void*>(copies.front()), form->GetFormID(),
-                    hand == 0 ? "right" : "left", static_cast<void*>(source_model), trace_object_name(source_model),
-                    static_cast<void*>(model), trace_object_name(model), static_cast<void*>(model->parent), trace_object_name(model->parent),
-                    static_cast<void*>(target), trace_object_name(target), local.translate.x, local.translate.y, local.translate.z,
-                    rotation.x, rotation.y, rotation.z, rotation.w, local.scale);
-            }
-            RE::NiPointer<RE::NiAVObject> scabbard;
-            if (weapon)
-            {
-                scabbard = retain_scabbard(*model, sheath_parent, left, already_mounted);
-                if (scabbard && animation::detailed_animation_trace())
-                    logger::info("SCOPY SCABBARD actor={:08x} request={} capture={} form={:08x} side={} node='{}' parent='{}'",
-                        source.GetFormID(), ids.request, ids.capture, form->GetFormID(), hand == 0 ? "right" : "left",
-                        trace_object_name(scabbard.get()), trace_object_name(scabbard->parent));
-            }
-            mount_model(*model, *target, local);
-            if (mounts && (weapon || (sheath_parent && sheath_parent != target)))
-                mounts->push_back({ model, target, sheath_parent, local, weapon ? form->GetFormID() : 0, hand,
-                    HeldWeaponState::e_equipped, std::move(scabbard) });
-            held.insert(model);
-            ++attached;
-        }
+        else ++missing;
         if (two_handed) break;
     }
     for (RE::NiAVObject* model : unplaced_weapons)

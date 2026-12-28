@@ -12,7 +12,7 @@
 #include <string>
 
 PLUGIN_NAMESPACE_BEGIN
-namespace oar
+namespace animation
 {
     class PreviewContext
     {
@@ -68,8 +68,7 @@ namespace oar
         template <class T>
         void write(std::size_t offset, T value) { std::memcpy(m_storage.data() + offset, &value, sizeof(value)); }
 
-        // Same carrier contract as OAR's FakeClipGenerator: only the loader and audited conditions
-        // consume this native layout; it is never registered, activated, updated or sent events.
+        // Loader-only storage. Never activate or register this generator.
         alignas(16) std::array<std::byte, sizeof(RE::hkbClipGenerator)> m_storage{};
         std::string m_name;
     };

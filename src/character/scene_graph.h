@@ -3,7 +3,7 @@
 //
 #pragma once
 #include "animation/controller.h"
-#include "animation/dac/session.h"
+#include <array>
 #include "animation/pose.h"
 #include "character/held_equipment.h"
 #include "character/ied_displays.h"
@@ -38,7 +38,8 @@ private:
     struct MonitorState
     {
         RE::ActorHandle source;
-        animation::SourceObservation observed;
+        std::array<std::uint32_t, 2> hands{};
+        std::string reason;
         std::uint64_t equipment_revision = 0;
         std::uint64_t request_generation = 0;
         std::uint64_t source_graph_generation = 0;
@@ -66,8 +67,7 @@ private:
     void replace_graph(RE::NiPointer<RE::NiAVObject> graph);
     void pose();
     void calibrate_from_posed_bound();
-    bool update_held_weapons();
-    void apply_weapon_mount();
+    void update_held_weapons();
     [[nodiscard]] bool drawable() const { return m_usable && m_monitor.draw_enabled && m_graph_object && m_animation.ready(); }
     struct SnapshotNode
     {
@@ -76,7 +76,6 @@ private:
         RE::NiBound bound;
     };
     MonitorState m_monitor;
-    dac::Session m_dac;
     animation::AnimationController m_animation;
     RE::FormID m_source_id;
     std::uint32_t m_capture_id = 0;

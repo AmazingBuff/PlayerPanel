@@ -4,7 +4,8 @@
 
 #include "animation/clip.h"
 
-#include "character/snapshot_transform.h"
+#include "animation/pose_write.h"
+#include "character/ied_displays.h"
 
 #include "RE/B/BSAnimationGraphManager.h"
 #include "RE/B/BShkbAnimationGraph.h"
@@ -49,7 +50,7 @@ namespace
         RE::BSVisit::TraverseScenegraphObjects(&root, [&](RE::NiAVObject* object)
         {
             const char* const name = object->name.c_str();
-            index.emplace(name ? name : "", object);
+            if (name && !is_in_ied_display(*object)) index.emplace(name, object);
             return RE::BSVisit::BSVisitControl::kContinue;
         });
         return index;
@@ -118,47 +119,23 @@ namespace
 
 }
 
-PoseBuffer sample_animation_clip(ClipPlayback const& clip, float seconds, bool loop, std::vector<SampledScale>* raw_scales)
+std::size_t apply_idle(ClipPlayback const& clip, float seconds)
 {
-    if (!clip.valid())
-        return {};
-
-    if (!animation_data_is_present(clip.animation))
-        return {};
-
-    const float length = clip.duration > 0.05f ? clip.duration : 0.05f;
-    float looped = seconds;
-    if (loop)
-    {
-        looped = std::fmod(seconds, length);
-        if (looped < 0.0f)
-            looped += length;
-    }
-    else if (looped > length)
-        looped = length;  // single-play: the engine blends the final frame out; hold it, never replay
-
+    if (!clip.valid() || !animation_data_is_present(clip.animation)) return 0;
     const std::int32_t sample_count = clip.animation->numberOfTransformTracks;
     if (sample_count <= 0 || sample_count > Max_Tracks_Read)
         return {};
     std::vector<RE::hkQsTransform> sampled(static_cast<std::size_t>(sample_count));
-    sample_tracks(*clip.animation, looped, static_cast<std::uint32_t>(sample_count), sampled.data(), nullptr, 0);
+    sample_tracks(*clip.animation, seconds, static_cast<std::uint32_t>(sample_count), sampled.data(), nullptr, 0);
 
-    PoseBuffer result;
+    std::size_t result = 0;
     for (size_t i = 0; i < clip.tracks.size(); ++i)
     {
         RE::NiAVObject* const node = clip.nodes[i];
         if (!node || static_cast<size_t>(clip.tracks[i]) >= sampled.size())
             continue;
-        if (raw_scales)
-        {
-            alignas(16) float scale[4];
-            _mm_store_ps(scale, sampled[clip.tracks[i]].scale.quad);
-            raw_scales->push_back({ node->name.c_str(), clip.tracks[i], { scale[0], scale[1], scale[2] } });
-        }
-        RE::NiTransform local = ni_local_from_pose(read_pose(sampled[clip.tracks[i]]));
-        if (!std::isfinite(local.scale) || local.scale <= 0.0f)
-            local.scale = node->local.scale;
-        result.emplace_back(node->name.c_str(), local);
+        animation::write_animated_pose(node->local, ni_local_from_pose(read_pose(sampled[clip.tracks[i]])));
+        ++result;
     }
     return result;
 }

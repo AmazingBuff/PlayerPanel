@@ -6,7 +6,7 @@
 #include "character/figure_audit.h"
 #include "character/snapshot_transform.h"
 #include "character/weapon_mount_policy.h"
-#include "animation/clip.h"
+#include "animation/idle_policy.h"
 #include "animation/settings.h"
 #include "render/studio/figure_passes.h"
 #include "render/studio/light.h"
@@ -216,7 +216,7 @@ namespace
 
 }
 
-SceneGraph::SceneGraph(RE::Actor& source) : m_dac(source)
+SceneGraph::SceneGraph(RE::Actor& source)
 {
     m_monitor.source = source.GetHandle();
     m_source_id = source.GetFormID();
@@ -253,9 +253,8 @@ bool SceneGraph::update(PreviewFrame const& frame, std::uint64_t revision)
     update_monitor(*source, revision, frame.paused, frame.open, frame.opening, frame.closing, frame.usable);
     if (!frame.usable) return true;
     if (command == Command::e_toggle_draw) toggle_draw();
-    const bool keep_copy = update_held_weapons();
-    if (keep_copy && command == Command::e_capture) m_monitor.capture_pending = true;
-    if (!keep_copy && capture_due(*source, revision, command == Command::e_capture))
+    update_held_weapons();
+    if (capture_due(*source, revision, command == Command::e_capture))
     {
         RE::NiPointer<RE::NiAVObject> graph = capture_graph(*source);
         const bool accepted = graph != nullptr;
@@ -329,23 +328,8 @@ bool SceneGraph::update_source_graph(RE::Actor& source)
 void SceneGraph::observe_source(RE::Actor& source)
 {
     MonitorState& monitor = m_monitor;
-    animation::SourceObservation& observation = monitor.observed;
     (void)update_source_graph(source);
-    observation.form = equipment_weapon_form(source);
-    observation.hands = equipment_hand_ids(source);
-    RE::TESForm const* const right = source.GetEquippedObject(false);
-    RE::TESForm const* const left = source.GetEquippedObject(true);
-    observation.left_torch = left && left->Is(RE::FormType::Light);
-    const bool right_spell = right && (right->Is(RE::FormType::Spell) || right->Is(RE::FormType::Scroll));
-    const bool left_spell = left && (left->Is(RE::FormType::Spell) || left->Is(RE::FormType::Scroll));
-    observation.left_spell = left_spell;
-    RE::TESObjectWEAP const* const right_weapon = right ? right->As<RE::TESObjectWEAP>() : nullptr;
-    RE::TESObjectWEAP const* const left_weapon = left ? left->As<RE::TESObjectWEAP>() : nullptr;
-    observation.left_primary = (observation.form == animation::WeaponForm::kMagic && left_spell && !right_spell) ||
-        (observation.form == animation::WeaponForm::kStaff && left_weapon &&
-            left_weapon->GetWeaponType() == RE::WEAPON_TYPE::kStaff &&
-            (!right_weapon || right_weapon->GetWeaponType() != RE::WEAPON_TYPE::kStaff));
-    observation.source_graph_generation = monitor.source_graph_generation;
+    monitor.hands = equipment_hand_ids(source);
 }
 
 void SceneGraph::schedule_animation(RE::Actor& source, std::uint64_t revision, std::string reason)
@@ -353,28 +337,26 @@ void SceneGraph::schedule_animation(RE::Actor& source, std::uint64_t revision, s
     MonitorState& monitor = m_monitor;
     observe_source(source);
     monitor.equipment_revision = revision;
-    monitor.observed.reason = std::move(reason);
+    monitor.reason = std::move(reason);
     monitor.dirty_reason.clear();
-    if (monitor.session_active && monitor.observed.reason == "equipment" &&
-        animation::equipment_refresh_keeps_idle(animation::panel_animation_mode(),
-            monitor.animation_source_generation, monitor.source_graph_generation) &&
-        m_animation.has_animation_request())
+    if (monitor.session_active && monitor.reason == "equipment" &&
+        animation::keep_idle(m_animation.has_animation_request(), monitor.animation_source_generation, monitor.source_graph_generation))
     {
         if (animation::detailed_animation_trace())
             logger::info("SCOPY actor={:08x} request={} equipment-revision={} outcome=model-refresh",
                 source_id(), monitor.request_generation, revision);
         return;
     }
-    monitor.observed.request_generation = ++monitor.request_generation;
+    ++monitor.request_generation;
     monitor.session_active = true;
     monitor.animation_source_generation = monitor.source_graph_generation;
-    m_animation.request(source, monitor.observed, m_dac);
+    m_animation.request(source, monitor.request_generation);
     if (m_graph_object) m_animation.retarget(*m_graph_object);
 }
 
 void SceneGraph::close_session()
 {
-    if (m_monitor.session_active) m_animation.reset("panel-close");
+    if (m_monitor.session_active) m_animation.reset();
     m_monitor.session_active = false;
     m_monitor.capture_pending = true;
     m_monitor.ied_displays = {};
@@ -386,7 +368,6 @@ void SceneGraph::update_monitor(RE::Actor& source, std::uint64_t revision,
     bool paused, bool open, bool opening, bool closing, bool usable)
 {
     if (!paused) observe_source(source);
-    if (!paused && !open) animation::AnimationController::prepare_base_indices(source);
     if (!open)
     {
         if (closing) close_session();
@@ -397,7 +378,6 @@ void SceneGraph::update_monitor(RE::Actor& source, std::uint64_t revision,
     if (opening)
     {
         close_session();
-        observe_source(source);
         schedule_animation(source, revision, "panel-open");
         m_monitor.refresh.reset(revision);
     }
@@ -407,10 +387,8 @@ void SceneGraph::update_monitor(RE::Actor& source, std::uint64_t revision,
         m_monitor.refresh.retry();
     }
     else if (update_source_graph(source) ||
-        (animation::panel_animation_mode() == animation::PanelAnimationMode::e_mt_idle &&
-            m_monitor.animation_source_generation != m_monitor.source_graph_generation))
+        m_monitor.animation_source_generation != m_monitor.source_graph_generation)
     {
-        observe_source(source);
         schedule_animation(source, revision, "source-graph");
     }
 }
@@ -436,7 +414,7 @@ bool SceneGraph::capture_due(RE::Actor& source, std::uint64_t revision, bool man
         m_trace_capture_reason = manual ? "manual" : m_monitor.capture_pending ? "capture-pending" :
             ied_changed ? "ied-display" : "equipment-settled";
         logger::info("SCOPY CAPTURE-DUE actor={:08x} request={} accepted-request={} next-capture={} request-reason='{}' reason={} pending={} sampled={} settled={} manual={} revision={} graph={}",
-            source_id(), m_monitor.request_generation, m_animation.diagnostic_accepted_request(), m_capture_id + 1, m_monitor.observed.reason,
+            source_id(), m_monitor.request_generation, m_animation.diagnostic_accepted_request(), m_capture_id + 1, m_monitor.reason,
             m_trace_capture_reason, m_monitor.capture_pending, sample, settled, manual, revision, static_cast<void*>(m_graph_object.get()));
     }
     return m_monitor.capture_pending || settled || manual || ied_changed;
@@ -520,48 +498,11 @@ void SceneGraph::pose()
         node.object->previousWorld = node.object->world;
 }
 
-bool SceneGraph::update_held_weapons()
+void SceneGraph::update_held_weapons()
 {
-    const auto unequipping = m_animation.unequip_model_hands();
-    bool keep_copy = false;
+    // Hide stale copies immediately while the new equipment assembly settles.
     for (HeldCopyMount& mount : m_held_mounts)
-    {
-        if (mount.weapon == 0) continue;
-        const HeldWeaponState previous = mount.state;
-        mount.state = held_weapon_state(previous, mount.weapon, m_monitor.observed.hands[mount.slot], unequipping[mount.slot]);
-        keep_copy |= mount.state == HeldWeaponState::e_retained;
-        if (mount.state != previous && mount.state != HeldWeaponState::e_equipped && animation::detailed_animation_trace())
-            logger::info("SCOPY WEAPON actor={:08x} request={} accepted-request={} capture={} hand={} weapon={:08x} state={}",
-                source_id(), m_monitor.request_generation, m_animation.diagnostic_accepted_request(), m_capture_id,
-                mount.slot == 0 ? "right" : "left", mount.weapon, mount.state == HeldWeaponState::e_retained ? "retained" : "hidden");
-    }
-    return keep_copy;
-}
-
-void SceneGraph::apply_weapon_mount()
-{
-    for (HeldCopyMount& mount : m_held_mounts)
-    {
-        if (!mount.model || !mount.hand || mount.state == HeldWeaponState::e_hidden) continue;
-        animation::WeaponPlacement const placement = m_animation.weapon_placement(mount.slot);
-        RE::NiNode* const wanted = placement.sheathed && mount.sheath_parent ? mount.sheath_parent : mount.hand;
-        bool const switching = mount.model->parent != wanted;
-        bool const blending = placement.draw_weight > 0.0f && placement.draw_weight < 1.0f;
-        if (!switching && !blending) continue;
-        if (switching)
-        {
-            if (animation::detailed_animation_trace())
-                logger::info("SCOPY MOUNT-SWITCH actor={:08x} request={} accepted-request={} capture={} graph={} model={} name='{}' previous-parent={} previous-name='{}' target-parent={} target-name='{}' sheathed={} retained-local=[{}] draw-weight={:.4f}",
-                    source_id(), m_monitor.request_generation, m_animation.diagnostic_accepted_request(), m_capture_id, static_cast<void*>(m_graph_object.get()),
-                    static_cast<void*>(mount.model), trace_object_name(mount.model), static_cast<void*>(mount.model->parent),
-                    trace_object_name(mount.model->parent), static_cast<void*>(wanted), trace_object_name(wanted), placement.sheathed,
-                    trace_transform(mount.local), placement.draw_weight);
-            RE::NiPointer<RE::NiAVObject> retained(mount.model);
-            if (mount.model->parent) mount.model->parent->DetachChild(mount.model);
-            wanted->AttachChild(mount.model, true);
-        }
-        mount.model->local = mount.local;
-    }
+        if (mount.weapon != m_monitor.hands[mount.slot]) mount.hidden = true;
 }
 
 void SceneGraph::calibrate_from_posed_bound()
@@ -629,30 +570,20 @@ bool SceneGraph::draw(const RE::UI3DSceneManager* ui3d, const CommonStates& stat
     if (!runtime.context || !runtime.forwarder)
         return false;
 
-    // Reparent the mapped gear before the pose cascade so the weapon parked on its sheath node
-    // is carried by that node's world, and the handoff attaches it to the (animated) hand.
-    bool const equipment_mode = animation::panel_animation_mode() == animation::PanelAnimationMode::e_equipment;
-    if (equipment_mode) apply_weapon_mount();
     pose();
 
-    // Calibration standard (user design): the standing MT_Idle base, never whichever action is
-    // on screen and never its OAR replacement. The previous path waited for the first
-    // non-transition action to write joints, so an Equip/Start entry calibrated against the
-    // weapon Loop and a plain entry against a random standing variant — every capture froze a
-    // different root and the figure jumped between actions. The anchor probe (2026-10-19)
-    // confirmed clips carry no root/pelvis translation; the COM pose is the authored difference
-    // and must not leak into placement.
+    // Measure frame zero, then restore the live idle before rendering.
     if (m_recentre_pending && m_animation.apply_standing_pose(*p_root))
         calibrate_from_posed_bound();
 
     // The action write below replaces the calibration pose on this same frame; it must never
     // reach the display.
     (void)m_animation.advance(*p_root);
-    (void)update_held_weapons();
+    update_held_weapons();
     std::array<RE::NiAVObject*, 4> hidden_weapons{};
     std::size_t hidden_count = 0;
     for (HeldCopyMount const& mount : m_held_mounts)
-        if (mount.state == HeldWeaponState::e_hidden)
+        if (mount.hidden)
         {
             hidden_weapons[hidden_count++] = mount.model;
             if (mount.scabbard) hidden_weapons[hidden_count++] = mount.scabbard.get();

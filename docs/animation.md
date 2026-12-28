@@ -2,6 +2,16 @@
 
 **feature/mt-idle-only 分支** 固定循环基础 `Animations\MT_Idle.hkx`，跳过 OAR 选片和武器过渡。换装只更新副本的收鞘或背部挂载，源图未变时保留播放进度。旧 INI 的 `equipment` 设置不会恢复过渡。下文保留主线行为供对照。
 
+## 当前显示路径
+
+1. [控制器](../src/animation/controller.cpp)取得源角色第三人称图，优先选择基础路径，允许带性别目录的待机，跳过 OAR 和 DAR 替换目录。加载器持有一份绑定，关包或更换源图时释放。
+2. [轨道采样](../src/animation/clip.cpp)按绑定表写入副本节点的局部旋转和平移，保留节点缩放。校准使用第零帧，播放使用面板时钟。两者均不向玩家派发事件。
+3. [模型刷新](../src/character/scene_graph.cpp)先隐藏过期武器及其鞘。装备组装连续四次采样稳定后重捕获副本，[挂载](../src/character/held_equipment.cpp)按手位选择鞘或背部节点。重新绑定副本节点时保留播放时间。缺少挂点的武器隐藏。
+
+## 主线历史记录
+
+以下内容对应清理前的提交 `a02331e`，不参与本分支运行。
+
 [卸右手保留左手](#retained-left) · [弩](#crossbow) · [法杖、盾牌和火把](#offhand) · [世界侧参照](#world) · [待机起手](#idle-start-replay) · [日志编号](log-index.tsv)
 
 **面板负责顺序，各段复用原生能力。** 以左手法术、右手剑为例，卸剑时保留旧双手与副本模型，执行右手收回，交接后隐藏剑，直接衔接新双手的法术待机。世界直接换装可能插入法术 Equip。完整判据见[动作编排](native-animation-query-feasibility.md#m2)。

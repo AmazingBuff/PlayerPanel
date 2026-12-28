@@ -18,32 +18,9 @@ option(ENABLE_SKYRIM_VR "Enable support for Skyrim VR in the dynamic runtime fea
 list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 
 set(PLUGIN_SOURCES
-	src/animation/behavior_graph/animation_resource_identity.cpp
-	src/animation/behavior_graph/k1_census.cpp
-	src/animation/behavior_graph/k5_audit.cpp
-	src/animation/behavior_graph/g6_ledger.cpp
-	src/animation/behavior_graph/independent_graph.cpp
-	src/animation/behavior_graph/ownership_probe.cpp
-	src/animation/behavior_graph/panel_clip_projection.cpp
-	src/animation/behavior_graph/probe_liveness.cpp
-	src/animation/behavior_graph/source_timeline.cpp
-	src/animation/behavior_graph/transition_probe.cpp
-	src/animation/behavior_graph/variable_write_probe.cpp
-	src/animation/behavior_graph/child_sync_probe.cpp
-	src/animation/behavior_graph/world_equip_probe.cpp
-	src/animation/native_query_probe.cpp
 	src/animation/clip.cpp
 	src/animation/controller.cpp
-	src/animation/dac/effects.cpp
-	src/animation/dac/native.cpp
-	src/animation/dac/script_attachment.cpp
-	src/animation/dac/session.cpp
-	src/animation/event_clock.cpp
-	src/animation/oar/hooks.cpp
-	src/animation/oar/clip_activate.cpp
-	src/animation/oar/selector_walk.cpp
 	src/animation/settings.cpp
-	src/animation/world_phase_probe.cpp
 	src/base/util.cpp
 	src/character/character_manager.cpp
 	src/character/equipment_state.cpp

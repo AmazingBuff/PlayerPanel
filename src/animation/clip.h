@@ -112,15 +112,7 @@ struct ClipPlayback
     [[nodiscard]] bool valid() const { return animation != nullptr && !tracks.empty() && tracks.size() == nodes.size(); }
 };
 
-using PoseBuffer = std::vector<std::pair<std::string, RE::NiTransform>>;
-struct SampledScale
-{
-    std::string name;
-    std::uint16_t track;
-    std::array<float, 3> xyz;
-};
-[[nodiscard]] PoseBuffer sample_animation_clip(ClipPlayback const& clip, float seconds, bool loop,
-    std::vector<SampledScale>* raw_scales = nullptr);
+[[nodiscard]] std::size_t apply_idle(ClipPlayback const& clip, float seconds);
 
 enum class BindingPlaybackStatus : std::uint8_t
 {

@@ -4,44 +4,12 @@
 
 #pragma once
 
-#include "animation/oar/policy.h"
-#include "animation/action.h"
-
-#include "RE/N/NiQuaternion.h"
-#include "RE/N/NiTransform.h"
-
 #include <algorithm>
-#include <cmath>
-#include <string>
-#include <string_view>
+#include <cstdint>
 #include <span>
-#include <vector>
+#include <string_view>
 
 PLUGIN_NAMESPACE_BEGIN
-
-[[nodiscard]] inline RE::NiTransform blend_panel_pose(RE::NiTransform const& before,
-    RE::NiTransform const& after, float weight)
-{
-    const RE::NiQuaternion first(before.rotate);
-    RE::NiQuaternion second(after.rotate);
-    second.Correct(first);
-    RE::NiQuaternion blended{
-        first.w + (second.w - first.w) * weight, first.x + (second.x - first.x) * weight,
-        first.y + (second.y - first.y) * weight, first.z + (second.z - first.z) * weight };
-    const float length = std::sqrt(blended.Dot(blended));
-    if (length > 0.000001f)
-    {
-        blended.w /= length;
-        blended.x /= length;
-        blended.y /= length;
-        blended.z /= length;
-    }
-    RE::NiTransform result;
-    result.rotate = blended.ToRotation();
-    result.translate = before.translate + (after.translate - before.translate) * weight;
-    result.scale = before.scale + (after.scale - before.scale) * weight;
-    return result;
-}
 
 class EquipmentRefreshGate
 {

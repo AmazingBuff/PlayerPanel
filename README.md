@@ -1,8 +1,8 @@
 # CharacterPanel
 
-PlayerPanel 是 Skyrim 的 SKSE 背包角色预览插件。默认使用第三人称场景树副本，面板自行控制动作顺序，OAR 选择替换，DAC 在受限范围内暂时管理来源角色的相位效果。当前预览不创建第二个 Actor。
+本分支使用第三人称场景树副本，只循环播放基础 `MT_Idle.hkx`。换装刷新武器和鞘的挂载，不切换动作。物理和表情尚未接入。
 
-**[文档导航](docs/README.md) · [按功能查结果](docs/README.md#results) · [v238 上机检查](docs/testing.md#v238)**
+[待机与挂载](docs/animation.md) · [上机检查](docs/testing.md) · [构建与验证](docs/build.md)
 
 ## 使用与构建
 
@@ -14,12 +14,6 @@ cmake --preset Release
 cmake --build --preset Release
 ```
 
-将 `CharacterPanel.dll` 与 [INI](config/CharacterPanel.ini) 放入模组的 `SKSE/Plugins`，升级保留已有配置。更改配置后重启。面板内 F7 重捕获，面板外仅在启用时启动 20 秒世界时间线。F8 切换展示，F9 保留游戏读档功能。
+将 `CharacterPanel.dll` 与 [INI](config/CharacterPanel.ini) 放入模组的 `SKSE/Plugins`。面板内 F7 重捕获，F8 切换展示。配置只保留 IED 显示和诊断日志。更改后重启。
 
-## 当前边界
-
-- 实验投影在样例 INI 中默认关闭。[v237](docs/animation.md#retained-left) 的投影实测仅覆盖部分组合。v238 修正收鞘查询、IED 初始化和火把混合，已上机（2026-12-19）；[v239](docs/diagnostics/v239-left-spell-arm-layer/README.md) 补左手法术/卷轴 `MLh_Idle` 左臂层，实机反馈仍有多项待处理。
-- [动作编排方案](docs/native-animation-query-feasibility.md)按每段意图验收。原生查询替代投影尚未在游戏内验证。
-- 已装载候选图和普通副本各有保留成本。历史关包崩溃尚未排除探针因素，日常回归关闭两项全局记录器。详见[隔离条例](docs/testing.md#probe-isolation)。
-
-[产品需求](docs/player-panel-prd.md) · [维护入口](docs/build.md#maintenance) · [原始证据恢复](docs/README.md#archive) · [变更历史](CHANGELOG.md)
+主线动作研究及历史测试按 [归档](docs/README.md#archive) 查阅。清理前的源码、工具和配置保存在提交 `a02331e`。

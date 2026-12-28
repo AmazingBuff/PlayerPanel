@@ -3,8 +3,6 @@
 //
 #include "character/character_manager.h"
 #include "panel/panel_monitor.h"
-#include "animation/oar/query_policy.h"
-#include "animation/oar/selector_walk.h"
 #include "RE/S/ScriptEventSourceHolder.h"
 PLUGIN_NAMESPACE_BEGIN
 // Native resources are released only by serialized lifetime updates, never CRT teardown.
@@ -128,8 +126,6 @@ void CharacterManager::release_previews()
         std::lock_guard event_lock(m_events_mutex);
         m_revisions.clear();
     }
-    oar::QuerySession::invalidate_projects();
-    oar::invalidate_selector_inventory();
     m_was_open = false;
     m_menu_revision = 0;
 }

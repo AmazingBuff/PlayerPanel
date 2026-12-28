@@ -19,15 +19,11 @@ cmake --build --preset Release
 
 1. 在 [CMakeLists.txt](../CMakeLists.txt) 的 `PLUGIN_SOURCES` 显式登记源文件。更改标签、提交或子模块后重新配置，按需指定 `-DCHARACTER_PANEL_BUILD_LABEL=...`。配置时生成 `build/src/plugin.h`，构建时嵌入着色器。
 2. 保留 `build/Release/CharacterPanel.dll` 与同次 PDB。核对 DLL 内构建串、启动日志 `SCENEGRAPH BUILD`、运行时版本以及 DLL、INI 的 SHA-256。脏树构建不会被后续提交重新标记。
-3. 安装到模组的 `SKSE/Plugins`。升级时先保留已有 INI。每次切换配置后重启，按启动日志确认实际设置。默认投影关闭，不能替代[投影基线配置](../config/test-profiles/02-panel.ini)。
-4. [v238 复测](testing.md#v238)记录单独测试包身份。不要用旧 ZIP 名称、旧构建成功或空错误计数代替本轮验收。
-
-<a id="fixed-base-index-verification"></a>
-<a id="v67-g5e1-liveness-2026-11-03"></a>
+3. 安装到模组的 `SKSE/Plugins`。升级时先保留已有 INI。每次切换配置后重启，按启动日志确认实际设置。本分支只读取 IED 显示和诊断日志设置，按[待机检查](testing.md)复测。
 
 ## 离线检查
 
-在 MSVC x64 开发者 PowerShell 中从仓库根目录运行。以下命令执行独立 C++ 测试和 Python 配对、精度测试。保持断言启用。
+在 MSVC x64 开发者 PowerShell 中从仓库根目录运行。以下命令执行独立 C++ 测试。保持断言启用。
 
 ```powershell
 New-Item -ItemType Directory -Force -Path build/checks | Out-Null
@@ -40,28 +36,13 @@ foreach ($case in $cases) {
     & "./build/checks/$name.exe"
     if ($LASTEXITCODE) { throw "断言失败 $name" }
 }
-foreach ($test in Get-ChildItem tools -File -Filter '*_test.py') {
-    python -I -X utf8 -B $test.FullName
-    if ($LASTEXITCODE) { throw "测试失败 $($test.Name)" }
-}
 ```
 
-[场景快照集成测试](../tests/snapshot_transform_test.cpp)单独构建。沿用插件的编译定义、生成的 plugin.h、预编译头和 CommonLibSSE 依赖，链接 event_clock、d3d11_util 与对应的 D3D 库。测试通过 WARP 创建设备，覆盖场景变换、OAR、透明绘制与渲染状态恢复。
+[场景快照集成测试](../tests/snapshot_transform_test.cpp)单独构建。沿用插件的编译定义、生成的 plugin.h、预编译头和 CommonLibSSE 依赖，链接 d3d11_util 与对应的 D3D 库。测试通过 WARP 创建设备，覆盖场景变换、待机加载器、透明绘制与渲染状态恢复。
 
-装卸和火把的历史修复用例并入 [torch_shield_policy](../tests/torch_shield_policy_test.cpp)。行为图按显示、候选、域同步、观察和姿态分组。探针分别检查[采样窗口和参数](../tests/probe_liveness_test.cpp)、[姿态比较](../tests/probe_pose_test.cpp)与[世界时间线](../tests/source_timeline_test.cpp)。旧版测试与工具可用 `git archive --format=zip --output=build/tests-tools-b973dc2.zip b973dc2 tests tools` 提取。
+旧动作模块与配套工具可从 `a02331e` 查阅。
 
 <a id="maintenance"></a>
-
-## 维护入口
-
-| 现象 | 先查 | 核对 |
-| --- | --- | --- |
-| 配置不生效、版本混用 | [启动顺序](../src/main.cpp) · [构建环境](#dependencies-and-checkout) | SCENEGRAPH BUILD、DLL/PDB、实际 INI、开关与安装状态 |
-| 换装漏掉或重播 | [装备快照](../src/character/equipment_state.cpp) · [控制器](../src/animation/controller.cpp) | 来源代次、请求号、接受号、新旧双手、当前段和目标待机 |
-| 私有图不返回基名 | [投影](../src/animation/behavior_graph/panel_clip_projection.cpp) | 预置与采集分开。读 dispatch、选中链、playback、source-control 和最终 outcome |
-| 基名正确但动作不符 | [OAR](oar-hooks.md) · [DAC](dac.md) | 条件拒绝、实际绑定、速度、局部时间、注释与恢复 |
-| 模型错位或消失 | [场景树](scene-graph.md) | 模型身份、父节点、手位、可见性、局部变换和最终提交 |
-| 崩溃 | [隔离步骤](testing.md#probe-isolation) | 先保存日志、同次构建和异常签名，功能与稳定性分开 |
 
 ### 修改边界
 
