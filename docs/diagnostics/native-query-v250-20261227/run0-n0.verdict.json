@@ -1,0 +1,743 @@
+{
+  "tool": "native_query_v250_verdict.py",
+  "schema": "v250-session-verdict-1",
+  "contract": "C-3B-GENCTX v1",
+  "log": "docs\\diagnostics\\native-query-v250-20261227\\run0-n0.log",
+  "ini": "docs\\diagnostics\\native-query-v250-20261227\\run0-n0.ini",
+  "skse_dir": "C:\\Users\\AmazingBuff\\Documents\\My Games\\Skyrim Special Edition\\SKSE",
+  "expect_mode": "n0",
+  "derived_mode": "n0",
+  "effective_mode": "n0",
+  "start_s": 81974.184,
+  "end_s": 82399.03,
+  "absolute_start": "2026-12-28T22:46:14.184000",
+  "absolute_end": "2026-12-28T22:53:19.030000",
+  "identity": [
+    "CharacterPanel-scenegraph-v250-genctx-20261227-af9ccb8710-cl94faaed0c6-20261228T142337Z"
+  ],
+  "config_mismatches": [],
+  "global_safety_ok": true,
+  "global_safety_issues": [],
+  "crash_hits": [],
+  "failure_codes": [],
+  "failure_subcodes": [],
+  "B_N0_refs": {
+    "1,9,1": [
+      "animations\\1hm_unequip.hkx",
+      1,
+      "1HM_Unequip"
+    ],
+    "8,9,8": [
+      "animations\\mrh_and_mlh_unequip.hkx",
+      1,
+      "MRh_and_MLh_Unequip"
+    ],
+    "12,12,12": [
+      "animations\\dlc01\\crossbow_equip.hkx",
+      -1,
+      "CrossBow_Unequip"
+    ]
+  },
+  "B_N0_conflicts": [],
+  "N0_segments": [
+    {
+      "segment": 3,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "main_base": "animations\\1hm_unequip.hkx",
+      "sign": 1,
+      "batch_id": 1,
+      "effective_batch": true
+    },
+    {
+      "segment": 4,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "main_base": "animations\\1hm_unequip.hkx",
+      "sign": 1,
+      "batch_id": 1,
+      "effective_batch": true
+    },
+    {
+      "segment": 5,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "main_base": "animations\\1hm_unequip.hkx",
+      "sign": 1,
+      "batch_id": 1,
+      "effective_batch": true
+    },
+    {
+      "segment": 7,
+      "seg_key": [
+        8,
+        9,
+        8
+      ],
+      "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "sign": 1,
+      "batch_id": 2,
+      "effective_batch": true
+    },
+    {
+      "segment": 8,
+      "seg_key": [
+        8,
+        9,
+        8
+      ],
+      "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "sign": 1,
+      "batch_id": 2,
+      "effective_batch": true
+    },
+    {
+      "segment": 10,
+      "seg_key": [
+        12,
+        12,
+        12
+      ],
+      "main_base": "animations\\dlc01\\crossbow_equip.hkx",
+      "sign": -1,
+      "batch_id": 3,
+      "effective_batch": true
+    },
+    {
+      "segment": 11,
+      "seg_key": [
+        12,
+        12,
+        12
+      ],
+      "main_base": "animations\\dlc01\\crossbow_equip.hkx",
+      "sign": -1,
+      "batch_id": 3,
+      "effective_batch": true
+    },
+    {
+      "segment": 12,
+      "seg_key": [
+        12,
+        12,
+        12
+      ],
+      "main_base": "animations\\dlc01\\crossbow_equip.hkx",
+      "sign": -1,
+      "batch_id": 3,
+      "effective_batch": true
+    }
+  ],
+  "Keys": [],
+  "KeyBaseMap": {},
+  "KeySignMap": {},
+  "key_valid_window_counts": {},
+  "node_name_match": false,
+  "node_name_match_windows": 0,
+  "node_name_match_records": 0,
+  "seg_key_labels": {
+    "1,9,1": "EQ-A",
+    "8,9,8": "EQ-B",
+    "12,12,12": "EQ-C"
+  },
+  "label_seg_key_map": {
+    "EQ-A": [
+      1,
+      9,
+      1
+    ],
+    "EQ-B": [
+      8,
+      9,
+      8
+    ],
+    "EQ-C": [
+      12,
+      12,
+      12
+    ]
+  },
+  "seg_key_label_basis": "observed-W1-order",
+  "windows": [],
+  "W1_segments": [
+    {
+      "segment": 3,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "start_line": 358,
+      "end_line": 379,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_name": "1HM_Unequip",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 1.4667,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+      "main_line": 362,
+      "main_dur_ms": 2810,
+      "segments": [
+        3
+      ],
+      "sign": 1,
+      "w2_idle_bases": [
+        "animations\\1hm_idle.hkx",
+        "animations\\male\\mt_idle.hkx",
+        "animations\\mlh_idle.hkx",
+        "animations\\scar_1hmreadydummy.hkx"
+      ]
+    },
+    {
+      "segment": 4,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "start_line": 380,
+      "end_line": 396,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_name": "1HM_Unequip",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 1.4667,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+      "main_line": 384,
+      "main_dur_ms": 2817,
+      "segments": [
+        4
+      ],
+      "sign": 1,
+      "w2_idle_bases": [
+        "animations\\male\\mt_idle.hkx"
+      ]
+    },
+    {
+      "segment": 5,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "start_line": 397,
+      "end_line": 406,
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_name": "1HM_Unequip",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 1.4667,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+      "main_line": 401,
+      "main_dur_ms": 2678,
+      "segments": [
+        5
+      ],
+      "sign": 1,
+      "w2_idle_bases": []
+    },
+    {
+      "segment": 7,
+      "seg_key": [
+        8,
+        9,
+        8
+      ],
+      "start_line": 426,
+      "end_line": 445,
+      "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "main_name": "MRh_and_MLh_Unequip",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 0.0389,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031899\\mrh_and_mlh_unequip.hkx",
+      "main_line": 430,
+      "main_dur_ms": 866,
+      "segments": [
+        7
+      ],
+      "sign": 1,
+      "w2_idle_bases": [
+        "animations\\male\\mt_idle.hkx",
+        "animations\\staffright_idle.hkx"
+      ]
+    },
+    {
+      "segment": 8,
+      "seg_key": [
+        8,
+        9,
+        8
+      ],
+      "start_line": 446,
+      "end_line": 454,
+      "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "main_name": "MRh_and_MLh_Unequip",
+      "main_speed": 1.0,
+      "main_local_enter": 0.0,
+      "main_local_exit": 0.0389,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031899\\mrh_and_mlh_unequip.hkx",
+      "main_line": 450,
+      "main_dur_ms": 859,
+      "segments": [
+        8
+      ],
+      "sign": 1,
+      "w2_idle_bases": []
+    },
+    {
+      "segment": 10,
+      "seg_key": [
+        12,
+        12,
+        12
+      ],
+      "start_line": 474,
+      "end_line": 493,
+      "main_base": "animations\\dlc01\\crossbow_equip.hkx",
+      "main_name": "CrossBow_Unequip",
+      "main_speed": -1.0,
+      "main_local_enter": 1.4667,
+      "main_local_exit": 0.0,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Gunslicer Animations OAR\\Crossbow\\dlc01\\crossbow_equip.hkx",
+      "main_line": 477,
+      "main_dur_ms": 2360,
+      "segments": [
+        10
+      ],
+      "sign": -1,
+      "w2_idle_bases": [
+        "animations\\dlc01\\crossbow_idleheld.hkx",
+        "animations\\male\\mt_idle.hkx",
+        "animations\\scar_1hmreadydummy.hkx"
+      ]
+    },
+    {
+      "segment": 11,
+      "seg_key": [
+        12,
+        12,
+        12
+      ],
+      "start_line": 494,
+      "end_line": 506,
+      "main_base": "animations\\dlc01\\crossbow_equip.hkx",
+      "main_name": "CrossBow_Unequip",
+      "main_speed": -1.0,
+      "main_local_enter": 1.4667,
+      "main_local_exit": 0.0,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Gunslicer Animations OAR\\Crossbow\\dlc01\\crossbow_equip.hkx",
+      "main_line": 497,
+      "main_dur_ms": 2344,
+      "segments": [
+        11
+      ],
+      "sign": -1,
+      "w2_idle_bases": []
+    },
+    {
+      "segment": 12,
+      "seg_key": [
+        12,
+        12,
+        12
+      ],
+      "start_line": 507,
+      "end_line": 514,
+      "main_base": "animations\\dlc01\\crossbow_equip.hkx",
+      "main_name": "CrossBow_Unequip",
+      "main_speed": -1.0,
+      "main_local_enter": 1.4667,
+      "main_local_exit": 0.0,
+      "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Gunslicer Animations OAR\\Crossbow\\dlc01\\crossbow_equip.hkx",
+      "main_line": 510,
+      "main_dur_ms": 2338,
+      "segments": [
+        12
+      ],
+      "sign": -1,
+      "w2_idle_bases": []
+    }
+  ],
+  "W1_batches": [
+    {
+      "batch_id": 1,
+      "seg_key": [
+        1,
+        9,
+        1
+      ],
+      "start_line": 358,
+      "end_line": 406,
+      "segments": [
+        {
+          "segment": 3,
+          "seg_key": [
+            1,
+            9,
+            1
+          ],
+          "start_line": 358,
+          "end_line": 379,
+          "main_base": "animations\\1hm_unequip.hkx",
+          "main_name": "1HM_Unequip",
+          "main_speed": 1.0,
+          "main_local_enter": 0.0,
+          "main_local_exit": 1.4667,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+          "main_line": 362,
+          "main_dur_ms": 2810,
+          "segments": [
+            3
+          ],
+          "sign": 1,
+          "w2_idle_bases": [
+            "animations\\1hm_idle.hkx",
+            "animations\\male\\mt_idle.hkx",
+            "animations\\mlh_idle.hkx",
+            "animations\\scar_1hmreadydummy.hkx"
+          ]
+        },
+        {
+          "segment": 4,
+          "seg_key": [
+            1,
+            9,
+            1
+          ],
+          "start_line": 380,
+          "end_line": 396,
+          "main_base": "animations\\1hm_unequip.hkx",
+          "main_name": "1HM_Unequip",
+          "main_speed": 1.0,
+          "main_local_enter": 0.0,
+          "main_local_exit": 1.4667,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+          "main_line": 384,
+          "main_dur_ms": 2817,
+          "segments": [
+            4
+          ],
+          "sign": 1,
+          "w2_idle_bases": [
+            "animations\\male\\mt_idle.hkx"
+          ]
+        },
+        {
+          "segment": 5,
+          "seg_key": [
+            1,
+            9,
+            1
+          ],
+          "start_line": 397,
+          "end_line": 406,
+          "main_base": "animations\\1hm_unequip.hkx",
+          "main_name": "1HM_Unequip",
+          "main_speed": 1.0,
+          "main_local_enter": 0.0,
+          "main_local_exit": 1.4667,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Smooth Moveset - 1hm\\1hm Non-Combat Equip Base\\1hm_unequip.hkx",
+          "main_line": 401,
+          "main_dur_ms": 2678,
+          "segments": [
+            5
+          ],
+          "sign": 1,
+          "w2_idle_bases": []
+        }
+      ],
+      "segment_numbers": [
+        3,
+        4,
+        5
+      ],
+      "main_base": "animations\\1hm_unequip.hkx",
+      "main_speed": 1.0,
+      "main_name": "1HM_Unequip",
+      "sign": 1,
+      "w2_idle_union": [
+        "animations\\1hm_idle.hkx",
+        "animations\\male\\mt_idle.hkx",
+        "animations\\mlh_idle.hkx",
+        "animations\\scar_1hmreadydummy.hkx"
+      ],
+      "homogeneous": true
+    },
+    {
+      "batch_id": 2,
+      "seg_key": [
+        8,
+        9,
+        8
+      ],
+      "start_line": 426,
+      "end_line": 454,
+      "segments": [
+        {
+          "segment": 7,
+          "seg_key": [
+            8,
+            9,
+            8
+          ],
+          "start_line": 426,
+          "end_line": 445,
+          "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+          "main_name": "MRh_and_MLh_Unequip",
+          "main_speed": 1.0,
+          "main_local_enter": 0.0,
+          "main_local_exit": 0.0389,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031899\\mrh_and_mlh_unequip.hkx",
+          "main_line": 430,
+          "main_dur_ms": 866,
+          "segments": [
+            7
+          ],
+          "sign": 1,
+          "w2_idle_bases": [
+            "animations\\male\\mt_idle.hkx",
+            "animations\\staffright_idle.hkx"
+          ]
+        },
+        {
+          "segment": 8,
+          "seg_key": [
+            8,
+            9,
+            8
+          ],
+          "start_line": 446,
+          "end_line": 454,
+          "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+          "main_name": "MRh_and_MLh_Unequip",
+          "main_speed": 1.0,
+          "main_local_enter": 0.0,
+          "main_local_exit": 0.0389,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\DynamicAnimationReplacer\\_CustomConditions\\16031899\\mrh_and_mlh_unequip.hkx",
+          "main_line": 450,
+          "main_dur_ms": 859,
+          "segments": [
+            8
+          ],
+          "sign": 1,
+          "w2_idle_bases": []
+        }
+      ],
+      "segment_numbers": [
+        7,
+        8
+      ],
+      "main_base": "animations\\mrh_and_mlh_unequip.hkx",
+      "main_speed": 1.0,
+      "main_name": "MRh_and_MLh_Unequip",
+      "sign": 1,
+      "w2_idle_union": [
+        "animations\\male\\mt_idle.hkx",
+        "animations\\staffright_idle.hkx"
+      ],
+      "homogeneous": true
+    },
+    {
+      "batch_id": 3,
+      "seg_key": [
+        12,
+        12,
+        12
+      ],
+      "start_line": 474,
+      "end_line": 514,
+      "segments": [
+        {
+          "segment": 10,
+          "seg_key": [
+            12,
+            12,
+            12
+          ],
+          "start_line": 474,
+          "end_line": 493,
+          "main_base": "animations\\dlc01\\crossbow_equip.hkx",
+          "main_name": "CrossBow_Unequip",
+          "main_speed": -1.0,
+          "main_local_enter": 1.4667,
+          "main_local_exit": 0.0,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Gunslicer Animations OAR\\Crossbow\\dlc01\\crossbow_equip.hkx",
+          "main_line": 477,
+          "main_dur_ms": 2360,
+          "segments": [
+            10
+          ],
+          "sign": -1,
+          "w2_idle_bases": [
+            "animations\\dlc01\\crossbow_idleheld.hkx",
+            "animations\\male\\mt_idle.hkx",
+            "animations\\scar_1hmreadydummy.hkx"
+          ]
+        },
+        {
+          "segment": 11,
+          "seg_key": [
+            12,
+            12,
+            12
+          ],
+          "start_line": 494,
+          "end_line": 506,
+          "main_base": "animations\\dlc01\\crossbow_equip.hkx",
+          "main_name": "CrossBow_Unequip",
+          "main_speed": -1.0,
+          "main_local_enter": 1.4667,
+          "main_local_exit": 0.0,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Gunslicer Animations OAR\\Crossbow\\dlc01\\crossbow_equip.hkx",
+          "main_line": 497,
+          "main_dur_ms": 2344,
+          "segments": [
+            11
+          ],
+          "sign": -1,
+          "w2_idle_bases": []
+        },
+        {
+          "segment": 12,
+          "seg_key": [
+            12,
+            12,
+            12
+          ],
+          "start_line": 507,
+          "end_line": 514,
+          "main_base": "animations\\dlc01\\crossbow_equip.hkx",
+          "main_name": "CrossBow_Unequip",
+          "main_speed": -1.0,
+          "main_local_enter": 1.4667,
+          "main_local_exit": 0.0,
+          "main_oar_path": "data\\meshes\\actors\\character\\animations\\OpenAnimationReplacer\\Gunslicer Animations OAR\\Crossbow\\dlc01\\crossbow_equip.hkx",
+          "main_line": 510,
+          "main_dur_ms": 2338,
+          "segments": [
+            12
+          ],
+          "sign": -1,
+          "w2_idle_bases": []
+        }
+      ],
+      "segment_numbers": [
+        10,
+        11,
+        12
+      ],
+      "main_base": "animations\\dlc01\\crossbow_equip.hkx",
+      "main_speed": -1.0,
+      "main_name": "CrossBow_Unequip",
+      "sign": -1,
+      "w2_idle_union": [
+        "animations\\dlc01\\crossbow_idleheld.hkx",
+        "animations\\male\\mt_idle.hkx",
+        "animations\\scar_1hmreadydummy.hkx"
+      ],
+      "homogeneous": true
+    }
+  ],
+  "W1_out_of_scope": [
+    {
+      "segment": 1,
+      "line_no": 75,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 2,
+      "line_no": 344,
+      "trigger-source": "pause-resume",
+      "r-type": 1,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 6,
+      "line_no": 411,
+      "trigger-source": "pause-resume",
+      "r-type": 8,
+      "l-type": 9,
+      "r-eq": 0,
+      "paused": 0
+    },
+    {
+      "segment": 9,
+      "line_no": 459,
+      "trigger-source": "pause-resume",
+      "r-type": 12,
+      "l-type": 12,
+      "r-eq": 0,
+      "paused": 0
+    }
+  ],
+  "perm_details": [],
+  "L1": {
+    "pass": true,
+    "p2": [],
+    "p3": [],
+    "p5": [],
+    "w1_fails": [],
+    "duplicate_epoch": [],
+    "after_cleanup_count": 0
+  },
+  "l1_ok": true,
+  "w1_ok": true,
+  "p2": [],
+  "p3": [],
+  "p5": [],
+  "w1_fails": [],
+  "counts": {
+    "pred": 0,
+    "signoff": 0,
+    "wref": 165,
+    "W1_segments": 8,
+    "W1_batches": 3,
+    "effective_W1_batches": 3,
+    "prediction_windows": 0,
+    "valid_windows": 0,
+    "gate_only": 0,
+    "env_gate_refused": 0,
+    "context_refused": 0,
+    "w1_missing_ref": 0,
+    "w1_context_mixup": 0,
+    "node_name_matches": 0,
+    "w1_no_transition": 0,
+    "out_of_scope_segments": 4
+  },
+  "all_idle_bases": [
+    "animations\\1hm_idle.hkx",
+    "animations\\dlc01\\crossbow_idleheld.hkx",
+    "animations\\male\\mt_idle.hkx",
+    "animations\\mlh_idle.hkx",
+    "animations\\scar_1hmreadydummy.hkx",
+    "animations\\staffright_idle.hkx"
+  ],
+  "w1_no_transition": [],
+  "duplicate_epoch": [],
+  "N0_requirements": {
+    "effective_W1_batches": 3,
+    "distinct_main_bases": 3,
+    "required_batches": 3,
+    "required_distinct_bases": 3,
+    "unmet_reasons": []
+  },
+  "verdict": "N0-PASS",
+  "overall_or_session": "N0-PASS",
+  "exit_code": 0
+}

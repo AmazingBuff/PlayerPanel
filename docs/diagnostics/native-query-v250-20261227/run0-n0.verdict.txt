@@ -1,0 +1,28 @@
+==============================================================================
+Log: E:\SkyrimTools\Proj\CharacterPanel\docs\diagnostics\native-query-v250-20261227\run0-n0.log
+INI: E:\SkyrimTools\Proj\CharacterPanel\docs\diagnostics\native-query-v250-20261227\run0-n0.ini
+Mode: derived=n0 effective=n0 requested=n0
+Counts: pred=0 signoff=0 W1_segments=8 W1_batches=3 effective_W1_batches=3
+Windows: prediction=0 valid=0 gate_only=0 ENV-GATE-REFUSED=0 CONTEXT-REFUSED=0 w1_missing_ref=0 W1-CONTEXT-MIXUP=0
+L1: PASS (P-2=0, P-3=0, P-5=0, duplicate_epoch=0)
+W1: PASS (failures=0)
+B_N0_refs:
+  (1,9,1) -> ('animations\\1hm_unequip.hkx', 1, '1HM_Unequip')
+  (8,9,8) -> ('animations\\mrh_and_mlh_unequip.hkx', 1, 'MRh_and_MLh_Unequip')
+  (12,12,12) -> ('animations\\dlc01\\crossbow_equip.hkx', -1, 'CrossBow_Unequip')
+N0_requirements: effective_W1_batches=3/3 distinct_main_bases=3/3
+N0_segments:
+  segment=3 seg_key=(1,9,1) main_base=animations\1hm_unequip.hkx sign=1 effective_batch=True
+  segment=4 seg_key=(1,9,1) main_base=animations\1hm_unequip.hkx sign=1 effective_batch=True
+  segment=5 seg_key=(1,9,1) main_base=animations\1hm_unequip.hkx sign=1 effective_batch=True
+  segment=7 seg_key=(8,9,8) main_base=animations\mrh_and_mlh_unequip.hkx sign=1 effective_batch=True
+  segment=8 seg_key=(8,9,8) main_base=animations\mrh_and_mlh_unequip.hkx sign=1 effective_batch=True
+  segment=10 seg_key=(12,12,12) main_base=animations\dlc01\crossbow_equip.hkx sign=-1 effective_batch=True
+  segment=11 seg_key=(12,12,12) main_base=animations\dlc01\crossbow_equip.hkx sign=-1 effective_batch=True
+  segment=12 seg_key=(12,12,12) main_base=animations\dlc01\crossbow_equip.hkx sign=-1 effective_batch=True
+seg_key_labels (observed-W1-order):
+  EQ-A -> (1,9,1)
+  EQ-B -> (8,9,8)
+  EQ-C -> (12,12,12)
+node_name_match=False windows=0 records=0
+SESSION VERDICT: N0-PASS
