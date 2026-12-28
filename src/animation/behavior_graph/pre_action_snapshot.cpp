@@ -62,22 +62,24 @@ namespace animation::behavior_graph
         std::atomic<std::uint64_t> g_cache_generation{ 0 };
         std::atomic<std::uint64_t> s_last_predicted_epoch{ 0 };
 
-        bool readable_mem(void const* a_address, std::size_t a_size) noexcept
+        bool readable_mem(void const* a_address, std::size_t a_size,
+            memory::ReadableRegionCache& a_cache) noexcept
         {
-            return memory::is_readable(a_address, a_size);
+            return memory::is_readable(a_address, a_size, a_cache);
         }
 
-        std::string read_hk_string_field(void const* a_field, std::size_t a_max_bytes)
+        void read_hk_string_field_into(void const* a_field, std::size_t a_max_bytes,
+            std::string& a_out, memory::ReadableRegionCache& a_cache)
         {
-            std::string out;
-            if (!a_field || !readable_mem(a_field, sizeof(std::uintptr_t)))
-                return out;
+            a_out.clear();
+            if (!a_field || !readable_mem(a_field, sizeof(std::uintptr_t), a_cache))
+                return;
 
             std::uintptr_t tagged = 0;
             std::memcpy(&tagged, a_field, sizeof(tagged));
             const std::uintptr_t base = tagged & ~std::uintptr_t{ 1 };
             if (base < 0x10000 || base > (std::numeric_limits<std::uintptr_t>::max)() - a_max_bytes)
-                return out;
+                return;
 
             std::size_t checked = 0;
             for (std::size_t index = 0; index < a_max_bytes; ++index)
@@ -85,15 +87,12 @@ namespace animation::behavior_graph
                 if (index >= checked)
                 {
                     const std::uintptr_t address = base + index;
-                    const std::size_t page_remaining =
-                        0x1000u - static_cast<std::size_t>(address & 0xFFFu);
-                    const std::size_t take = (std::min)(a_max_bytes - index, page_remaining);
-                    if (readable_mem(reinterpret_cast<void const*>(address), take))
-                        checked = index + take;
-                    else if (readable_mem(reinterpret_cast<void const*>(address), 1))
-                        checked = index + 1;
-                    else
+                    memory::ReadableRegion region{};
+                    if (!a_cache.query(address, region))
                         break;
+                    const std::size_t remaining = a_max_bytes - index;
+                    const std::size_t available = static_cast<std::size_t>(region.end - address);
+                    checked = index + (std::min)(remaining, available);
                 }
 
                 const char value = reinterpret_cast<char const*>(base)[index];
@@ -101,9 +100,8 @@ namespace animation::behavior_graph
                     break;
                 const unsigned char byte = static_cast<unsigned char>(value);
                 if (byte >= 0x20 && byte < 0x7F && value != '\'')
-                    out.push_back(value);
+                    a_out.push_back(value);
             }
-            return out;
         }
 
         struct VariableNameCache
@@ -118,7 +116,8 @@ namespace animation::behavior_graph
         };
 
         void lookup_steady_variable_indices(RE::hkbBehaviorGraphStringData const& a_string_data,
-            std::int32_t a_names_count, std::uint64_t a_generation, VariableNameCache& a_cache)
+            std::int32_t a_names_count, std::uint64_t a_generation, VariableNameCache& a_cache,
+            memory::ReadableRegionCache& a_region_cache)
         {
             const auto* const names_data = a_string_data.variableNames.data();
             const std::uintptr_t string_data_address =
@@ -135,12 +134,12 @@ namespace animation::behavior_graph
             a_cache.string_data = string_data_address;
             a_cache.names_data = names_data_address;
             a_cache.names_count = a_names_count;
+            std::string name;
             for (std::int32_t index = 0; index < a_names_count; ++index)
             {
                 auto const* const field = reinterpret_cast<std::byte const*>(names_data) +
                     static_cast<std::size_t>(index) * sizeof(RE::hkStringPtr);
-                const std::string name =
-                    read_hk_string_field(field, Max_Variable_Name_Bytes);
+                read_hk_string_field_into(field, Max_Variable_Name_Bytes, name, a_region_cache);
                 if (a_cache.is_equipping < 0 && name == "IsEquipping")
                     a_cache.is_equipping = index;
                 else if (a_cache.is_unequipping < 0 && name == "IsUnequipping")
@@ -149,19 +148,20 @@ namespace animation::behavior_graph
             a_cache.valid = true;
         }
 
-        bool has_current_state_id_get_binding(RE::hkbStateMachine const& a_machine) noexcept
+        bool has_current_state_id_get_binding(RE::hkbStateMachine const& a_machine,
+            memory::ReadableRegionCache& a_cache) noexcept
         {
             // RE::hkbStateMachine::currentStateID is at +0x80; SyncBindings memberOffsets are
             // one-based, so a binding aims at 0x81. The policy keeps that layout without RE.
             auto const* const set = a_machine.variableBindingSet.get();
-            if (!set || !readable_mem(set, sizeof(RE::hkbVariableBindingSet)))
+            if (!set || !readable_mem(set, sizeof(RE::hkbVariableBindingSet), a_cache))
                 return false;
             const std::int32_t count = set->bindings.size();
             if (count <= 0 || static_cast<std::size_t>(count) > Max_Binding_Count)
                 return false;
             auto const* const data = set->bindings.data();
             if (!data || !readable_mem(data, static_cast<std::size_t>(count) *
-                sizeof(RE::hkbVariableBindingSet::Binding)))
+                sizeof(RE::hkbVariableBindingSet::Binding), a_cache))
                 return false;
             for (std::int32_t index = 0; index < count; ++index)
             {
@@ -178,6 +178,7 @@ namespace animation::behavior_graph
         bool capture_pre_action_snapshot(RE::Actor& a_source, GenericContextSnapshot& a_out,
             std::uint64_t a_generation)
         {
+            memory::ReadableRegionCache region_cache;
             RE::BSTSmartPointer<RE::BSAnimationGraphManager> manager;
             if (!a_source.GetAnimationGraphManager(manager) || !manager)
                 return false;
@@ -191,14 +192,14 @@ namespace animation::behavior_graph
                 static_cast<std::size_t>(manager->graphs.size());
             if (graph_count == 0 || graph_count > Max_Graph_Count ||
                 !readable_mem(manager->graphs.data(),
-                    graph_count * sizeof(RE::BSTSmartPointer<RE::BShkbAnimationGraph>)))
+                    graph_count * sizeof(RE::BSTSmartPointer<RE::BShkbAnimationGraph>), region_cache))
                 return false;
 
             RE::BShkbAnimationGraph const* graph = nullptr;
             for (RE::BSTSmartPointer<RE::BShkbAnimationGraph> const& candidate_ptr : manager->graphs)
             {
                 auto const* const candidate = candidate_ptr.get();
-                if (!candidate || !readable_mem(candidate, sizeof(*candidate)))
+                if (!candidate || !readable_mem(candidate, sizeof(*candidate), region_cache))
                     continue;
                 if (candidate->holder == &a_source &&
                     static_cast<void const*>(candidate->rootNode) == static_cast<void const*>(root))
@@ -212,30 +213,31 @@ namespace animation::behavior_graph
 
             RE::hkbBehaviorGraph const* const behavior =
                 graph->characterInstance.behaviorGraph.get();
-            if (!behavior || !readable_mem(behavior, sizeof(*behavior)) || !behavior->isActive)
+            if (!behavior || !readable_mem(behavior, sizeof(*behavior), region_cache) ||
+                !behavior->isActive)
                 return false;
 
             auto const* const data = behavior->data.get();
-            if (!data || !readable_mem(data, sizeof(*data)))
+            if (!data || !readable_mem(data, sizeof(*data), region_cache))
                 return false;
             auto const* const string_data = data->stringData.get();
-            if (!string_data || !readable_mem(string_data, sizeof(*string_data)))
+            if (!string_data || !readable_mem(string_data, sizeof(*string_data), region_cache))
                 return false;
             auto const* const value_set = behavior->variableValueSet.get();
-            if (!value_set || !readable_mem(value_set, sizeof(*value_set)))
+            if (!value_set || !readable_mem(value_set, sizeof(*value_set), region_cache))
                 return false;
 
             using WordArray = RE::hkArray<RE::hkbVariableValue>;
             auto const* const word_array = reinterpret_cast<WordArray const*>(
                 reinterpret_cast<std::byte const*>(value_set) + Word_Array_Offset);
-            if (!readable_mem(word_array, sizeof(WordArray)))
+            if (!readable_mem(word_array, sizeof(WordArray), region_cache))
                 return false;
             const std::int32_t word_count = word_array->size();
             if (word_count < 1 || word_count > Max_Word_Count)
                 return false;
             auto const* const word_data = word_array->data();
             if (!word_data || !readable_mem(word_data, static_cast<std::size_t>(word_count) *
-                sizeof(RE::hkbVariableValue)))
+                sizeof(RE::hkbVariableValue), region_cache))
                 return false;
 
             const std::int32_t info_count = data->variableInfos.size();
@@ -243,7 +245,7 @@ namespace animation::behavior_graph
                 return false;
             auto const* const variable_infos = data->variableInfos.data();
             if (!variable_infos || !readable_mem(variable_infos,
-                static_cast<std::size_t>(info_count) * sizeof(RE::hkbVariableInfo)))
+                static_cast<std::size_t>(info_count) * sizeof(RE::hkbVariableInfo), region_cache))
                 return false;
 
             const std::int32_t names_count = string_data->variableNames.size();
@@ -252,31 +254,42 @@ namespace animation::behavior_graph
             if (names_count > 0 &&
                 (!string_data->variableNames.data() || !readable_mem(
                     string_data->variableNames.data(),
-                    static_cast<std::size_t>(names_count) * sizeof(RE::hkStringPtr))))
+                    static_cast<std::size_t>(names_count) * sizeof(RE::hkStringPtr), region_cache)))
                 return false;
 
             auto const* const nodes = behavior->activeNodes;
-            if (!nodes || !readable_mem(nodes, sizeof(RE::NodeList)))
+            if (!nodes || !readable_mem(nodes, sizeof(RE::NodeList), region_cache))
                 return false;
             const std::int32_t node_count = nodes->size();
             if (node_count < 1 || node_count > kMaxActiveNodes)
                 return false;
             auto const* const node_data = nodes->data();
             if (!node_data || !readable_mem(node_data,
-                static_cast<std::size_t>(node_count) * sizeof(RE::hkbNodeInfo)))
+                static_cast<std::size_t>(node_count) * sizeof(RE::hkbNodeInfo), region_cache))
                 return false;
 
-            GenericContextSnapshot result;
+            GenericContextSnapshot& result = a_out;
+            result.valid = false;
+            result.steady = false;
+            result.frozen_from_steady = false;
+            result.pause_epoch = 0;
+            result.frozen_epoch = 0;
+            result.captured_at = {};
             result.actor_form_id = a_source.GetFormID();
             result.graph_ptr = graph;
             result.behavior_ptr = behavior;
             result.data_ptr = data;
             result.root_3d = root;
+            result.log_trial = 0;
+            result.log_trials = 0;
             result.active_nodes_count = node_count;
+            result.exact_state_machine_count = 0;
+            result.state_machine_overflow = false;
+            result.hands_form = { 0, 0 };
 
             result.words.resize(static_cast<std::size_t>(word_count));
-            result.variable_writable.assign(static_cast<std::size_t>(word_count), 0);
-            result.variable_bool.assign(static_cast<std::size_t>(word_count), 0);
+            result.variable_writable.resize(static_cast<std::size_t>(word_count));
+            result.variable_bool.resize(static_cast<std::size_t>(word_count));
             for (std::int32_t index = 0; index < word_count; ++index)
             {
                 const std::size_t slot = static_cast<std::size_t>(index);
@@ -287,16 +300,22 @@ namespace animation::behavior_graph
                     result.variable_writable[slot] = 1;
                     result.variable_bool[slot] = type == 0 ? 1 : 0;
                 }
+                else
+                {
+                    result.variable_writable[slot] = 0;
+                    result.variable_bool[slot] = 0;
+                }
             }
 
             static std::uintptr_t const state_machine_vtable =
                 RE::VTABLE_hkbStateMachine[0].address();
             result.active_sms.reserve(16);
+            std::size_t state_machines = 0;
             for (std::int32_t index = 0; index < node_count; ++index)
             {
                 RE::hkbNodeInfo const& node_info = node_data[index];
                 void const* const node = node_info.nodeClone;
-                if (!node || !readable_mem(node, sizeof(std::uintptr_t)))
+                if (!node || !readable_mem(node, sizeof(std::uintptr_t), region_cache))
                     continue;
                 std::uintptr_t vtable = 0;
                 std::memcpy(&vtable, node, sizeof(vtable));
@@ -309,28 +328,39 @@ namespace animation::behavior_graph
                     result.state_machine_overflow = true;
                     break;
                 }
-                if (!node_info.nodeTemplate || !readable_mem(node, sizeof(RE::hkbStateMachine)))
+                if (!node_info.nodeTemplate ||
+                    !readable_mem(node, sizeof(RE::hkbStateMachine), region_cache))
                     continue;
 
                 auto const* const machine = static_cast<RE::hkbStateMachine const*>(node);
-                ActiveStateMachineSnapshot entry;
-                entry.node_template = node_info.nodeTemplate;
-                entry.current_state_id = machine->currentStateID;
-                entry.is_active = machine->isActive;
-                entry.has_active_transitions = machine->activeTransitions.size() != 0;
-                entry.cs_var_bound = has_current_state_id_get_binding(*machine);
-                entry.start_state_mode = static_cast<std::uint8_t>(
+                ActiveStateMachineSnapshot* entry = nullptr;
+                if (state_machines < result.active_sms.size())
+                    entry = &result.active_sms[state_machines];
+                else
+                {
+                    result.active_sms.emplace_back();
+                    entry = &result.active_sms.back();
+                }
+                ++state_machines;
+                entry->node_template = node_info.nodeTemplate;
+                entry->current_state_id = machine->currentStateID;
+                entry->is_active = machine->isActive;
+                entry->has_active_transitions = machine->activeTransitions.size() != 0;
+                entry->cs_var_bound = has_current_state_id_get_binding(*machine, region_cache);
+                entry->start_state_mode = static_cast<std::uint8_t>(
                     static_cast<int>(machine->startStateMode.get()));
-                entry.sync_variable_index = machine->syncVariableIndex;
-                entry.name = read_hk_string_field(
-                    reinterpret_cast<std::byte const*>(node) + Node_Name_Offset, Max_Name_Bytes);
-                entry.captured = true;
-                entry.state_count = static_cast<std::int32_t>(machine->states.size());
-                result.active_sms.push_back(std::move(entry));
+                entry->sync_variable_index = machine->syncVariableIndex;
+                read_hk_string_field_into(
+                    reinterpret_cast<std::byte const*>(node) + Node_Name_Offset, Max_Name_Bytes,
+                    entry->name, region_cache);
+                entry->captured = true;
+                entry->state_count = static_cast<std::int32_t>(machine->states.size());
             }
+            result.active_sms.resize(state_machines);
 
             thread_local VariableNameCache name_cache;
-            lookup_steady_variable_indices(*string_data, names_count, a_generation, name_cache);
+            lookup_steady_variable_indices(*string_data, names_count, a_generation, name_cache,
+                region_cache);
             result.steady = steady_snapshot_quality(result.active_sms, result.words,
                 name_cache.is_equipping >= 0, name_cache.is_equipping,
                 name_cache.is_unequipping >= 0, name_cache.is_unequipping,
@@ -344,7 +374,6 @@ namespace animation::behavior_graph
             };
             result.captured_at = Clock::now();
             result.valid = true;
-            a_out = std::move(result);
             return true;
         }
     }
@@ -364,7 +393,7 @@ namespace animation::behavior_graph
         }
 
         const std::uint64_t generation = g_cache_generation.load(std::memory_order_acquire);
-        GenericContextSnapshot captured;
+        thread_local GenericContextSnapshot captured;
         const bool captured_ok = capture_pre_action_snapshot(a_source, captured, generation);
         {
             const std::lock_guard<std::mutex> lock(g_cache_mutex);

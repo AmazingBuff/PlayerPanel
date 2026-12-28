@@ -13,33 +13,49 @@ namespace animation::behavior_graph::world_ref_probe_policy
 {
     // C-3B-WREF v1 §5.1: lowercase, '/' -> '\\', strip leading ".\\", and ensure the
     // "animations\\" prefix. Idempotent.
-    [[nodiscard]] inline std::string norm_base(std::string_view path)
+    inline void norm_base_into(std::string_view path, std::string& out)
     {
-        std::string p;
-        p.reserve(path.size() + 12);
+        out.clear();
+        out.reserve(path.size() + 12);
         for (char ch : path)
         {
-            if (ch == '/' || ch == '\\') p.push_back('\\');
-            else if (ch >= 'A' && ch <= 'Z') p.push_back(static_cast<char>(ch - 'A' + 'a'));
-            else if (static_cast<unsigned char>(ch) >= 0x20 && static_cast<unsigned char>(ch) < 0x7F && ch != '\'')
-                p.push_back(ch);
+            if (ch == '/' || ch == '\\') out.push_back('\\');
+            else if (ch >= 'A' && ch <= 'Z') out.push_back(static_cast<char>(ch - 'A' + 'a'));
+            else if (static_cast<unsigned char>(ch) >= 0x20 &&
+                static_cast<unsigned char>(ch) < 0x7F && ch != '\'')
+                out.push_back(ch);
         }
         std::size_t first = 0;
-        std::size_t last = p.size();
-        while (first < last && p[first] == ' ') ++first;
-        while (last > first && p[last - 1] == ' ') --last;
-        std::string trimmed = p.substr(first, last - first);
-        while (trimmed.size() >= 2 && trimmed[0] == '.' && trimmed[1] == '\\')
-            trimmed.erase(0, 2);
-        if (trimmed.empty()) return {};
-        if (trimmed.rfind("animations\\", 0) != 0)
+        std::size_t last = out.size();
+        while (first < last && out[first] == ' ') ++first;
+        while (last > first && out[last - 1] == ' ') --last;
+        if (first > 0 || last < out.size())
+        {
+            std::size_t write = 0;
+            for (std::size_t read = first; read < last; ++read)
+                out[write++] = out[read];
+            out.resize(write);
+        }
+
+        std::size_t strip = 0;
+        while (out.size() - strip >= 2 && out[strip] == '.' && out[strip + 1] == '\\')
+            strip += 2;
+        if (strip > 0) out.erase(0, strip);
+        if (out.empty()) return;
+        if (out.rfind("animations\\", 0) != 0)
         {
             std::size_t pos = 0;
-            while (pos < trimmed.size() && trimmed[pos] == '\\') ++pos;
-            trimmed.erase(0, pos);
-            return std::string("animations\\") + trimmed;
+            while (pos < out.size() && out[pos] == '\\') ++pos;
+            if (pos > 0) out.erase(0, pos);
+            out.insert(0, "animations\\");
         }
-        return trimmed;
+    }
+
+    [[nodiscard]] inline std::string norm_base(std::string_view path)
+    {
+        std::string normalized;
+        norm_base_into(path, normalized);
+        return normalized;
     }
 
     [[nodiscard]] inline std::string_view leaf_name(std::string const& norm_path) noexcept

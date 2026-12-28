@@ -6,6 +6,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -65,6 +66,48 @@ namespace animation::memory
         return true;
     }
 
+    struct ReadableRegionCache
+    {
+        static constexpr std::size_t Cache_Capacity = 16;
+
+        std::array<ReadableRegion, Cache_Capacity> regions{};
+        std::size_t count{ 0 };
+        std::size_t next_eviction{ 0 };
+
+        void clear() noexcept
+        {
+            count = 0;
+            next_eviction = 0;
+        }
+
+        [[nodiscard]] bool query(std::uintptr_t a_cursor, ReadableRegion& a_out) noexcept
+        {
+            for (std::size_t index = 0; index < count; ++index)
+            {
+                const ReadableRegion& cached = regions[index];
+                if (a_cursor >= cached.begin && a_cursor < cached.end)
+                {
+                    a_out = cached;
+                    return true;
+                }
+            }
+
+            ReadableRegion queried{};
+            if (!query_readable_region(a_cursor, queried))
+                return false;
+
+            if (count < Cache_Capacity)
+                regions[count++] = queried;
+            else
+            {
+                regions[next_eviction] = queried;
+                next_eviction = (next_eviction + 1) % Cache_Capacity;
+            }
+            a_out = queried;
+            return true;
+        }
+    };
+
     [[nodiscard]] inline bool is_readable(void const* a_address, std::size_t a_size) noexcept
     {
         if (!a_address || a_size == 0)
@@ -81,6 +124,29 @@ namespace animation::memory
         {
             ReadableRegion region{};
             if (!query_readable_region(cursor, region))
+                return false;
+            cursor = (std::min)(region.end, end);
+        }
+        return true;
+    }
+
+    [[nodiscard]] inline bool is_readable(void const* a_address, std::size_t a_size,
+        ReadableRegionCache& a_cache) noexcept
+    {
+        if (!a_address || a_size == 0)
+            return false;
+
+        const std::uintptr_t start = reinterpret_cast<std::uintptr_t>(a_address);
+        if (start < Minimum_User_Address ||
+            start > (std::numeric_limits<std::uintptr_t>::max)() - a_size)
+            return false;
+
+        const std::uintptr_t end = start + a_size;
+        std::uintptr_t cursor = start;
+        while (cursor < end)
+        {
+            ReadableRegion region{};
+            if (!a_cache.query(cursor, region))
                 return false;
             cursor = (std::min)(region.end, end);
         }

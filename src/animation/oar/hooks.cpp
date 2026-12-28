@@ -1501,6 +1501,26 @@ namespace oar
         return result;
     }
 
+    void current_clip_replacement_fields(RE::hkbClipGenerator const* clip, std::string& path,
+        std::string& variant, std::string& mod) noexcept
+    {
+        path.clear();
+        variant.clear();
+        mod.clear();
+        if (!clip || !s_animations)
+            return;
+        const OAR_API::Animations::ReplacementAnimationInfo info =
+            s_animations->GetCurrentReplacementAnimationInfo(const_cast<RE::hkbClipGenerator*>(clip));
+        const auto copy_string = [](RE::BSString const& value, std::string& out)
+        {
+            char const* const text = value.c_str();
+            out.assign(text ? text : "");
+        };
+        copy_string(info.animationPath, path);
+        copy_string(info.variantFilename, variant);
+        copy_string(info.modName, mod);
+    }
+
     EvaluationResult evaluate_condition(Condition const& condition, RE::TESObjectREFR& source,
         RE::hkbClipGenerator& preview_clip, PreviewState const& state, void* parent_submod)
     {

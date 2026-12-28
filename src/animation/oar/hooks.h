@@ -94,6 +94,10 @@ namespace oar
     // Pure read-only wrapper over GetCurrentReplacementAnimationInfo. Never evaluates
     // conditions, never touches variant history, and never writes the graph.
     [[nodiscard]] ClipReplacementInfo current_clip_replacement(RE::hkbClipGenerator const* clip) noexcept;
+    // Copy only the replacement fields consumed by the world reference probe into
+    // caller-owned strings, reusing their capacity and skipping unused API strings.
+    void current_clip_replacement_fields(RE::hkbClipGenerator const* clip, std::string& path,
+        std::string& variant, std::string& mod) noexcept;
     [[nodiscard]] AnimationSelection query_animation(RE::TESObjectREFR& source, RE::hkbCharacter& character,
         std::span<std::string_view const> bases, PreviewState state, QuerySession& session,
         QueryRequest const& request = {});
