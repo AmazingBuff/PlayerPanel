@@ -360,18 +360,23 @@ void base_animation_project_prefers_exact_and_honours_gender_fallback()
         "OpenAnimationReplacer\\Pack\\MT_Idle.hkx",
         "Animations\\Female\\MT_Idle.hkx",
         "Animations\\MT_Idle.hkx",
-        "Animations\\1hm_idle.hkx",
+        "Animations\\TOR_Idle.hkx",
     };
     const std::array<std::string_view, 2> candidates{
         "Animations\\MT_Idle.hkx",
-        "Animations\\1hm_idle.hkx",
+        "Animations\\TOR_Idle.hkx",
     };
     oar::BaseAnimationProject project(identity, candidates);
     project.resolve([&](std::size_t index) { return names[index]; });
     const auto exact = project.find(candidates);
     assert(exact && exact->index == 2 && exact->name == "Animations\\MT_Idle.hkx");
-    const auto one_handed = project.find(std::array<std::string_view, 1>{ "animations/1HM_IDLE.HKX" });
-    assert(one_handed && one_handed->index == 3);
+    const auto torch_base = project.find(std::array<std::string_view, 1>{ "animations/TOR_IDLE.HKX" });
+    assert(torch_base && torch_base->index == 3);
+
+    // A project containing only MT must not satisfy the torch request.
+    oar::BaseAnimationProject no_torch({ &identity_owner, &identity_data, 3 }, candidates);
+    no_torch.resolve([&](std::size_t index) { return names[index]; });
+    assert(!no_torch.find(std::array<std::string_view, 1>{ "Animations\\TOR_Idle.hkx" }));
 
     const std::array<std::string_view, 3> fallback_names{
         "OpenAnimationReplacer\\Pack\\TOR_Idle.hkx",

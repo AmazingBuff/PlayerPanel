@@ -141,13 +141,8 @@ using PoseNodeIndex = std::unordered_map<std::string_view, RE::NiAVObject*>;
 }
 
 [[nodiscard]] PoseBuffer sample_animation_clip(ClipPlayback const& clip, float seconds, bool loop = true);
-[[nodiscard]] PoseBuffer blend_pose_buffers(
-    PoseBuffer const& before, PoseBuffer const& after, float weight);
 [[nodiscard]] PoseNodeIndex index_pose_nodes(RE::NiAVObject& root);
 std::size_t write_pose_buffer(PoseNodeIndex const& nodes, PoseBuffer const& pose);
-std::size_t write_pose_buffer(RE::NiAVObject& root, PoseBuffer const& pose);
-[[nodiscard]] std::size_t apply_idle(ClipPlayback const& clip, float seconds);
-
 enum class BindingPlaybackStatus : std::uint8_t
 {
     e_unavailable,

@@ -41,94 +41,43 @@ void scabbard_mounting_uses_the_matching_variant()
     assert(weapon_scabbard_name(true, false) == "Scb");
 }
 
-void idle_context_and_layer_mapping_are_complete()
+void torch_alone_selects_the_full_body_base()
 {
     using namespace animation;
-    assert(classify_idle_right_hand(false, false, 0) == IdleRightHand::empty);
-    for (std::uint32_t one_handed : { 1u, 2u, 3u, 4u })
-        assert(classify_idle_right_hand(true, true, one_handed) == IdleRightHand::one_handed_weapon);
-    assert(classify_idle_right_hand(true, true, 8) == IdleRightHand::staff);
-    for (std::uint32_t unsupported : { 0u, 5u, 6u, 7u, 9u })
-        assert(classify_idle_right_hand(true, true, unsupported) == IdleRightHand::unsupported);
-    assert(classify_idle_right_hand(true, false, 0) == IdleRightHand::unsupported);
+    // Right-hand equipment is deliberately absent from the decision.
+    assert(idle_base(idle_family(false)) == "Animations\\MT_Idle.hkx");
+    assert(idle_base(idle_family(true)) == "Animations\\TOR_Idle.hkx");
 
-    assert(classify_idle_context(false, IdleRightHand::empty) == IdleContext::no_torch);
-    assert(classify_idle_context(false, IdleRightHand::one_handed_weapon) == IdleContext::no_torch);
-    assert(classify_idle_context(true, IdleRightHand::empty) == IdleContext::torch_only);
-    assert(classify_idle_context(true, IdleRightHand::one_handed_weapon) == IdleContext::torch_with_one_handed);
-    assert(classify_idle_context(true, IdleRightHand::staff) == IdleContext::torch_with_staff);
-    assert(classify_idle_context(true, IdleRightHand::unsupported) == IdleContext::torch_with_unsupported_right);
+    const auto mt = idle_family(false);
+    const auto tor = idle_family(true);
+    assert(pending_loops(mt, mt, 2, 1) == 3);
+    assert(pending_loops(tor, tor, 1, 2) == 3);
+    assert(pending_loops(mt, tor, 2, 1) == 0);
+    assert(pending_loops(tor, mt, 1, 2) == 0);
+    assert(pending_loops(mt, mt, UINT32_MAX, 1) == UINT32_MAX);
 
-    assert(idle_family_for_context(IdleContext::no_torch) == IdleFamily::mt_idle);
-    assert(idle_family_for_context(IdleContext::torch_only) == IdleFamily::tor_idle);
-    assert(idle_family_for_context(IdleContext::torch_with_unsupported_right) == IdleFamily::mt_idle);
-    assert(idle_context_has_torch(IdleContext::no_torch) == false);
-    assert(idle_context_has_torch(IdleContext::torch_only));
-    assert(idle_context_has_torch(IdleContext::torch_with_one_handed));
-    assert(idle_context_has_torch(IdleContext::torch_with_staff));
-    assert(idle_context_has_torch(IdleContext::torch_with_unsupported_right));
-
-    assert(idle_body_family_for_context(IdleContext::no_torch) == IdleFamily::mt_idle);
-    assert(idle_body_family_for_context(IdleContext::torch_only) == IdleFamily::tor_idle);
-    assert(idle_body_family_for_context(IdleContext::torch_with_one_handed) == IdleFamily::one_handed_idle);
-    assert(idle_body_family_for_context(IdleContext::torch_with_staff) == IdleFamily::staff_idle);
-    assert(idle_body_family_for_context(IdleContext::torch_with_unsupported_right) == IdleFamily::mt_idle);
-    assert(idle_arm_family_for_context(IdleContext::torch_with_one_handed) == IdleFamily::torch_pose);
-    assert(idle_arm_family_for_context(IdleContext::torch_with_staff) == IdleFamily::tor_idle);
-    assert(idle_arm_family_for_context(IdleContext::torch_only) == IdleFamily::none);
-
-    const auto bases = idle_body_bases(IdleContext::no_torch);
-    assert(bases.size() == 1 && bases[0] == "Animations\\MT_Idle.hkx");
-    const auto pure_torch = idle_body_bases(IdleContext::torch_only);
-    assert(pure_torch.size() == 1 && pure_torch[0] == "Animations\\TOR_Idle.hkx");
-    const auto one_handed = idle_body_bases(IdleContext::torch_with_one_handed);
-    assert(one_handed.size() == 1 && one_handed[0] == "Animations\\1hm_idle.hkx");
-    const auto staff = idle_body_bases(IdleContext::torch_with_staff);
-    assert(staff.size() == 3 && staff[0] == "Animations\\StaffRight_Idle.hkx" &&
-        staff[1] == "Animations\\Staff_Idle.hkx" && staff[2] == "Animations\\StaffLeft_Idle.hkx");
-    const auto unsupported = idle_body_bases(IdleContext::torch_with_unsupported_right);
-    assert(unsupported.size() == 1 && unsupported[0] == "Animations\\MT_Idle.hkx");
-
-    assert(idle_arm_bases(IdleContext::torch_with_one_handed).size() == 1);
-    assert(idle_arm_bases(IdleContext::torch_with_one_handed)[0] == "Animations\\Tor_1HMPose.hkx");
-    assert(idle_arm_bases(IdleContext::torch_with_staff).size() == 1);
-    assert(idle_arm_bases(IdleContext::torch_with_staff)[0] == "Animations\\TOR_Idle.hkx");
-    assert(idle_arm_bases(IdleContext::torch_only).empty());
-    assert(idle_arm_bases(IdleContext::no_torch).empty());
-    assert(idle_arm_bases(IdleContext::torch_with_unsupported_right).empty());
+    // Two complete loops, followed by a pending replacement and a torch change.
+    std::uint32_t due = 0;
+    unsigned queries = 0;
+    auto requery = [&] { ++queries; return true; };
+    for (int tick = 0; tick < 8; ++tick)
+    {
+        const auto clock = advance_idle_clock((tick % 4) * 0.0625, 0.0625, 0.25);
+        due = pending_loops(mt, mt, due, clock.crossings);
+        consume_idle_loops(due, requery);
+        assert(queries == static_cast<unsigned>((tick + 1) / 4));
+    }
+    due = pending_loops(tor, tor, 1, 2);
+    consume_idle_loops(due, [&] { ++queries; return false; });
+    assert(due == 2 && queries == 3);
+    consume_idle_loops(due, requery);
+    assert(due == 0 && queries == 5);
+    due = pending_loops(tor, mt, 2, 1);
+    consume_idle_loops(due, requery);
+    assert(queries == 5);
 }
 
-void pure_torch_priority_is_tor_then_mt_then_base()
-{
-    using namespace animation;
-    assert(choose_pure_torch_outcome(true, true, true, true) == PureTorchOutcome::tor_replacement);
-    assert(choose_pure_torch_outcome(true, false, true, true) == PureTorchOutcome::tor_replacement);
-    assert(choose_pure_torch_outcome(false, true, true, true) == PureTorchOutcome::mt_replacement);
-    assert(choose_pure_torch_outcome(false, false, true, true) == PureTorchOutcome::mt_replacement);
-    assert(choose_pure_torch_outcome(false, true, false, true) == PureTorchOutcome::base_tor);
-    assert(choose_pure_torch_outcome(false, false, false, true) == PureTorchOutcome::base_mt);
-    assert(choose_pure_torch_outcome(false, false, false, false) == PureTorchOutcome::none);
-
-    const IdleAssetKey primary = idle_asset_key(IdleFamily::mt_idle, 70,
-        "OpenAnimationReplacer\\Fire\\MT_Idle.hkx", "DefaultFemale", "mt_idle.hkx", "Fire", "Idle");
-    std::vector<IdleFallbackAsset> fallbacks;
-    assert(append_idle_fallback(fallbacks, IdleFamily::tor_idle, 60, "Animations\\TOR_Idle.hkx", primary));
-    assert(append_idle_fallback(fallbacks, IdleFamily::mt_idle, 61, "Animations\\MT_Idle.hkx", primary));
-    assert(fallbacks.size() == 2 && fallbacks[0].family == IdleFamily::tor_idle &&
-        fallbacks[1].family == IdleFamily::mt_idle);
-    IdleFallbackAsset next;
-    assert(take_next_idle_fallback(fallbacks, next) && next.family == IdleFamily::tor_idle);
-    assert(take_next_idle_fallback(fallbacks, next) && next.family == IdleFamily::mt_idle);
-    assert(!take_next_idle_fallback(fallbacks, next));
-
-    const IdleAssetKey base_tor = idle_asset_key(IdleFamily::tor_idle, 60, "Animations\\TOR_Idle.hkx");
-    std::vector<IdleFallbackAsset> base_only;
-    assert(!append_idle_fallback(base_only, IdleFamily::tor_idle, 60, "Animations\\TOR_Idle.hkx", base_tor));
-    assert(append_idle_fallback(base_only, IdleFamily::mt_idle, 61, "Animations\\MT_Idle.hkx", base_tor));
-    assert(base_only.size() == 1 && base_only[0].family == IdleFamily::mt_idle);
-}
-
-void clocks_handover_and_layer_identity_obey_boundary_rules()
+void clocks_handover_and_clip_identity_obey_boundary_rules()
 {
     using namespace animation;
     const IdleClockAdvance before = advance_idle_clock(0.90, 0.05, 1.0);
@@ -147,11 +96,6 @@ void clocks_handover_and_layer_identity_obey_boundary_rules()
     assert(!advance_idle_clock(std::numeric_limits<double>::quiet_NaN(), 0.1, 1.0).crossed);
     assert(!advance_idle_clock(0.0, -1.0, 1.0).crossed);
 
-    assert(classify_arm_transition(false, false, true) == IdleArmTransition::same);
-    assert(classify_arm_transition(false, true, false) == IdleArmTransition::appear);
-    assert(classify_arm_transition(true, false, false) == IdleArmTransition::disappear);
-    assert(classify_arm_transition(true, true, true) == IdleArmTransition::same);
-    assert(classify_arm_transition(true, true, false) == IdleArmTransition::change);
     assert(handover_blend_weight(0.0) == 0.0f);
     assert(std::abs(handover_blend_weight(0.15) - 0.5f) < 0.00001f);
     assert(handover_blend_weight(0.30) == 1.0f);
@@ -159,19 +103,29 @@ void clocks_handover_and_layer_identity_obey_boundary_rules()
     assert(handover_blend_weight(-1.0) == 0.0f);
     assert(handover_blend_weight(0.1, 0.0) == 1.0f);
 
-    const IdleLayerIdentity one_handed = make_idle_layer_identity(IdleLayerRole::body,
-        IdleFamily::one_handed_idle, 12, 34, 0x100, 0x200, "Animations\\1hm_idle.hkx");
-    const IdleLayerIdentity same = make_idle_layer_identity(IdleLayerRole::body,
-        IdleFamily::one_handed_idle, 12, 34, 0x100, 0x200, "animations/1HM_IDLE.HKX");
-    assert(one_handed == same && one_handed.valid());
-    assert(make_idle_layer_identity(IdleLayerRole::body, IdleFamily::one_handed_idle,
-        12, 34, 0x100, 0, "Animations\\1hm_idle.hkx") == one_handed);
-    assert(make_idle_layer_identity(IdleLayerRole::body, IdleFamily::one_handed_idle,
-        13, 34, 0x100, 0x200, "Animations\\1hm_idle.hkx") != one_handed);
-    assert(make_idle_layer_identity(IdleLayerRole::body, IdleFamily::one_handed_idle,
-        12, 34, 0x101, 0x200, "Animations\\1hm_idle.hkx") != one_handed);
-    assert(make_idle_layer_identity(IdleLayerRole::left_arm, IdleFamily::one_handed_idle,
-        12, 34, 0x100, 0x200, "Animations\\1hm_idle.hkx") != one_handed);
+    struct Selection
+    {
+        int base_index;
+        int index;
+        int replacement_key;
+        std::string_view name;
+    };
+    const Selection active{ 12, 34, 100, "Animations\\TOR_Idle.hkx" };
+    Selection next{ 12, 34, 100, "animations/tor_idle.HKX" };
+    constexpr auto tor = IdleFamily::tor_idle;
+    assert(same_idle(tor, active, tor, next));
+    assert(!same_idle(tor, active, IdleFamily::mt_idle, next));
+    next.index++;
+    assert(!same_idle(tor, active, tor, next));
+    next = active;
+    next.base_index++;
+    assert(!same_idle(tor, active, tor, next));
+    next = active;
+    next.replacement_key++;
+    assert(!same_idle(tor, active, tor, next));
+    next = active;
+    next.name = "other";
+    assert(!same_idle(tor, active, tor, next));
 }
 
 void standing_pose_and_handover_recalibration_wait_for_pending()
@@ -188,40 +142,6 @@ void standing_pose_and_handover_recalibration_wait_for_pending()
     assert(idle_handover_requires_recalibration(true, false, true, false));
     assert(idle_handover_requires_recalibration(false, false, false, true));
     assert(idle_handover_requires_recalibration(true, false, false, true));
-}
-
-void deferred_boundaries_survive_pending_and_multiple_crossings()
-{
-    using namespace animation;
-    IdleBoundaryDebt debt = merge_idle_boundaries({ 2, 1 }, { 1, 1 });
-    assert(debt.body == 3 && debt.arm == 2 && !debt.empty());
-    IdleBoundaryDebt batch = take_next_idle_boundary_batch(debt);
-    assert(batch.body == 1 && batch.arm == 1 && debt.body == 2 && debt.arm == 1);
-    batch = take_next_idle_boundary_batch(debt);
-    assert(batch.body == 1 && batch.arm == 1 && debt.body == 1 && debt.arm == 0);
-    batch = take_next_idle_boundary_batch(debt);
-    assert(batch.body == 1 && batch.arm == 0 && debt.empty());
-    batch = take_next_idle_boundary_batch(debt);
-    assert(batch.empty());
-
-    const IdleBoundaryDebt pended{ 2, 1 };
-    const IdleBoundaryDebt dropped = retain_idle_boundaries_after_handover(pended, false, true, true);
-    assert(dropped.empty());
-    const IdleBoundaryDebt body_only = retain_idle_boundaries_after_handover(pended, true, false, false);
-    assert(body_only.body == 2 && body_only.arm == 0);
-    const IdleBoundaryDebt arm_disappeared = retain_idle_boundaries_after_handover(pended, true, true, false);
-    assert(arm_disappeared.body == 2 && arm_disappeared.arm == 0);
-    const IdleBoundaryDebt arm_appeared = retain_idle_boundaries_after_handover(pended, true, false, true);
-    assert(arm_appeared.body == 2 && arm_appeared.arm == 0);
-    const IdleBoundaryDebt retained = retain_idle_boundaries_after_handover(pended, true, true, true);
-    assert(retained.body == 2 && retained.arm == 1);
-    const IdleBoundaryDebt preserved = discard_replaced_pending_boundaries(pended, false);
-    assert(preserved.body == 2 && preserved.arm == 1);
-    assert(discard_replaced_pending_boundaries(pended, true).empty());
-
-    const std::uint32_t maximum = std::numeric_limits<std::uint32_t>::max();
-    const IdleBoundaryDebt saturated = merge_idle_boundaries({ maximum, 0 }, { 1, 1 });
-    assert(saturated.body == maximum && saturated.arm == 1);
 }
 
 void panel_session_idle_time_is_continuous_and_activity_reset()
@@ -358,131 +278,19 @@ void oar_selection_state_resets_loop_and_commits_variants()
     assert(kept_second && kept_second->index == kept_first->index);
 }
 
-void oar_observation_ranking_is_deterministic()
-{
-    using namespace animation;
-    const auto base = []
-    {
-        IdleClipCandidate candidate;
-        candidate.order = 5;
-        candidate.family = IdleFamily::mt_idle;
-        candidate.index = 101;
-        candidate.base_name = "Animations\\MT_Idle.hkx";
-        candidate.actual_path = "Animations\\MT_Idle.hkx";
-        return candidate;
-    }();
-    IdleClipCandidate replacement = base;
-    replacement.order = 9;
-    replacement.index = 202;
-    replacement.actual_path = "OpenAnimationReplacer\\A\\MT_Idle.hkx";
-    replacement.replacement = true;
-    assert(better_idle_candidate(replacement, base));
-    assert(!better_idle_candidate(base, replacement));
-
-    IdleClipCandidate looping = replacement;
-    looping.looping = true;
-    assert(better_idle_candidate(looping, replacement));
-
-    IdleClipCandidate base_looping = base;
-    base_looping.looping = true;
-    base_looping.local_time = replacement.local_time;
-    assert(better_idle_candidate(base_looping, replacement));
-
-    IdleClipCandidate old_base = base;
-    old_base.local_time = 9.0f;
-    assert(better_idle_candidate(replacement, old_base));
-
-    IdleClipCandidate later = looping;
-    later.local_time = 1.25f;
-    assert(better_idle_candidate(later, looping));
-
-    IdleClipCandidate tie = later;
-    tie.order = 7;
-    assert(better_idle_candidate(tie, later));
-}
-
-void oar_identity_and_refresh_policy_preserve_only_matching_selections()
-{
-    using namespace animation;
-    const IdleAssetKey first = idle_asset_key(IdleFamily::mt_idle, 12,
-        "Data/Meshes/Actors/Character/Animations/OpenAnimationReplacer/Idle/female/MT_Idle.hkx",
-        "DefaultFemale", "variant.hkx", "Idle", "Idle Mod");
-    const IdleAssetKey same = idle_asset_key(IdleFamily::mt_idle, 12,
-        "data\\meshes\\actors\\character\\animations\\openanimationreplacer\\idle\\female\\mt_idle.hkx",
-        "DefaultFemale", "variant.hkx", "Idle", "Idle Mod");
-    assert(first == same);
-    assert(idle_asset_key(IdleFamily::mt_idle, 13, first.path, first.project, first.variant, first.submod, first.mod) != first);
-    assert(idle_asset_key(IdleFamily::mt_idle, 12, first.path, "Other", first.variant, first.submod, first.mod) != first);
-
-    const IdleSelectionIdentity previous{ IdleContext::torch_only, first };
-    const IdleSelectionIdentity matching{ IdleContext::torch_only, same };
-    const IdleSelectionIdentity different_context{ IdleContext::torch_with_unsupported_right, same };
-    assert(decide_idle_refresh(false, true, previous, matching) == IdleRefreshDecision::keep);
-    assert(decide_idle_refresh(true, true, previous, matching) == IdleRefreshDecision::reload_keep_time);
-    assert(decide_idle_refresh(false, true, previous, different_context) == IdleRefreshDecision::replace_reset_time);
-    assert(decide_idle_refresh(false, false, previous, matching) == IdleRefreshDecision::replace_reset_time);
-
-    const IdleAssetKey fallback = idle_asset_key(IdleFamily::tor_idle, 22, "Animations\\TOR_Idle.hkx");
-    const IdleAssetKey tor_primary = idle_asset_key(IdleFamily::tor_idle, 23,
-        "OpenAnimationReplacer\\Torch\\TOR_Idle.hkx", "DefaultFemale", "torch.hkx", "Torch", "Idle");
-    std::vector<IdleFallbackAsset> fallbacks;
-    assert(append_idle_fallback(fallbacks, IdleFamily::tor_idle, 22, "Animations\\TOR_Idle.hkx", tor_primary));
-    assert(!append_idle_fallback(fallbacks, IdleFamily::tor_idle, 22, "Animations\\TOR_Idle.hkx", tor_primary));
-    assert(append_idle_fallback(fallbacks, IdleFamily::mt_idle, 32, "Animations\\MT_Idle.hkx", tor_primary));
-    assert(fallbacks.size() == 2 && fallbacks[0].family == IdleFamily::tor_idle &&
-        fallbacks[1].family == IdleFamily::mt_idle && fallbacks[0].key == fallback);
-    assert(idle_selection_matches({ IdleContext::torch_only, tor_primary },
-        { IdleContext::torch_only, tor_primary }, fallbacks));
-    assert(idle_selection_matches({ IdleContext::torch_only, tor_primary },
-        { IdleContext::torch_only, fallback }, fallbacks));
-    assert(!idle_selection_matches({ IdleContext::torch_only, tor_primary },
-        { IdleContext::no_torch, fallback }, fallbacks));
-    assert(decide_idle_timeout(!fallbacks.empty()) == IdleTimeoutAction::retry_fallback);
-    IdleFallbackAsset next;
-    assert(take_next_idle_fallback(fallbacks, next) && next.family == IdleFamily::tor_idle &&
-        next.key == fallback);
-    assert(decide_idle_timeout(!fallbacks.empty()) == IdleTimeoutAction::retry_fallback);
-    assert(take_next_idle_fallback(fallbacks, next) && next.family == IdleFamily::mt_idle);
-    assert(decide_idle_timeout(!fallbacks.empty()) == IdleTimeoutAction::reset);
-    assert(!take_next_idle_fallback(fallbacks, next));
-}
-
 int main()
 {
     using namespace animation;
-    assert(idle_match("Animations\\MT_Idle.hkx") == IdleMatch::exact);
-    assert(idle_match("animations/mt_idle.HKX") == IdleMatch::exact);
-    assert(idle_match("Animations/female/MT_Idle.hkx") == IdleMatch::fallback);
-    assert(idle_match("Actors/Character/Animations/Male/MT_Idle.hkx") == IdleMatch::fallback);
-    assert(idle_match("OpenAnimationReplacer/Animations/MT_Idle.hkx") == IdleMatch::none);
-    assert(idle_match("DynamicAnimationReplacer/Animations/MT_Idle.hkx") == IdleMatch::none);
-    assert(idle_match("Animations/1HM_Equip.hkx") == IdleMatch::none);
-    assert(idle_match("Animations/MLh_Idle.hkx") == IdleMatch::none);
-    assert(idle_match("Animations/1HM_Unequip.hkx") == IdleMatch::none);
-    assert(idle_match("Animations/TOR_Idle.hkx", IdleFamily::tor_idle) == IdleMatch::exact);
-    assert(idle_match("Animations/Female/Tor_Idle.HKX", IdleFamily::tor_idle) == IdleMatch::fallback);
-    assert(idle_match("Animations/TOR_Idle.hkx") == IdleMatch::none);
-    assert(idle_match("Animations/MT_Idle.hkx", IdleFamily::tor_idle) == IdleMatch::none);
-    assert(select_idle_actual_path("OpenAnimationReplacer\\Info\\MT_Idle.hkx",
-        "OpenAnimationReplacer\\Bound\\MT_Idle.hkx", "Animations\\MT_Idle.hkx") ==
-        "OpenAnimationReplacer\\Info\\MT_Idle.hkx");
-    assert(select_idle_actual_path({}, "OpenAnimationReplacer\\Bound\\MT_Idle.hkx",
-        "Animations\\MT_Idle.hkx") == "OpenAnimationReplacer\\Bound\\MT_Idle.hkx");
-    assert(select_idle_actual_path({}, {}, "Animations\\MT_Idle.hkx") == "Animations\\MT_Idle.hkx");
     assert(keep_idle(true, 5, 5));
     assert(!keep_idle(true, 5, 6));
     assert(!keep_idle(false, 5, 5));
     sheathed_weapon_nodes_follow_the_weapon_type_and_its_hand();
     scabbard_mounting_uses_the_matching_variant();
-    idle_context_and_layer_mapping_are_complete();
-    pure_torch_priority_is_tor_then_mt_then_base();
-    clocks_handover_and_layer_identity_obey_boundary_rules();
+    torch_alone_selects_the_full_body_base();
+    clocks_handover_and_clip_identity_obey_boundary_rules();
     standing_pose_and_handover_recalibration_wait_for_pending();
-    deferred_boundaries_survive_pending_and_multiple_crossings();
     panel_session_idle_time_is_continuous_and_activity_reset();
     behavior_recovery_policy_reissues_the_saved_request();
     oar_selection_state_resets_loop_and_commits_variants();
-    oar_observation_ranking_is_deterministic();
-    oar_identity_and_refresh_policy_preserve_only_matching_selections();
-    std::cout << "MT_Idle OAR selection, torch layers, clocks, variants, refresh and sheath checks passed\n";
+    std::cout << "MT_Idle OAR selection, torch switching, clocks, variants, refresh and sheath checks passed\n";
 }

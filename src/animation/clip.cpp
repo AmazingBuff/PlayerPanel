@@ -119,27 +119,6 @@ namespace
 
 }
 
-std::size_t apply_idle(ClipPlayback const& clip, float seconds)
-{
-    if (!clip.valid() || !animation_data_is_present(clip.animation)) return 0;
-    const std::int32_t sample_count = clip.animation->numberOfTransformTracks;
-    if (sample_count <= 0 || sample_count > Max_Tracks_Read)
-        return {};
-    std::vector<RE::hkQsTransform> sampled(static_cast<std::size_t>(sample_count));
-    sample_tracks(*clip.animation, seconds, static_cast<std::uint32_t>(sample_count), sampled.data(), nullptr, 0);
-
-    std::size_t result = 0;
-    for (size_t i = 0; i < clip.tracks.size(); ++i)
-    {
-        RE::NiAVObject* const node = clip.nodes[i];
-        if (!node || static_cast<size_t>(clip.tracks[i]) >= sampled.size())
-            continue;
-        animation::write_animated_pose(node->local, ni_local_from_pose(read_pose(sampled[clip.tracks[i]])));
-        ++result;
-    }
-    return result;
-}
-
 PoseBuffer sample_animation_clip(ClipPlayback const& clip, float seconds, bool loop)
 {
     if (!clip.valid() || !animation_data_is_present(clip.animation))
@@ -180,29 +159,6 @@ PoseBuffer sample_animation_clip(ClipPlayback const& clip, float seconds, bool l
     return result;
 }
 
-PoseBuffer blend_pose_buffers(PoseBuffer const& before, PoseBuffer const& after, float weight)
-{
-    if (!std::isfinite(weight))
-        weight = 0.0f;
-    weight = std::clamp(weight, 0.0f, 1.0f);
-    if (weight <= 0.0f)
-        return before;
-    if (weight >= 1.0f)
-        return after;
-
-    PoseBuffer result = before;
-    result.reserve(before.size() + after.size());
-    for (auto const& [name, target] : after)
-    {
-        const auto source = before.find(name);
-        if (source == before.end())
-            result.insert_or_assign(name, target);
-        else
-            result.insert_or_assign(name, blend_panel_pose(source->second, target, weight));
-    }
-    return result;
-}
-
 PoseNodeIndex index_pose_nodes(RE::NiAVObject& root)
 {
     return index_nodes_by_name(root);
@@ -222,11 +178,6 @@ std::size_t write_pose_buffer(PoseNodeIndex const& nodes, PoseBuffer const& pose
         ++written;
     }
     return written;
-}
-
-std::size_t write_pose_buffer(RE::NiAVObject& root, PoseBuffer const& pose)
-{
-    return write_pose_buffer(index_pose_nodes(root), pose);
 }
 
 BindingPlaybackStatus resolve_binding_playback(RE::BShkbAnimationGraph& graph, RE::NiAVObject& copy_root,

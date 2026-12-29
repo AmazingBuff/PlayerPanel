@@ -1,32 +1,22 @@
 # 面板动画
 
-**feature/mt-idle-only 分支** 只循环待机，不播放装备过渡。旧 INI 的 `equipment` 设置不会恢复过渡。当前实现直接在主体层与左臂层的循环边界向 OAR 求值，不再镜像来源角色图中已经激活的 clip；下文“主线历史记录”起保留清理前提交 `a02331e` 的行为供对照。
+当前分支只使用两种整身待机，不播放 Equip 或 Unequip。下文“主线历史记录”保留清理前的行为供对照。
 
 ## 当前显示路径
 
 1. **真实 OAR 查询。** [查询闭包](../src/animation/oar/hooks.cpp)在 `kPostPostLoad` 安装条件、Numeric 值、条件集与 replacement 求值钩子。安装前核对 OAR DLL 的 PE timestamp、`SizeOfImage`、PDB GUID/age、`Evaluate` 与 `NumericValue::GetValue` 入口前缀，以及 14 个查询函数的 RVA 与前缀；只接受 profile `3.1.6` 与 `3.2.1`。版本或任一前缀不符时关闭查询并回退基础动作。查询只包装当前来源 Actor 与临时 `PreviewClip`，世界侧求值原样透传；第三方 provider、未知或尚未验证的 condition 会被保守拒绝并写入诊断。
 
-2. **待机上下文与层映射。** [控制器](../src/animation/controller.cpp)按左右手装备区分上下文：
+2. **基础动作选择。** [待机策略](../src/animation/idle_policy.h)只看左手是否装备火把。无火把查询 `Animations\MT_Idle.hkx`，有火把查询 `Animations\TOR_Idle.hkx`。两者都是完整身体姿态。右手换装只刷新模型，不立即打断当前循环。OAR 自身的装备条件仍可在下一次查询时影响替换选择。
 
-| 上下文 | 主体层 | 左臂层 |
-| --- | --- | --- |
-| 无火把 | OAR `MT_Idle` | 无 |
-| 纯左手火把 | OAR `TOR_Idle` replacement → OAR `MT_Idle` replacement → 基础 `TOR_Idle`（缺失时最后回退基础 `MT_Idle`） | 无，整身火把待机 |
-| 单手剑/匕首/斧/锤 + 左火把 | OAR `1hm_idle` | OAR `Tor_1HMPose` |
-| 右手法杖 + 左火把 | OAR `StaffRight_Idle` → `Staff_Idle` → `StaffLeft_Idle` | OAR `TOR_Idle` |
-| 其他右手类型 + 左火把 | OAR `MT_Idle` 安全回退 | 无；记录 `torch-layer=unsupported` |
+3. **重查与切换。** [控制器](../src/animation/controller.cpp)在开包、火把状态改变和每轮结束时查询。相同基础索引、实际索引、替换键及规范化路径的同类动作保留回绕进度。不同资源加载就绪后进行 0.3 秒整身混合。只在接受结果后提交变体。异步等待期间累积同类循环次数，切换火把状态后丢弃旧类的补查，淡出的动作不再发起查询。
 
-   纯火把只有在 `TOR_Idle` 确实命中 replacement 时优先采用；否则查询 `MT_Idle`，但仅接受 `replaced=true` 的替换，基础 `MT_Idle` 不算命中火把条件。其他右手类型包括双手武器、弓、弩、法术、盾牌、第二支火把或非武器。基础动作扫描仍排除 OAR/DAR 条件目录。
+4. **缺失轨道。** 副本更新时重建节点索引，首次写入每个骨骼前记录其局部姿态。混合时用该姿态补齐任一侧缺少的轨道，避免把上一段动作的手指姿势留在副本上。保留骨骼缩放，校准使用当前待机零帧。
 
-3. **每轮边界重查与变体。** 主体与左臂各自维护独立时钟、播放时长和边界计数。跨过任一层末尾时，控制器先对旧 `clip_key` 执行条件与变体的 loop reset，再重新调用 OAR 求值条件、优先级与随机/序列变体。仅在结果真正被接受时执行变体 `commit`，失败或取消不消耗 PlayOnce。身份由层角色、家族、base/实际 index、replacement/clip key 和规范化路径共同决定：身份相同则保留回绕后的播放秒数，身份不同则在旧 active 继续显示期间异步加载新资源，就绪后再提升。若加载期间还有边界到来，该边界记为 debt，待 pending 提升或取消后按原上下文补查；上下文已经变化时丢弃旧 debt。
+5. **回退。** OAR 不可用、无匹配或替换加载失败时仅使用同类基础动作。加载超时为两秒。基础动作也不可用时记录失败，已有可用待机继续显示，不用另一类的替换冒充命中。仍沿用场景副本的火把挂载，不手工偏移模型。
 
-4. **姿态合成与混合。** [姿态底层](../src/animation/pose.h)先以 `e_full_body` 铺入主体姿态，再用 `e_left_arm` 覆盖左臂；左臂 mask 只接受 `NPC L ` 前缀且名称含 `Clavicle`、`UpperArm`、`Forearm`、`Hand` 或 `Finger` 的骨骼，不写躯干和右臂。旧 active 成为 outgoing 后继续按自己的时钟采样，与新 active 在 0.3 秒内按骨骼做短弧四元数 nlerp，并对平移、缩放线性插值；完成后释放 outgoing。卸下火把后新主体不含左臂层，会重新覆盖左手骨，0.3 秒过渡结束后不残留抬起姿态。[轨道采样](../src/animation/clip.cpp)保留节点缩放，校准固定采样第零帧，播放不向玩家派发事件。
+6. **`IdleTime`6. **`IdleTime` 预览语义。** 面板用独立的 `panel-session` 待机秒数回答 OAR `IdleTime`，不读取也不写入来源角色在 OAR 内部的 reference 状态。首次打开或新引用从 0 开始；同一引用的换装、刷新与源图恢复保留计时；移动、攻击、格挡、拔武器状态下的施法/法杖 `iState == 10`、`IsShouting` 会清零。面板位于暂停界面时仍随面板帧累计，以便 `Idle_Base_Delay` 与 `Rain_Shelter` 等阈值在面板会话内推进。缺失或不支持的条件保持保守拒绝。
 
-5. **加载、回退与生命周期。** replacement 的绑定不合格或两秒内未就绪时，有限回退到同次查询的基础动作；纯火把按 `TOR replacement → 基础 TOR → 基础 MT` 失败链处理。左臂层回退耗尽时丢弃该层并保留主体，不覆盖仍在显示的 active。装备组装连续四次采样稳定后刷新副本与挂点；换装或 handover 仅在上下文/主体实际变化、发生 body fallback 或 behavior graph 恢复时重新校准，纯左臂变化与同主体循环不触发重居中。`retarget` 会清掉旧场景树节点并重绑 active/pending/outgoing，保留各层时钟。行为图指针变化时保存原请求并在来源恢复后自动重发。缺少挂点的武器隐藏。
-
-6. **`IdleTime` 预览语义。** 面板用独立的 `panel-session` 待机秒数回答 OAR `IdleTime`，不读取也不写入来源角色在 OAR 内部的 reference 状态。首次打开或新引用从 0 开始；同一引用的换装、刷新与源图恢复保留计时；移动、攻击、格挡、拔武器状态下的施法/法杖 `iState == 10`、`IsShouting` 会清零。面板位于暂停界面时仍随面板帧累计，以便 `Idle_Base_Delay` 与 `Rain_Shelter` 等阈值在面板会话内推进。缺失或不支持的条件保持保守拒绝。
-
-离线覆盖见[上机与离线测试](testing.md#mt-idle-tests)：七项独立测试中的 `oar_query_logic_test` 覆盖 profile 拒绝、条件白名单、`IdleTime`、共享变体 scope 与 base fallback，`pose_layer_test` 覆盖左臂 mask、合成、卸层与短弧混合。
+离线覆盖见[上机与离线测试](testing.md#mt-idle-tests)：七项独立测试中的 `oar_query_logic_test` 覆盖 profile 拒绝、条件白名单、`IdleTime`、共享变体 scope 与 base fallback，`pose_layer_test` 覆盖缺失轨道的恢复和短弧混合。
 
 <a id="facegen"></a>
 
