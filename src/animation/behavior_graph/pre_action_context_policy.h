@@ -67,6 +67,8 @@ namespace animation::behavior_graph
         std::vector<std::uint8_t> variable_bool;      // m_type == BOOL(0)
         std::vector<ActiveStateMachineSnapshot> active_sms;
         std::array<std::uint32_t, 2> hands_form{ 0, 0 };  // (right, left)
+        // Metadata only. Never replayed into graph words or state machines.
+        std::array<std::uint32_t, 2> covered_forms{};
 
         std::int32_t log_trial{ 0 };
         std::int32_t log_trials{ 0 };
@@ -133,6 +135,31 @@ namespace animation::behavior_graph
         return !a_paused && !a_panel_open;
     }
 
+    using HandForms = std::array<std::uint32_t, 2>;
+
+    [[nodiscard]] inline bool same_snapshot_source(GenericContextSnapshot const& previous,
+        GenericContextSnapshot const& current) noexcept
+    {
+        return previous.actor_form_id == current.actor_form_id && previous.graph_ptr == current.graph_ptr &&
+            previous.behavior_ptr == current.behavior_ptr && previous.data_ptr == current.data_ptr &&
+            previous.root_3d == current.root_3d;
+    }
+
+    // The last steady asymmetric pair is evidence only for the immediately
+    // following symmetric occupancy. A different symmetric pair breaks the chain.
+    [[nodiscard]] inline HandForms covered_before_pair(GenericContextSnapshot const& previous,
+        GenericContextSnapshot const& current) noexcept
+    {
+        const auto& hands = current.hands_form;
+        if (!previous.valid || !previous.steady || !current.steady ||
+            hands[0] == 0 || hands[0] != hands[1] || !same_snapshot_source(previous, current))
+            return {};
+        const auto& old = previous.hands_form;
+        if (old == hands) return previous.covered_forms;
+        if (old[0] == old[1] || old[0] == hands[0] || old[1] == hands[0]) return {};
+        return old;
+    }
+
     inline PreActionCacheEvent observe_pre_action_cache(PreActionCacheState& a_state, bool a_paused,
         bool a_panel_open, GenericContextSnapshot const* a_sample)
     {
@@ -171,12 +198,19 @@ namespace animation::behavior_graph
         if (a_panel_open || !a_sample || !a_sample->valid)
             return PreActionCacheEvent::e_ignored;
 
+        if (a_state.last_steady.valid && !same_snapshot_source(a_state.last_steady, *a_sample))
+            a_state.last_steady = {};
+        // A transient departure from an established pair also invalidates its
+        // restoration evidence, even if no new steady frame followed it yet.
+        if (a_state.last_steady.hands_form != a_sample->hands_form)
+            a_state.last_steady.covered_forms = {};
         a_state.latest = *a_sample;
+        a_state.latest.covered_forms = covered_before_pair(a_state.last_steady, *a_sample);
         a_state.latest.valid = true;
         a_state.latest.frozen_from_steady = false;
         if (a_sample->steady)
         {
-            a_state.last_steady = *a_sample;
+            a_state.last_steady = a_state.latest;
             a_state.last_steady.valid = true;
             a_state.last_steady.frozen_from_steady = false;
         }
@@ -213,14 +247,23 @@ namespace animation::behavior_graph
     // Infers ActionDraw/ActionSheath from the zero/equality structure of the two hand-form
     // slots. Besides a single-hand transition that leaves the other slot fixed, a symmetric
     // occupied pair clearing to empty sheathes and an empty pair filling symmetrically draws.
-    // Other multi-slot changes stay ambiguous.
+    // A displaced item returning to its own slot also ends the paired occupancy.
+    // Without that history other multi-slot changes stay ambiguous.
     [[nodiscard]] inline std::optional<std::uint32_t> infer_intent_dobj(
-        std::array<std::uint32_t, 2> const& a_pre, std::array<std::uint32_t, 2> const& a_cur) noexcept
+        HandForms const& a_pre, HandForms const& a_cur, HandForms const& covered = {}) noexcept
     {
         const bool pre_symmetric = a_pre[0] == a_pre[1] && a_pre[0] != 0;
         const bool cur_empty = a_cur[0] == 0 && a_cur[1] == 0;
         if (pre_symmetric && cur_empty)
             return std::optional<std::uint32_t>{ kIntentActionSheath };
+
+        if (pre_symmetric && ((a_cur[0] == 0) != (a_cur[1] == 0)))
+        {
+            const std::size_t restored = a_cur[0] ? 0 : 1;
+            if (covered[0] != covered[1] && covered[0] != a_pre[0] && covered[1] != a_pre[0] &&
+                covered[restored] == a_cur[restored])
+                return kIntentActionSheath;
+        }
 
         const bool pre_empty = a_pre[0] == 0 && a_pre[1] == 0;
         const bool cur_symmetric = a_cur[0] == a_cur[1] && a_cur[0] != 0;

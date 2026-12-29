@@ -2082,7 +2082,13 @@ namespace animation
                 left ? left->GetFormID() : 0u,
             };
             const std::optional<std::uint32_t> intent_dobj =
-                bg::infer_intent_dobj(frozen.hands_form, current_forms);
+                bg::infer_intent_dobj(frozen.hands_form, current_forms, frozen.covered_forms);
+            if (frozen.hands_form[0] != 0 && frozen.hands_form[0] == frozen.hands_form[1])
+                logger::info("GENERIC INTENT actor={:08x} request={} epoch={} pre=({:08x},{:08x}) "
+                    "covered=({:08x},{:08x}) current=({:08x},{:08x}) dobj={}",
+                    context.actor_id, context.request, frozen.pause_epoch,
+                    frozen.hands_form[0], frozen.hands_form[1], frozen.covered_forms[0], frozen.covered_forms[1],
+                    current_forms[0], current_forms[1], intent_dobj.value_or(0));
             RE::BSFixedString resolved_event;
             bool intent_resolved = false;
             std::string_view intent_refusal = "ok";

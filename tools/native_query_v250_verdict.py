@@ -527,6 +527,8 @@ def parse_log(lines: list[str]) -> dict[str, Any]:
                 "l-type": _field(r"(?<![\w-])l-type=(-?\d+)", line, int),
                 "r-eq": _field(r"(?<![\w-])r-eq=(-?\d+)", line, int),
                 "l-eq": _field(r"(?<![\w-])l-eq=(-?\d+)", line, int),
+                "cds": _field(r"(?<![\w-])cds=(-?\d+)", line, int),
+                "iuneq": _field(r"(?<![\w-])iuneq=(-?\d+)", line, int),
                 "paused": _field(r"(?<![\w-])paused=(\d+)", line, int),
             }
             if ph in ("pre-clip", "clip-enter", "clip-exit", "idle-stable"):
@@ -799,6 +801,17 @@ def check_wref_p2(
     return failures, segment_groups
 
 
+def is_idle_evidence(row: dict[str, Any]) -> bool:
+    # WREF "stable" only means an unchanged active clip set. Long transitions
+    # can meet it before exit, including a later positive replay of the same base.
+    # These are currentDefaultState values, not weapon or hand types.
+    return (
+        row.get("phase") == "idle-stable"
+        and row.get("cds") not in (10, 11, 12)
+        and (row.get("iuneq") or 0) <= 0
+    )
+
+
 def extract_w1(
     segment_groups: dict[int, list[dict[str, Any]]],
     all_wref_rows: list[dict[str, Any]] | None = None,
@@ -812,7 +825,7 @@ def extract_w1(
         row for rows in segment_groups.values() for row in rows
     ]
     for row in idle_source:
-        if row.get("phase") == "idle-stable":
+        if is_idle_evidence(row):
             nb = norm_base(row.get("base") or "")
             if nb:
                 all_idle_bases.add(nb)
@@ -843,7 +856,7 @@ def extract_w1(
         w2_idle_bases = {
             norm_base(r.get("base") or "")
             for r in rows
-            if r.get("phase") == "idle-stable" and norm_base(r.get("base") or "")
+            if is_idle_evidence(r) and norm_base(r.get("base") or "")
         }
         enters = [
             r for r in rows
@@ -2565,6 +2578,11 @@ def evaluate_session(
     base["W1_batches"] = batches
     base["W1_out_of_scope"] = extracted["out_of_scope"]
     base["all_idle_bases"] = sorted(all_idle_bases)
+    base["verdict_revision"] = 5
+    base["transition_stable_lines"] = [
+        r["line_no"] for r in parsed["wref"]
+        if r.get("phase") == "idle-stable" and not is_idle_evidence(r)
+    ]
     base["w1_no_transition"] = extracted["no_transition"]
     observed_labels, observed_label_map = _label_seg_keys_in_observed_order(
         extracted["segments"]
@@ -6251,6 +6269,43 @@ def run_self_tests(repo_root: str) -> tuple[bool, list[dict[str, Any]]]:
             "heterogeneous": True,
         }
 
+    def case_15(root: Path, skse: Path):
+        # Exercise the parser, both idle sets and the session verdict. Real
+        # idle evidence must still win if the same resource is observed twice.
+        base = _aux_base("motion")
+        stable = {"phase": "idle-stable", "base": base}
+        for cds, iuneq in ((10, 0), (11, 0), (12, 0), (2, 1), (None, 1)):
+            row = dict(stable, cds=cds, iuneq=iuneq)
+            assert_true(not is_idle_evidence(row), f"transition classified as idle: {row}")
+            actual = dict(stable, cds=2, iuneq=0)
+            both = extract_w1({}, [row, actual])
+            assert_true(norm_base(base) in both["all_idle_bases"], "genuine idle lost")
+        assert_true(is_idle_evidence(stable), "legacy stable evidence dropped")
+
+        folder = Path(repo_root) / "docs/diagnostics/native-query-v250-20261227"
+        def replay(name: str, mode: str):
+            return evaluate_session(str(folder / (name + ".log")), str(folder / (name + ".ini")),
+                                    mode, str(skse))
+
+        baseline = replay("run0-n0", "n0")
+        run = replay("run1", "signoff")
+        assert_true(baseline["verdict"] == "N0-PASS", "N0 changed")
+        assert_true(run["verdict"] == "SESSION-NOT-OBSERVED" and run["exit_code"] == 2,
+                    f"unexpected REV4 replay: {run['verdict']} {run['failure_codes']}")
+        assert_true(len(run["transition_stable_lines"]) == 18
+                    and run["counts"]["W1_segments"] == 9
+                    and run["counts"]["effective_W1_batches"] == 3
+                    and run["counts"]["valid_windows"] == 4
+                    and run["counts"]["env_gate_refused"] == 2
+                    and run["counts"]["w1_missing_ref"] == 0, str(run["counts"]))
+        for batch in run["W1_batches"]:
+            reference = baseline["B_N0_refs"][tuple(batch["seg_key"])]
+            assert_true((batch["main_base"], batch["sign"]) == tuple(reference[:2]),
+                        "resource or direction differs from N0")
+            assert_true(batch["main_base"] not in batch["w2_idle_union"],
+                        "transition leaked into segment idles")
+        return True, {"archived": "REV4", "replay": run["verdict"], "valid_windows": 4}
+
     run_case("case 01 full N0 + 3 SIGNOFF + 4-Block holdout PASS", case_01)
     run_case("case 02 missing/empty holdout, core-only and insufficient core", case_02)
     run_case("case 03 WINDOW-MISMATCH and rerun non-reversal", case_03)
@@ -6265,6 +6320,7 @@ def run_self_tests(repo_root: str) -> tuple[bool, list[dict[str, Any]]]:
     run_case("case 12 real v249/v248 smoke", case_12)
     run_case("case 13 cache-age-ms boundary 0..10000", case_13)
     run_case("case 14 REV-3 W1 eligibility, clocks, structure and idle", case_14)
+    run_case("case 15 REV-5 stable transitions and archived N0/run1", case_15)
 
     failed = [r for r in results if not r["ok"] and not r["skipped"]]
     return not failed, results
@@ -6401,6 +6457,8 @@ def print_session_summary(res: dict[str, Any]) -> None:
             f"W1: {'PASS' if not res.get('w1_fails') else 'FAIL'} "
             f"(failures={len(res.get('w1_fails', []))})"
         )
+        print("REV5: stable rows excluded from idle evidence="
+              f"{len(res.get('transition_stable_lines', []))}")
         if res.get("B_N0_refs") or res.get("verdict") == "N0-PASS":
             print("B_N0_refs:")
             for key, value in res["B_N0_refs"].items():

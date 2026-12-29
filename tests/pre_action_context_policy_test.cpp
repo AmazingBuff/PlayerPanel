@@ -450,6 +450,77 @@ namespace
         }
     }
 
+    void restore_requires_same_slot_and_continuous_source()
+    {
+        using Forms = policy::HandForms;
+        constexpr Forms pair{ 101, 101 };
+        constexpr Forms other_pair{ 102, 102 };
+        constexpr Forms left{ 0, 202 };
+        constexpr Forms right{ 202, 0 };
+        PreActionCacheState cache{};
+        auto observe = [&](Forms forms, bool steady = true, std::uint32_t actor = 1u) {
+            auto sample = sample_at(100, steady);
+            sample.actor_form_id = actor;
+            sample.hands_form = forms;
+            policy::observe_pre_action_cache(cache, false, false, &sample);
+        };
+        auto freeze = [&]() {
+            policy::observe_pre_action_cache(cache, true, false, nullptr);
+            return cache.frozen;
+        };
+        auto intent = [](GenericContextSnapshot const& snapshot, Forms current) {
+            return policy::infer_intent_dobj(snapshot.hands_form, current, snapshot.covered_forms);
+        };
+
+        observe(pair);
+        assert(!intent(freeze(), left));
+        observe(left);
+        observe({}, false);
+        observe(pair);
+        observe(pair);
+        const auto first = freeze();
+        assert(first.covered_forms == left);
+        assert(intent(first, left) == 68u);
+        assert(!intent(first, right));
+        assert(!intent(first, { 0, 303 }));
+        assert(!intent(first, { 303, 202 }));
+        assert(intent(first, {}) == 68u);
+        observe(left);
+        observe(pair);
+        assert(intent(freeze(), left) == 68u);
+        observe(other_pair);
+        assert(!intent(freeze(), left));
+        observe(right);
+        observe(pair);
+        assert(intent(freeze(), right) == 68u);
+        observe(other_pair, false);
+        observe(pair);
+        assert(!intent(freeze(), right));
+        observe({ 303, 202 });
+        observe(pair);
+        assert(intent(freeze(), left) == 68u);
+        observe({});
+        observe(pair);
+        assert(!intent(freeze(), left));
+        observe({ 101, 202 });
+        observe(pair);
+        assert(!intent(freeze(), left));
+        observe(left);
+        observe(pair, true, 2);
+        assert(!intent(freeze(), left));
+        observe(left);
+        auto changed = sample_at(200, true);
+        changed.actor_form_id = 1;
+        changed.graph_ptr = reinterpret_cast<void const*>(0x9999);
+        changed.hands_form = pair;
+        policy::observe_pre_action_cache(cache, false, false, &changed);
+        assert(!intent(freeze(), left));
+        observe(left);
+        policy::invalidate_pre_action_cache(cache);
+        observe(pair);
+        assert(!intent(freeze(), left));
+    }
+
     void replay_index_preserves_entered_bit()
     {
         static_assert(policy::make_current_state_index_and_entered(0u, 0u) == 0u);
@@ -609,7 +680,7 @@ int main()
         char const* name;
         void (*run)();
     };
-    const std::array<Case, 10> cases{ {
+    const std::array<Case, 11> cases{ {
         { "cache_rolls_and_freezes_steady_then_latest", cache_rolls_and_freezes_steady_then_latest },
         { "cache_rejects_pauses_and_panel_open_updates", cache_rejects_pauses_and_panel_open_updates },
         { "epoch_consumption_and_invalidation_are_one_shot", epoch_consumption_and_invalidation_are_one_shot },
@@ -618,6 +689,7 @@ int main()
         { "current_state_id_binding_is_one_based_and_get_only", current_state_id_binding_is_one_based_and_get_only },
         { "scalar_words_filter_normalize_and_reject_mismatches", scalar_words_filter_normalize_and_reject_mismatches },
         { "intent_dobj_covers_all_branches_and_ignores_formid_values", intent_dobj_covers_all_branches_and_ignores_formid_values },
+        { "restore_requires_same_slot_and_continuous_source", restore_requires_same_slot_and_continuous_source },
         { "replay_index_preserves_entered_bit", replay_index_preserves_entered_bit },
         { "state_machine_replay_plan_covers_all_actions", state_machine_replay_plan_covers_all_actions },
     } };
