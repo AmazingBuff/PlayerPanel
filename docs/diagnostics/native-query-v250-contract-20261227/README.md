@@ -5,6 +5,8 @@
 > 离线审计依据（反汇编指令地址、源码行号与真实日志证据）：[`audit-notes.md`](audit-notes.md)。
 > 基线：v249（`C-3B-SIGNOFF v1`）已对单方向 `DIR-UNEQUIP-M2` 正式签收 `PASS (DIR-UNEQUIP-M2, C-3B-SIGNOFF v1)`（代码 `7a3942a`，[归档](../native-query-v249-20261227/README.md)）。**本轮不是逐武器重复 v249，而是用零武器特化的通用机制替代 v249 的收刀硬编码语境器。**
 
+> **当前修订**　[REVISION-5](REVISION-5.md) 修正 §2 的双槽解除意图、§3 与 §5 的动态待机分类及 §6 的恢复场景。以下冻结正文保留用于历史复核，冲突处按修订执行。
+
 ## 1. 目标、层级与非硬编码红线（预注册）
 
 > REVISION-4 仅允许实现层的语义等价内部性能优化，不改变本节非硬编码红线；见 [`REVISION-4.md`](REVISION-4.md)。
