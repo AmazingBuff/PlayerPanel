@@ -3,7 +3,9 @@
 #include "animation/oar/comparison.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
@@ -16,7 +18,37 @@ namespace oar
         bool weapon_drawn = false;
         std::optional<float> idle_seconds;
         std::unordered_map<std::string, float> graph_variables;
+        std::optional<std::array<std::uint32_t, 2>> hand_override;
     };
+
+    [[nodiscard]] inline constexpr std::array<std::uint32_t, 2> right_empty_hand_override(
+        std::uint32_t left_equipped_form_id) noexcept
+    {
+        return { 0u, left_equipped_form_id };
+    }
+
+    [[nodiscard]] inline constexpr bool is_equipment_override_condition(std::string_view name) noexcept
+    {
+        return name == "IsEquipped" || name == "IsEquippedType" || name == "IsEquippedHasKeyword";
+    }
+
+    [[nodiscard]] inline constexpr bool is_unsupported_equipment_override_condition(std::string_view name) noexcept
+    {
+        return name == "IsEquippedHasEnchantment" || name == "IsEquippedHasEnchantmentWithKeyword" ||
+            name == "HasBoundWeaponEquipped";
+    }
+
+    [[nodiscard]] inline std::optional<bool> equipment_type_matches(int actual_type, float requested) noexcept
+    {
+        if (!std::isfinite(requested) || requested < -128.0f || requested > 127.0f) return std::nullopt;
+        return actual_type == static_cast<std::int8_t>(requested);
+    }
+
+    [[nodiscard]] inline constexpr bool equipment_form_matches(std::uint32_t equipped_form_id,
+        std::uint32_t expected_form_id) noexcept
+    {
+        return equipped_form_id != 0u && equipped_form_id == expected_form_id;
+    }
 
     [[nodiscard]] inline std::optional<float> preview_idle_time(PreviewState const& state) noexcept
     {

@@ -6,12 +6,16 @@
 #include "animation/preview_clip.h"
 #include "animation/settings.h"
 
+#include "RE/B/BGSKeywordForm.h"
 #include "RE/H/hkbAnimationBindingSet.h"
 #include "RE/H/hkbBehaviorGraph.h"
 #include "RE/H/hkbCharacter.h"
 #include "RE/H/hkbCharacterSetup.h"
 #include "RE/H/hkbCharacterStringData.h"
 #include "RE/H/hkbClipGenerator.h"
+#include "RE/S/SpellItem.h"
+#include "RE/T/TESForm.h"
+#include "RE/T/TESObjectWEAP.h"
 
 #include <Windows.h>
 #include <detours/detours.h>
@@ -358,6 +362,84 @@ namespace
         return comparison->GetComparisonResult(*random, requested);
     }
 
+    int equipped_type(RE::TESForm const* form)
+    {
+        if (!form) return 0;
+        if (RE::TESObjectWEAP const* weapon = form->As<RE::TESObjectWEAP>())
+        {
+            const int type = static_cast<int>(weapon->GetWeaponType());
+            if (type < 0 || type > 9) return -1;
+            return weapon->GetWeaponType() == RE::WEAPON_TYPE::kTwoHandAxe &&
+                weapon->HasKeywordString("WeapTypeWarhammer") ? 10 : type;
+        }
+        if (form->IsArmor()) return 11;
+        if (RE::SpellItem const* spell = form->As<RE::SpellItem>())
+        {
+            switch (spell->GetAssociatedSkill())
+            {
+            case RE::ActorValue::kAlteration: return 12;
+            case RE::ActorValue::kIllusion: return 13;
+            case RE::ActorValue::kDestruction: return 14;
+            case RE::ActorValue::kConjuration: return 15;
+            case RE::ActorValue::kRestoration: return 16;
+            default: return -1;
+            }
+        }
+        if (form->Is(RE::FormType::Scroll)) return 17;
+        return form->Is(RE::FormType::Light) ? 18 : -1;
+    }
+
+    std::optional<bool> equipment_condition(Condition const& condition, std::string_view name,
+        RE::TESObjectREFR* source, ScopedEvaluation& scope)
+    {
+        const auto& hand_override = scope.state().hand_override;
+        if (!hand_override) return std::nullopt;
+        if (is_unsupported_equipment_override_condition(name))
+        {
+            scope.reject("equipment instance state cannot be evaluated with right-hand override");
+            return false;
+        }
+        if (!is_equipment_override_condition(name)) return std::nullopt;
+        const auto* hand = component<::Conditions::IBoolConditionComponent>(condition);
+        if (!hand)
+        {
+            scope.reject("equipment hand component unavailable");
+            return false;
+        }
+        const std::uint32_t id = (*hand_override)[hand->GetBoolValue() ? 1 : 0];
+        RE::TESForm const* const form = id ? RE::TESForm::LookupByID(id) : nullptr;
+        if (id && !form)
+        {
+            scope.reject("equipment override form no longer available");
+            return false;
+        }
+        if (name == "IsEquipped")
+        {
+            const auto* expected = component<::Conditions::IFormConditionComponent>(condition);
+            const RE::TESForm* const expected_form =
+                expected && expected->GetTESFormValue() ? expected->GetTESFormValue() : nullptr;
+            return expected && expected->IsValid() &&
+                equipment_form_matches(id, expected_form ? expected_form->GetFormID() : 0);
+        }
+        if (name == "IsEquippedHasKeyword")
+        {
+            const auto* keyword = component<::Conditions::IKeywordConditionComponent>(condition);
+            RE::BGSKeywordForm const* const keywords = form ? form->As<RE::BGSKeywordForm>() : nullptr;
+            return keyword && keywords && keyword->HasKeyword(keywords);
+        }
+        const auto* numeric = component<::Conditions::INumericConditionComponent>(condition);
+        if (!numeric)
+        {
+            scope.reject("equipment type component unavailable");
+            return false;
+        }
+        const std::optional<bool> matched =
+            equipment_type_matches(equipped_type(form), numeric->GetNumericValue(source));
+        if (!matched)
+            scope.reject("invalid equipment type value");
+        return matched.value_or(false);
+    }
+
     bool evaluate_thunk(Condition const* condition, RE::TESObjectREFR* source,
         RE::hkbClipGenerator* clip, void* submod)
     {
@@ -386,6 +468,7 @@ namespace
             value = idle_time_condition(*condition, source, *scope);
             if (!value) return false;
         }
+        if (!value) value = equipment_condition(*condition, name, source, *scope);
         if (!value) value = standing_predicate(name, scope->state());
         if (!value)
         {
@@ -485,6 +568,12 @@ namespace
         RE::BSString storage;
         const std::string_view name = condition_name(condition, storage);
         if (name == "IdleTime" && !validate_idle_time_condition(condition, scope)) return false;
+        if (scope.state().hand_override && is_unsupported_equipment_override_condition(name))
+        {
+            scope.reject(condition_diagnostic(condition,
+                "equipment instance state cannot be evaluated with right-hand override"));
+            return false;
+        }
         if (!standing_predicate(name, scope.state()) && !standing_value(name) &&
             name != "HasGraphVariable" && name != "IsMovementDirection" && name != "IsCombatState" &&
             name != "Random" && name != "IdleTime" && !forwards_source(name))

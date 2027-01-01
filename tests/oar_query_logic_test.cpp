@@ -117,6 +117,37 @@ void preview_policy_accepts_only_audited_conditions()
     assert(oar::finish_predicate(false, true, true));
 }
 
+void torch_preview_overrides_the_right_hand_as_empty()
+{
+    oar::PreviewState state;
+    state.weapon_drawn = false;
+    state.hand_override = oar::right_empty_hand_override(0x1234);
+    assert(state.hand_override);
+    assert((*state.hand_override)[0] == 0);
+    assert((*state.hand_override)[1] == 0x1234);
+    assert(!oar::standing_predicate("IsWeaponDrawn", state).value_or(true));
+
+    for (std::string_view name : { "IsEquipped", "IsEquippedType", "IsEquippedHasKeyword" })
+        assert(oar::is_equipment_override_condition(name));
+    for (std::string_view name : { "IsEquippedHasEnchantment", "IsEquippedHasEnchantmentWithKeyword",
+             "HasBoundWeaponEquipped" })
+        assert(oar::is_unsupported_equipment_override_condition(name));
+    assert(!oar::is_equipment_override_condition("IsEquippedPower"));
+    assert(!oar::is_unsupported_equipment_override_condition("IsEquipped"));
+
+    assert(oar::equipment_type_matches(0, 0.0f) == std::optional<bool>{ true });
+    assert(oar::equipment_type_matches(0, 18.0f) == std::optional<bool>{ false });
+    assert(oar::equipment_type_matches(18, 18.0f) == std::optional<bool>{ true });
+    assert(oar::equipment_type_matches(18, 0.0f) == std::optional<bool>{ false });
+    assert(!oar::equipment_type_matches(0, 128.0f));
+    assert(!oar::equipment_type_matches(0, -129.0f));
+    assert(!oar::equipment_type_matches(0, std::numeric_limits<float>::infinity()));
+    assert(!oar::equipment_form_matches(0, 0));
+    assert(!oar::equipment_form_matches(0, 0x1234));
+    assert(oar::equipment_form_matches(0x1234, 0x1234));
+    assert(!oar::equipment_form_matches(0x1234, 0x5678));
+}
+
 void idle_time_preview_is_explicit_threshold_exact_and_loop_persistent()
 {
     using Conditions::ComparisonOperator;
@@ -360,23 +391,18 @@ void base_animation_project_prefers_exact_and_honours_gender_fallback()
         "OpenAnimationReplacer\\Pack\\MT_Idle.hkx",
         "Animations\\Female\\MT_Idle.hkx",
         "Animations\\MT_Idle.hkx",
-        "Animations\\TOR_Idle.hkx",
+        "Animations\\1hm_idle.hkx",
     };
     const std::array<std::string_view, 2> candidates{
         "Animations\\MT_Idle.hkx",
-        "Animations\\TOR_Idle.hkx",
+        "Animations\\1hm_idle.hkx",
     };
     oar::BaseAnimationProject project(identity, candidates);
     project.resolve([&](std::size_t index) { return names[index]; });
     const auto exact = project.find(candidates);
     assert(exact && exact->index == 2 && exact->name == "Animations\\MT_Idle.hkx");
-    const auto torch_base = project.find(std::array<std::string_view, 1>{ "animations/TOR_IDLE.HKX" });
-    assert(torch_base && torch_base->index == 3);
-
-    // A project containing only MT must not satisfy the torch request.
-    oar::BaseAnimationProject no_torch({ &identity_owner, &identity_data, 3 }, candidates);
-    no_torch.resolve([&](std::size_t index) { return names[index]; });
-    assert(!no_torch.find(std::array<std::string_view, 1>{ "Animations\\TOR_Idle.hkx" }));
+    const auto one_handed = project.find(std::array<std::string_view, 1>{ "animations/1HM_IDLE.HKX" });
+    assert(one_handed && one_handed->index == 3);
 
     const std::array<std::string_view, 3> fallback_names{
         "OpenAnimationReplacer\\Pack\\TOR_Idle.hkx",
@@ -400,6 +426,7 @@ int main()
     binary_profiles_require_an_exact_identity_and_prefixes();
     query_profiles_match_every_entry_and_reject_corruption();
     preview_policy_accepts_only_audited_conditions();
+    torch_preview_overrides_the_right_hand_as_empty();
     idle_time_preview_is_explicit_threshold_exact_and_loop_persistent();
     selection_state_resets_shared_scopes_at_the_looping_clip();
     selection_state_commits_once_variants_only_when_accepted();
