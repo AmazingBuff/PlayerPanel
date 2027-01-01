@@ -140,6 +140,95 @@ std::size_t apply_idle(ClipPlayback const& clip, float seconds)
     return result;
 }
 
+PoseBuffer sample_animation_clip(ClipPlayback const& clip, float seconds, bool loop)
+{
+    if (!clip.valid() || !animation_data_is_present(clip.animation))
+        return {};
+    const float length = clip.duration > 0.05f ? clip.duration : 0.05f;
+    float looped = seconds;
+    if (loop)
+    {
+        looped = std::fmod(seconds, length);
+        if (looped < 0.0f)
+            looped += length;
+    }
+    else
+    {
+        looped = std::clamp(looped, 0.0f, length);
+    }
+    const std::int32_t sample_count = clip.animation->numberOfTransformTracks;
+    if (sample_count <= 0 || sample_count > Max_Tracks_Read)
+        return {};
+    std::vector<RE::hkQsTransform> sampled(static_cast<std::size_t>(sample_count));
+    sample_tracks(*clip.animation, looped, static_cast<std::uint32_t>(sample_count), sampled.data(), nullptr, 0);
+
+    PoseBuffer result;
+    result.reserve(clip.tracks.size());
+    for (std::size_t i = 0; i < clip.tracks.size(); ++i)
+    {
+        RE::NiAVObject* const node = clip.nodes[i];
+        if (!node || static_cast<std::size_t>(clip.tracks[i]) >= sampled.size())
+            continue;
+        const char* const name = node->name.c_str();
+        if (!name || !*name)
+            continue;
+        RE::NiTransform local = ni_local_from_pose(read_pose(sampled[clip.tracks[i]]));
+        if (!std::isfinite(local.scale) || local.scale <= 0.0f)
+            local.scale = node->local.scale;
+        result.insert_or_assign(name, local);
+    }
+    return result;
+}
+
+PoseBuffer blend_pose_buffers(PoseBuffer const& before, PoseBuffer const& after, float weight)
+{
+    if (!std::isfinite(weight))
+        weight = 0.0f;
+    weight = std::clamp(weight, 0.0f, 1.0f);
+    if (weight <= 0.0f)
+        return before;
+    if (weight >= 1.0f)
+        return after;
+
+    PoseBuffer result = before;
+    result.reserve(before.size() + after.size());
+    for (auto const& [name, target] : after)
+    {
+        const auto source = before.find(name);
+        if (source == before.end())
+            result.insert_or_assign(name, target);
+        else
+            result.insert_or_assign(name, blend_panel_pose(source->second, target, weight));
+    }
+    return result;
+}
+
+PoseNodeIndex index_pose_nodes(RE::NiAVObject& root)
+{
+    return index_nodes_by_name(root);
+}
+
+std::size_t write_pose_buffer(PoseNodeIndex const& nodes, PoseBuffer const& pose)
+{
+    if (pose.empty())
+        return 0;
+    std::size_t written = 0;
+    for (auto const& [name, transform] : pose)
+    {
+        const auto found = nodes.find(name);
+        if (found == nodes.end() || !found->second)
+            continue;
+        animation::write_animated_pose(found->second->local, transform);
+        ++written;
+    }
+    return written;
+}
+
+std::size_t write_pose_buffer(RE::NiAVObject& root, PoseBuffer const& pose)
+{
+    return write_pose_buffer(index_pose_nodes(root), pose);
+}
+
 BindingPlaybackStatus resolve_binding_playback(RE::BShkbAnimationGraph& graph, RE::NiAVObject& copy_root,
     RE::hkaAnimationBinding* binding, std::string const& clip_name, ClipPlayback& out,
     std::string& out_mapping, std::string& out_coverage)

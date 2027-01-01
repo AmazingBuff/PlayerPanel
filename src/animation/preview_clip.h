@@ -37,6 +37,12 @@ namespace animation
         PreviewClip(PreviewClip const&) = delete;
         PreviewClip& operator=(PreviewClip const&) = delete;
 
+        void reset()
+        {
+            m_name.clear();
+            m_storage.fill(std::byte{});
+        }
+
         void initialize(std::uint16_t index, std::string name, bool loop)
         {
             initialize_native(RE::hkbClipGenerator::VTABLE[0].address(), index, std::move(name), loop);

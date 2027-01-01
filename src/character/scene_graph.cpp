@@ -254,7 +254,18 @@ bool SceneGraph::update(PreviewFrame const& frame, std::uint64_t revision)
     if (!frame.usable) return true;
     if (command == Command::e_toggle_draw) toggle_draw();
     update_held_weapons();
-    if (capture_due(*source, revision, command == Command::e_capture))
+    const bool capture_requested = capture_due(*source, revision, command == Command::e_capture);
+    if (capture_requested && m_monitor.session_active && m_animation.has_animation_request() &&
+        !m_animation.selection_matches(*source))
+    {
+        ++m_monitor.request_generation;
+        m_monitor.animation_source_generation = m_monitor.source_graph_generation;
+        m_animation.request(*source, m_monitor.request_generation);
+        if (animation::detailed_animation_trace())
+            logger::info("SCOPY actor={:08x} request={} outcome=selection-refresh reason='{}' revision={}",
+                source_id(), m_monitor.request_generation, m_monitor.reason, revision);
+    }
+    if (capture_requested)
     {
         RE::NiPointer<RE::NiAVObject> graph = capture_graph(*source);
         const bool accepted = graph != nullptr;
@@ -267,6 +278,15 @@ bool SceneGraph::update(PreviewFrame const& frame, std::uint64_t revision)
     }
     if (m_graph_object) m_animation.retarget(*m_graph_object);
     m_animation.poll();
+    if (m_animation.consume_handover_recentre())
+    {
+        m_recentre_pending = true;
+        m_trace_raw_placement = false;
+        if (animation::detailed_animation_trace())
+            logger::info("SCOPY RECENTRE actor={:08x} request={} accepted-request={} reason=animation-handover graph={}",
+                source_id(), m_monitor.request_generation, m_animation.diagnostic_accepted_request(),
+                static_cast<void*>(m_graph_object.get()));
+    }
     return true;
 }
 
@@ -341,7 +361,8 @@ void SceneGraph::schedule_animation(RE::Actor& source, std::uint64_t revision, s
     monitor.reason = std::move(reason);
     monitor.dirty_reason.clear();
     if (monitor.session_active && monitor.reason == "equipment" &&
-        animation::keep_idle(m_animation.has_animation_request(), monitor.animation_source_generation, monitor.source_graph_generation))
+        animation::keep_idle(m_animation.has_animation_request(), monitor.animation_source_generation, monitor.source_graph_generation) &&
+        m_animation.selection_matches(source))
     {
         if (animation::detailed_animation_trace())
             logger::info("SCOPY actor={:08x} request={} equipment-revision={} outcome=model-refresh",

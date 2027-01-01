@@ -21,12 +21,13 @@ namespace animation
         void poll();
         std::size_t advance(RE::NiAVObject& root);
         // Writes the standing idle's first frame over the copy without advancing any clock.
-        // The placement calibration measures this pose, so the frozen root is the MT_Idle
-        // standard rather than whichever action happens to be displayed at capture.
+        // Placement calibration measures this pose rather than the captured world pose.
         bool apply_standing_pose(RE::NiAVObject& root);
         [[nodiscard]] bool has_animation_request() const;
+        [[nodiscard]] bool selection_matches(RE::Actor& source) const;
         [[nodiscard]] bool ready() const;
         [[nodiscard]] std::uint64_t diagnostic_accepted_request() const;
+        [[nodiscard]] bool consume_handover_recentre();
     private:
         class State;
         std::unique_ptr<State> m_state;

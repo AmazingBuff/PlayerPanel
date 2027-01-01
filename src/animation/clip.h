@@ -4,12 +4,14 @@
 
 #pragma once
 
+#include "animation/pose.h"
 #include "animation/track_mapping.h"
 
 #include "RE/H/hkQsTransform.h"
 #include "RE/H/hkaAnimationBinding.h"
 #include "RE/N/NiAVObject.h"
 #include "RE/N/NiMatrix3.h"
+#include "RE/N/NiQuaternion.h"
 #include "RE/N/NiTransform.h"
 
 #include <algorithm>
@@ -19,6 +21,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <xmmintrin.h>
@@ -112,6 +115,37 @@ struct ClipPlayback
     [[nodiscard]] bool valid() const { return animation != nullptr && !tracks.empty() && tracks.size() == nodes.size(); }
 };
 
+using PoseBuffer = std::unordered_map<std::string, RE::NiTransform>;
+using PoseNodeIndex = std::unordered_map<std::string_view, RE::NiAVObject*>;
+
+[[nodiscard]] inline RE::NiTransform blend_panel_pose(
+    RE::NiTransform const& before, RE::NiTransform const& after, float weight)
+{
+    if (!std::isfinite(weight))
+        weight = 0.0f;
+    weight = std::clamp(weight, 0.0f, 1.0f);
+    if (weight <= 0.0f)
+        return before;
+    if (weight >= 1.0f)
+        return after;
+
+    const RE::NiQuaternion first(before.rotate);
+    const RE::NiQuaternion second(after.rotate);
+    const PanelQuaternion blended = blend_panel_quaternion(
+        { first.x, first.y, first.z, first.w }, { second.x, second.y, second.z, second.w }, weight);
+    RE::NiTransform result;
+    result.rotate = ni_matrix_from_quaternion(blended.x, blended.y, blended.z, blended.w);
+    result.translate = before.translate + (after.translate - before.translate) * weight;
+    result.scale = before.scale + (after.scale - before.scale) * weight;
+    return result;
+}
+
+[[nodiscard]] PoseBuffer sample_animation_clip(ClipPlayback const& clip, float seconds, bool loop = true);
+[[nodiscard]] PoseBuffer blend_pose_buffers(
+    PoseBuffer const& before, PoseBuffer const& after, float weight);
+[[nodiscard]] PoseNodeIndex index_pose_nodes(RE::NiAVObject& root);
+std::size_t write_pose_buffer(PoseNodeIndex const& nodes, PoseBuffer const& pose);
+std::size_t write_pose_buffer(RE::NiAVObject& root, PoseBuffer const& pose);
 [[nodiscard]] std::size_t apply_idle(ClipPlayback const& clip, float seconds);
 
 enum class BindingPlaybackStatus : std::uint8_t

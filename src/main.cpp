@@ -9,6 +9,7 @@
 #include "render/studio/light.h"
 #include "input/input.h"
 #include "animation/settings.h"
+#include "animation/oar/query.h"
 
 namespace
 {
@@ -36,6 +37,9 @@ namespace
     {
         switch (message->type)
         {
+        case SKSE::MessagingInterface::kPostPostLoad:
+            (void)PLUGIN_NAMESPACE::oar::install_hooks();
+            break;
         case SKSE::MessagingInterface::kDataLoaded:
             PLUGIN_NAMESPACE::animation::load_settings();
             (void)PLUGIN_NAMESPACE::ShaderManager::instance().compile();
@@ -49,6 +53,7 @@ namespace
             break;
         case SKSE::MessagingInterface::kPreLoadGame:
         case SKSE::MessagingInterface::kNewGame:
+            PLUGIN_NAMESPACE::oar::invalidate();
             PLUGIN_NAMESPACE::CharacterManager::instance().clear_previews();
             break;
         default:
